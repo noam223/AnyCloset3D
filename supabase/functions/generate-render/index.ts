@@ -117,7 +117,9 @@ function buildDefaultPrompt(
   }
 
   const specLines = [
+    ...asLines(spec.groupLines),
     typeof spec.typeLine === 'string' ? spec.typeLine : '',
+    typeof spec.shapeLine === 'string' ? spec.shapeLine : '',
     typeof spec.frontLine === 'string' ? spec.frontLine : '',
     dims ? `מידות חיצוניות: ${dims}.` : '',
     ...asLines(spec.wingDimLines),
