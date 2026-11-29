@@ -1149,7 +1149,9 @@ function buildFullCornerUnit(side, wingData) {
                             ? _ridingHandleMat(wingData.ridingColor)
                             : new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: 0.35, roughness: 0.45 }))
                         : (typeof _handleMat3D === 'function' ? _handleMat3D(fcVariant) : new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.8, roughness: 0.3 }));
-                    const out = isRiding ? 0.55 : 1.5;  // protrusion from the door face
+                    // Riding at the L corner needs a bit more face protrusion so the 1.1cm bar
+                    // clears the orthogonal leaf (doors meet at 90°, not coplanar).
+                    const out = isRiding ? (spot === 'corner' ? 0.95 : 0.55) : 1.5;
                     const faceX = -sign * (t * 0.45 + out);             // door 2 face (thin in X)
                     const faceZ = t * 0.45 + out + fd_offset;           // door 1 face (thin in Z)
                     let handle;
@@ -1170,7 +1172,11 @@ function buildFullCornerUnit(side, wingData) {
                         handle = isRiding
                             ? new THREE.Mesh(new THREE.BoxGeometry(1.1, len, 1.1), mat)
                             : new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, len, 16), mat);
-                        const edge = isRiding ? (w / 2 - 0.6) : (w * 0.35);
+                        // Riding at corner: keep clear of the other leaf's thickness (doors are
+                        // shortened below, but keep a safe inset anyway).
+                        const edge = isRiding
+                            ? (spot === 'corner' ? (w / 2 - 1.0) : (w / 2 - 0.6))
+                            : (w * 0.35);
                         // Door 1's corner edge is toward +sign*X; door 2's corner edge is toward -Z
                         const dir = (spot === 'corner') ? 1 : -1;
                         if (isVertical) handle.position.set(faceX, 0, -dir * edge);
@@ -1181,21 +1187,26 @@ function buildFullCornerUnit(side, wingData) {
                 if (typeof _registerDoorMesh === 'function') _registerDoorMesh(doorGroup);
             };
 
-            // Door 1: front face of horizontal arm
-            const door1W = cw - wingD;
+            // Meet at the L like kitchen FC: each leaf stops short of the other's thickness
+            // so a corner riding handle is not buried inside the perpendicular door.
+            const FC_DOOR_CORNER_GAP = 0.3;
+            const doorThick = t * 0.9;
+
+            // Door 1: front face of horizontal arm (corner edge away from door 2's slab)
+            const door1W = cw - wingD - doorThick - FC_DOOR_CORNER_GAP;
             if (door1W > 1) {
                 _makeFCDoor(door1W, spanH, spanMidY,
-                    -sign * (wingD + door1W / 2),
+                    -sign * (wingD + doorThick + FC_DOOR_CORNER_GAP + door1W / 2),
                     frontD + t * 0.45,
                     false, spots.d1);
             }
 
-            // Door 2: side face of vertical arm
-            const door2D = backD;
+            // Door 2: side face of vertical arm (starts behind door 1's thickness)
+            const door2D = backD - doorThick - FC_DOOR_CORNER_GAP;
             if (door2D > 1) {
                 _makeFCDoor(door2D, spanH, spanMidY,
                     -sign * (wingD + t * 0.45),
-                    frontD + door2D / 2,
+                    frontD + doorThick + FC_DOOR_CORNER_GAP + door2D / 2,
                     true, spots.d2);
             }
         }); // end doorSpans.forEach
