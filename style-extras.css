@@ -956,10 +956,24 @@ body.room-plan-dragging #room-plan-svg .rp-draggable {
     border-radius: 4px;
 }
 
-#btn-room-plan.active {
-    background: rgba(5, 150, 105, 0.12);
-    color: var(--accent);
-    border-color: rgba(5, 150, 105, 0.35);
+#btn-room-plan.room-2d-btn,
+.view-btn.room-2d-btn {
+    background: linear-gradient(135deg, #fff7ed, #ffedd5) !important;
+    color: #ea580c !important;
+    border: 1.5px solid #fdba74 !important;
+    font-weight: 700;
+}
+#btn-room-plan.room-2d-btn:hover,
+.view-btn.room-2d-btn:hover {
+    background: linear-gradient(135deg, #ffedd5, #fed7aa) !important;
+    color: #c2410c !important;
+}
+#btn-room-plan.active,
+#btn-room-plan.room-2d-btn.active {
+    background: linear-gradient(135deg, #f97316, #ea580c) !important;
+    color: #fff !important;
+    border-color: #ea580c !important;
+    box-shadow: 0 4px 14px rgba(234, 88, 12, 0.35);
 }
 
 

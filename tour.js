@@ -389,7 +389,7 @@ var TOPICS = [
             },
             {
                 target: '#btn-room-plan',
-                title: '🧭 תצוגת חדר',
+                title: '🧭 חדר 2D',
                 text: 'מבט-על של החדר עם מידות בזמן אמת. בשלב הבא נפתח אותה בשבילכם.',
                 position: 'bottom'
             },
@@ -788,7 +788,7 @@ function _ensureDOM() {
     ov.innerHTML =
         '<svg id="tour-spotlight-svg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;">' +
             '<defs><mask id="tour-spotlight-mask">' +
-                '<rect width="100%" height="100%" fill="white"/>' +
+                    '<rect width="100%" height="100%" fill="white"/>' +
                 '<rect id="tour-spotlight-hole" rx="10" ry="10" fill="black" width="0" height="0"/>' +
                 '<rect id="tour-spotlight-hole2" rx="10" ry="10" fill="black" width="0" height="0"/>' +
             '</mask></defs>' +
