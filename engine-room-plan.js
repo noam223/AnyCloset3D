@@ -56,27 +56,52 @@
                 })
                 : null);
         if (!parts || parts.length < 2) return null;
-        const polys = parts.map(function(p) {
+        const polys = [];
+        // Merge full-corner arms into one connected L polygon (no internal gap/stroke).
+        const fcSidesDone = {};
+        parts.forEach(function(p) {
             const role = p.role || 'center';
-            const isFc = role === 'fc-h' || role === 'fc-v';
-            const fcSize = p.fcSize || 100;
-            // Full-corner is one fc×fc unit — don't label each L arm separately
-            const wCm = isFc ? Math.round(fcSize) : Math.round(Math.abs(p.maxX - p.minX));
-            const dCm = isFc ? Math.round(fcSize) : Math.round(Math.abs(p.maxZ - p.minZ));
-            return {
+            if (role === 'fc-h' || role === 'fc-v') {
+                const key = p.side || 'right';
+                if (fcSidesDone[key]) return;
+                fcSidesDone[key] = true;
+                const h = parts.find(function(q) { return q.role === 'fc-h' && q.side === p.side; });
+                const v = parts.find(function(q) { return q.role === 'fc-v' && q.side === p.side; });
+                if (!h || !v) return;
+                const L = p.side === 'left';
+                const fcSize = p.fcSize || h.fcSize || 100;
+                // Connected L ring in local XZ (clockwise from back-inner corner)
+                const ring = L
+                    ? [
+                        [h.maxX, h.minZ], [h.minX, h.minZ], [h.minX, v.maxZ],
+                        [v.maxX, v.maxZ], [v.maxX, h.maxZ], [h.maxX, h.maxZ]
+                    ]
+                    : [
+                        [h.minX, h.minZ], [h.maxX, h.minZ], [h.maxX, v.maxZ],
+                        [v.minX, v.maxZ], [v.minX, h.maxZ], [h.minX, h.maxZ]
+                    ];
+                polys.push({
+                    role: 'fc',
+                    side: p.side || null,
+                    wCm: Math.round(fcSize),
+                    dCm: Math.round(fcSize),
+                    fcSize: fcSize,
+                    pts: ring.map(function(xz) { return _poseMapXZ(pose, xz[0], xz[1]); })
+                });
+                return;
+            }
+            polys.push({
                 role: role,
                 side: p.side || null,
-                wCm: wCm,
-                dCm: dCm,
-                fcSize: isFc ? fcSize : null,
-                skipSizeLabel: role === 'fc-v',
+                wCm: Math.round(Math.abs(p.maxX - p.minX)),
+                dCm: Math.round(Math.abs(p.maxZ - p.minZ)),
                 pts: [
                     _poseMapXZ(pose, p.minX, p.minZ),
                     _poseMapXZ(pose, p.maxX, p.minZ),
                     _poseMapXZ(pose, p.maxX, p.maxZ),
                     _poseMapXZ(pose, p.minX, p.maxZ)
                 ]
-            };
+            });
         });
         let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
         polys.forEach(function(poly) {
@@ -1423,21 +1448,7 @@
         const dCm = poly.dCm != null ? poly.dCm : Math.round(Math.hypot(ptsArr[3].x - ptsArr[0].x, ptsArr[3].z - ptsArr[0].z));
         if (!(wCm > 0) || !(dCm > 0)) return;
 
-        // Full-corner: one 100×100 label at the center of the combined L footprint
-        let scr;
-        if ((poly.role === 'fc-h' || poly.role === 'fc-v') && allPolys) {
-            const fcPts = [];
-            allPolys.forEach(function(p) {
-                if ((p.role === 'fc-h' || p.role === 'fc-v') && p.side === poly.side && p.pts) {
-                    p.pts.forEach(function(pt) { fcPts.push(pt); });
-                }
-            });
-            if (fcPts.length) {
-                scr = fcPts.map(function(p) { return _w2s(p.x, p.z, tf); });
-            }
-        }
-        if (!scr) scr = ptsArr.map(function(p) { return _w2s(p.x, p.z, tf); });
-
+        const scr = ptsArr.map(function(p) { return _w2s(p.x, p.z, tf); });
         let cx = 0, cy = 0, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
         scr.forEach(function(p) {
             cx += p.x; cy += p.y;
@@ -1449,7 +1460,7 @@
         const screenD = maxY - minY;
         const minSide = Math.min(screenW, screenD);
         if (minSide < 18) return;
-        const isFc = poly.role === 'fc-h' || poly.role === 'fc-v';
+        const isFc = poly.role === 'fc' || poly.role === 'fc-h' || poly.role === 'fc-v';
         const label = isFc
             ? (wCm + '×' + dCm)
             : ((minSide >= 36 && screenW >= 40 && screenD >= 28) ? (wCm + '×' + dCm) : String(Math.max(wCm, dCm)));
@@ -1467,7 +1478,7 @@
             item.planPolys.forEach(function(poly) {
                 const role = poly.role || 'center';
                 const ptsArr = poly.pts || poly;
-                const fill = (role === 'fc-h' || role === 'fc-v') ? fillFc
+                const fill = (role === 'fc' || role === 'fc-h' || role === 'fc-v') ? fillFc
                     : (role === 'wing' ? fillWing : fillMain);
                 const pts = ptsArr.map(function(p) {
                     const s = _w2s(p.x, p.z, tf);
@@ -1480,18 +1491,6 @@
                     'stroke-width': sw,
                     'stroke-linejoin': 'round',
                     filter: 'url(#rp-shadow)'
-                }));
-            });
-            // Joint marks between main run and full-corner (makes the FC read as a separate unit)
-            item.planPolys.forEach(function(poly) {
-                if (poly.role !== 'fc-h' || !poly.pts || poly.pts.length < 4) return;
-                const inner = poly.side === 'left' ? [poly.pts[1], poly.pts[2]] : [poly.pts[0], poly.pts[3]];
-                const a = _w2s(inner[0].x, inner[0].z, tf);
-                const b = _w2s(inner[1].x, inner[1].z, tf);
-                g.appendChild(_svgEl('line', {
-                    x1: a.x, y1: a.y, x2: b.x, y2: b.y,
-                    stroke: '#94a3b8', 'stroke-width': '2', 'stroke-linecap': 'round',
-                    'stroke-dasharray': '4 3'
                 }));
             });
             item.planPolys.forEach(function(poly) {

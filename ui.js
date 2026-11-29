@@ -14758,23 +14758,20 @@ window._spaceCabinetPlanParts = function(wings) {
         const hasCols = Array.isArray(w.columns) && w.columns.length > 0;
         const pos = w.wingPosition || 'side';
         if (pos === 'full_corner' && w.fullCorner) {
-            // Real 3D full-corner is an L (not a filled fc×fc square).
-            // Leave a small visual gap from the main run so the FC reads as its own unit in 2D.
+            // Real 3D full-corner is one connected L (fc×fc), flush with the main run — no gaps.
             const fc = w.fullCorner.size || 100;
-            const gap = 2;
             const zBack = -cD / 2;
             const zFront = cD / 2;
             const zOuter = zBack + fc;
-            // Outer FC footprint is always fc×fc — one unit; arms are only for L drawing.
             if (L) {
-                parts.push({ minX: edge - fc, maxX: edge - gap, minZ: zBack, maxZ: zFront, role: 'fc-h', side: side, fcSize: fc });
-                parts.push({ minX: edge - fc, maxX: edge - fc + wD, minZ: zFront + gap, maxZ: zOuter, role: 'fc-v', side: side, fcSize: fc });
+                parts.push({ minX: edge - fc, maxX: edge, minZ: zBack, maxZ: zFront, role: 'fc-h', side: side, fcSize: fc });
+                parts.push({ minX: edge - fc, maxX: edge - fc + wD, minZ: zFront, maxZ: zOuter, role: 'fc-v', side: side, fcSize: fc });
                 if (hasCols) {
                     parts.push({ minX: edge - fc, maxX: edge - fc + wD, minZ: zOuter, maxZ: zOuter + wW, role: 'wing', side: side });
                 }
             } else {
-                parts.push({ minX: edge + gap, maxX: edge + fc, minZ: zBack, maxZ: zFront, role: 'fc-h', side: side, fcSize: fc });
-                parts.push({ minX: edge + fc - wD, maxX: edge + fc, minZ: zFront + gap, maxZ: zOuter, role: 'fc-v', side: side, fcSize: fc });
+                parts.push({ minX: edge, maxX: edge + fc, minZ: zBack, maxZ: zFront, role: 'fc-h', side: side, fcSize: fc });
+                parts.push({ minX: edge + fc - wD, maxX: edge + fc, minZ: zFront, maxZ: zOuter, role: 'fc-v', side: side, fcSize: fc });
                 if (hasCols) {
                     parts.push({ minX: edge + fc - wD, maxX: edge + fc, minZ: zOuter, maxZ: zOuter + wW, role: 'wing', side: side });
                 }
