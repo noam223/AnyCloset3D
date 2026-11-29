@@ -236,7 +236,8 @@ window._generateRender = async function(isPro) {
 
     var cabinetW = (typeof state !== 'undefined' && state.globalWidth)  ? state.globalWidth  : 160;
     var cabinetH = (typeof state !== 'undefined' && state.globalHeight) ? state.globalHeight : 240;
-    var frame = _aiFramePose();
+    var cornerShots = _aiCornerShots();
+    var frame = cornerShots ? null : _aiFramePose();
 
     function _shot(pos, target) {
         window.camera.position.set(pos[0], pos[1], pos[2]);
@@ -254,7 +255,8 @@ window._generateRender = async function(isPro) {
     // Screenshot 1: front — whole corner or whole group when there is one
     var imageFront;
     if (window.camera && window.controls && window.renderer && window.scene) {
-        if (frame) _shot(frame.pos, frame.target);
+        if (cornerShots) _shot(cornerShots.front.pos, cornerShots.front.target);
+        else if (frame) _shot(frame.pos, frame.target);
         else {
             var targetCenterY = cabinetH / 2;
             var distFront = cabinetH * 2.5;
@@ -270,7 +272,8 @@ window._generateRender = async function(isPro) {
     var image3dLeft;
     try {
         if (window.camera && window.controls && window.renderer && window.scene) {
-            if (frame) _shot(_orbit(frame.pos, frame.target, 34), frame.target);
+            if (cornerShots) _shot(cornerShots.left.pos, cornerShots.left.target);
+            else if (frame) _shot(_orbit(frame.pos, frame.target, 16), frame.target);
             else _shot([-291, 185, 511], [0, cabinetH / 2, 0]);
         }
         await new Promise(function(r) { setTimeout(r, 100); });
@@ -282,7 +285,8 @@ window._generateRender = async function(isPro) {
     var image3dRight;
     try {
         if (window.camera && window.controls && window.renderer && window.scene) {
-            if (frame) _shot(_orbit(frame.pos, frame.target, -34), frame.target);
+            if (cornerShots) _shot(cornerShots.right.pos, cornerShots.right.target);
+            else if (frame) _shot(_orbit(frame.pos, frame.target, -16), frame.target);
             else _shot([344, 178, 368], [0, cabinetH / 2, 0]);
         }
         await new Promise(function(r) { setTimeout(r, 100); });
@@ -838,7 +842,7 @@ function _buildAiRenderPrompt(spec, opts) {
         ? 'תמונת הייחוס המצורפת היא מודל תלת-ממד של ' + subjectNoun + ' מתוכנת התכנון.'
         : 'תמונות הייחוס המצורפות הן מודל תלת-ממד של ' + subjectNoun + ' מתוכנת התכנון: ' +
           (hasRight ? '(1) חזית, (2) זווית משמאל, (3) זווית מימין.' : '(1) חזית, (2) זווית תלת-ממד.') +
-          ' תמונת החזית קובעת את החלוקה והפרופורציות; הזוויות מראות עומק, פינות וארונות סמוכים. אם יש סתירה — החזית קובעת.');
+          ' תמונת החזית קובעת את החלוקה והפרופורציות; הזוויות מראות עומק, פינות וארונות סמוכים, וכולן צולמו מול החזיתות ולא מאחורי אגף פינתי. אם יש סתירה — החזית קובעת.');
     var twoViews = spec.presetId !== 'floating-shelf';
     L.push('');
     L.push(twoViews
@@ -1139,20 +1143,54 @@ function _aiFramePose() {
             var view = window._computeSpacePairCaptureView(info);
             if (view && view.camPos && view.camTarget) return { pos: view.camPos.slice(), target: view.camTarget.slice() };
         }
-        var preset = state.presetId || '';
-        var wings = state.wings || {};
-        var hasL = wings.left && wings.left.columns && wings.left.columns.length;
-        var hasR = wings.right && wings.right.columns && wings.right.columns.length;
-        if (preset === 'corner-left' || preset === 'corner-right' || preset === 'walkin' || hasL || hasR) {
-            var h = state.globalHeight || 240;
-            var span = state.globalWidth || state.width || 200;
-            if (hasL) span += wings.left.width || 80;
-            if (hasR) span += wings.right.width || 80;
-            var dist = Math.max(h * 2.4, span * 1.35);
-            return { pos: [span * 0.08, h * 0.62, dist], target: [0, h * 0.42, -Math.min(80, span * 0.08)] };
-        }
     } catch (e) {}
     return null;
+}
+
+/** Three cameras that stay in front of an L or U. A side shot must not sit behind the return wing. */
+function _aiCornerShots() {
+    try {
+        if (typeof state === 'undefined' || !state.wings) return null;
+        var info = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
+        if (info && info.count >= 2) return null;
+        var preset = state.presetId || '';
+        var wings = state.wings;
+        var hasL = wings.left && wings.left.columns && wings.left.columns.length;
+        var hasR = wings.right && wings.right.columns && wings.right.columns.length;
+        var walk = preset === 'walkin' || (hasL && hasR);
+        var cornerL = !walk && (preset === 'corner-left' || (hasL && !hasR));
+        var cornerR = !walk && (preset === 'corner-right' || (hasR && !hasL));
+        if (!walk && !cornerL && !cornerR) return null;
+
+        var h = state.globalHeight || (wings.center && wings.center.globalHeight) || 240;
+        var cW = (wings.center && wings.center.width) || state.width || 160;
+        var cD = (wings.center && wings.center.depth) || state.depth || 56;
+        var extra = (hasL ? (wings.left.width || 100) : 0) + (hasR ? (wings.right.width || 100) : 0);
+        var dist = Math.max(h * 2.3, (cW + extra) * 1.2);
+        var y = h * 0.85;
+        var ty = h * 0.45;
+        var tz = -cD * 0.25;
+        if (walk) {
+            var inset = Math.min(cW * 0.22, 70);
+            return {
+                front: { pos: [0, y, dist], target: [0, ty, tz] },
+                left:  { pos: [-inset, y * 1.05, dist * 0.9], target: [-cW * 0.06, ty, 0] },
+                right: { pos: [inset, y * 1.05, dist * 0.9], target: [cW * 0.06, ty, 0] }
+            };
+        }
+        var open = cornerR ? -1 : 1;
+        var lookX = -open * cW * 0.12;
+        var mild = Math.min(cW * 0.28, 55);
+        return {
+            front: { pos: [lookX, y, dist], target: [lookX, ty, tz] },
+            left: cornerR
+                ? { pos: [-dist * 0.42, y * 1.08, dist * 0.72], target: [cW * 0.12, ty, 0] }
+                : { pos: [-mild, y, dist * 0.92], target: [-cW * 0.1, ty, tz] },
+            right: cornerR
+                ? { pos: [mild, y, dist * 0.92], target: [cW * 0.12, ty, tz] }
+                : { pos: [dist * 0.42, y * 1.08, dist * 0.72], target: [-cW * 0.12, ty, 0] }
+        };
+    } catch (e2) { return null; }
 }
 
 function _aiGroupLines() {
