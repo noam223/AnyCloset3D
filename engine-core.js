@@ -522,13 +522,17 @@ const _roomBackdropDir = new THREE.Vector3();
  */
 function _syncRoomBackdrop(cam) {
     const rg = window._roomGroup;
-    if (!rg || !window._roomIsBackdrop()) return;
+    if (!rg || !window._roomIsBackdrop()) {
+        if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
+        return;
+    }
     let show = !!window._inMainRender && !state.wingEditMode;
     if (show && state.viewMode === 'front') {
         cam.getWorldDirection(_roomBackdropDir);
         show = _roomBackdropDir.z > -0.97;
     }
     rg.visible = show;
+    if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
 }
 
 scene.onBeforeRender = function(r, s, cam) {
@@ -836,6 +840,70 @@ window._room3dPref = (function() {
 window._roomIsBackdrop = function() {
     return !!window._roomVisible && state.viewMode !== 'room-plan' && !_roomUiActive();
 };
+
+/** True when the editor room is actually on-screen (3D always; front after orbit). */
+window._editorRoomCurrentlyShown = function() {
+    if (!window._roomVisible || state.wingEditMode) return false;
+    if (state.presetId === 'kitchen') return false;
+    if (state.viewMode === 'room-plan') return true;
+    if (state.viewMode === '3d') return true;
+    if (state.viewMode !== 'front') return false;
+    if (typeof camera === 'undefined' || !camera || typeof camera.getWorldDirection !== 'function') return false;
+    camera.getWorldDirection(_roomBackdropDir);
+    return _roomBackdropDir.z > -0.97;
+};
+
+/**
+ * Bottom room toolbar (מיטה/כסא/2D↔3D): visible in room-plan 2D, and in cabinet edit
+ * whenever the room is actually shown (הצג חדר + camera orbit / 3D).
+ */
+window._syncRoomEditorChrome = function() {
+    const furnBar = document.getElementById('room-furniture-toolbar');
+    const toggleBtn = document.getElementById('btn-room-plan-view-toggle');
+    const inPlan = state.viewMode === 'room-plan';
+    const inEdit = state.viewMode === 'front' || state.viewMode === '3d';
+    let showFurnBar = false;
+    if (inPlan) {
+        showFurnBar = true;
+    } else if (inEdit && window._roomVisible && !state.wingEditMode && state.presetId !== 'kitchen') {
+        showFurnBar = !!window._editorRoomCurrentlyShown();
+    }
+    if (furnBar) {
+        const next = showFurnBar ? '' : 'none';
+        if (furnBar.style.display !== next) furnBar.style.display = next;
+    }
+    const toggleMode = inPlan ? 'to3d' : 'to2d';
+    if (toggleBtn && window._roomToggleBtnMode !== toggleMode) {
+        window._roomToggleBtnMode = toggleMode;
+        if (inPlan) {
+            toggleBtn.innerHTML = '<i class="fa-solid fa-cube"></i><span>3D</span>';
+            toggleBtn.title = 'חזרה לעריכת ארון עם חדר מוצג';
+        } else {
+            toggleBtn.innerHTML = '<i class="fa-solid fa-vector-square"></i><span>2D</span>';
+            toggleBtn.title = 'ערוך חדר 2D — מבט על';
+        }
+    }
+};
+
+/** Slight yaw from straight-on front so the room backdrop becomes visible right away. */
+window._nudgeCameraForRoomBackdrop = function() {
+    if (state.viewMode !== 'front') return;
+    if (typeof camera === 'undefined' || typeof controls === 'undefined' || !camera || !controls) return;
+    if (window._editorRoomCurrentlyShown && window._editorRoomCurrentlyShown()) return;
+    window._orbitFree = true;
+    const resetBtn = document.getElementById('btn-reset-view');
+    if (resetBtn) resetBtn.style.display = '';
+    const target = controls.target.clone();
+    const ox = camera.position.x - target.x;
+    const oz = camera.position.z - target.z;
+    const ang = 0.38;
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    camera.position.x = target.x + ox * c - oz * s;
+    camera.position.z = target.z + ox * s + oz * c;
+    controls.update();
+    if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
+};
 function _editorRoomWanted() {
     if (!window._room3dPref || state.wingEditMode) return false;
     if (state.viewMode !== 'front' && state.viewMode !== '3d') return false;
@@ -863,6 +931,7 @@ window._toggleEditorRoom = function() {
     if (typeof buildCabinet === 'function') buildCabinet();
     if (window._roomVisible && typeof _buildRoom === 'function') _buildRoom();
     if (typeof window._syncEditorFloorGrid === 'function') window._syncEditorFloorGrid();
+    if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
 };
 window._syncEditorRoomButton();
 
@@ -3418,8 +3487,12 @@ window._updateRoomPropsUI = function() {
     const roomEditable = (window._roomVisible && !window._roomIsBackdrop()) || state.viewMode === 'room-plan';
     const propsRow = document.getElementById('room-props-row');
     if (propsRow) propsRow.style.display = roomEditable ? '' : 'none';
-    const furnBar = document.getElementById('room-furniture-toolbar');
-    if (furnBar) furnBar.style.display = roomEditable ? '' : 'none';
+    if (typeof window._syncRoomEditorChrome === 'function') {
+        window._syncRoomEditorChrome();
+    } else {
+        const furnBar = document.getElementById('room-furniture-toolbar');
+        if (furnBar) furnBar.style.display = roomEditable ? '' : 'none';
+    }
 };
 
 // Rotate bed 90° clockwise on each call

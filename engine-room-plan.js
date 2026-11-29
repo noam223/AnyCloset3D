@@ -2093,33 +2093,35 @@
     };
 
     window._updateRoomPlanSubview = function() {
-        const is2d = window._roomPlanSubview === '2d';
+        // Room-plan mode is 2D-only. A legacy "3d" subview means: return to cabinet edit with room shown.
+        if (state.viewMode === 'room-plan' && window._roomPlanSubview === '3d') {
+            window._roomPlanSubview = '2d';
+            window._exitRoomPlanMode({ keepRoom: true });
+            return;
+        }
+
+        const is2d = window._roomPlanSubview !== '3d';
         document.body.classList.toggle('room-plan-2d', is2d);
-        document.body.classList.toggle('room-plan-3d', !is2d);
+        document.body.classList.remove('room-plan-3d');
 
         const layer = _layer();
-        const toggleBtn = document.getElementById('btn-room-plan-view-toggle');
         if (layer) layer.style.display = (state.viewMode === 'room-plan' && is2d) ? 'block' : 'none';
-        if (toggleBtn) {
-            toggleBtn.innerHTML = is2d
-                ? '<i class="fa-solid fa-cube"></i><span>3D</span>'
-                : '<i class="fa-solid fa-vector-square"></i><span>2D</span>';
-        }
 
         if (is2d) {
             window._renderRoomPlan2D();
-        } else {
-            window._syncRoomPlanTo3D();
-            _ensureRoomOn3dSwitch();
-            if (typeof updateCameraView === 'function') updateCameraView();
         }
         if (typeof window._updateBedHandles === 'function') window._updateBedHandles();
         if (typeof window._updateRoomPropsUI === 'function') window._updateRoomPropsUI();
+        if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
     };
 
+    /** 2D plan ↔ cabinet edit with room: no separate room-plan 3D mode. */
     window._toggleRoomPlanSubview = function() {
-        window._roomPlanSubview = window._roomPlanSubview === '2d' ? '3d' : '2d';
-        window._updateRoomPlanSubview();
+        if (state.viewMode === 'room-plan') {
+            window._exitRoomPlanMode({ keepRoom: true });
+        } else {
+            window._enterRoomPlanMode();
+        }
     };
 
     /** Furniture property changed (width, rotation, visibility) — defer 3D while in 2D plan. */
@@ -2193,7 +2195,8 @@
         if (typeof window._updateRoomPropsUI === 'function') window._updateRoomPropsUI();
     };
 
-    window._exitRoomPlanMode = function() {
+    window._exitRoomPlanMode = function(opts) {
+        opts = opts || {};
         if (state.viewMode !== 'room-plan') return;
 
         window._syncRoomPlanTo3D();
@@ -2216,10 +2219,20 @@
         });
 
         window._roomPlan3dCamSet = false;
+        window._roomPlanSubview = '2d';
 
         const saved = window._roomPlanSaved;
         window._roomPlanSaved = null;
-        if (saved) {
+
+        // From 2D → 3D: back to cabinet editing with room forced on (no separate room-plan 3D).
+        if (opts.keepRoom) {
+            window._room3dPref = true;
+            try { localStorage.setItem('ac_room3d_v2', '1'); } catch (e) { /* ignore */ }
+            state.viewMode = (saved && (saved.viewMode === 'front' || saved.viewMode === '3d'))
+                ? saved.viewMode
+                : 'front';
+            window._orbitFree = true;
+        } else if (saved) {
             state.viewMode = saved.viewMode || 'front';
             window._orbitFree = saved.orbitFree || false;
             if (saved.room3dPref != null) window._room3dPref = !!saved.room3dPref;
@@ -2227,7 +2240,6 @@
             state.viewMode = 'front';
         }
 
-        // Restore backdrop room from user preference (was always forced off — felt intermittent)
         if (typeof window._syncEditorRoomButton === 'function') window._syncEditorRoomButton();
         if (state.viewMode === 'front' || state.viewMode === '3d') {
             window._roomVisible = !!window._room3dPref && !state.wingEditMode && state.presetId !== 'kitchen';
@@ -2236,13 +2248,9 @@
         }
         if (typeof _buildRoom === 'function') _buildRoom();
 
-        const furnBar = document.getElementById('room-furniture-toolbar');
-        if (furnBar && !window._roomVisible) furnBar.style.display = 'none';
-
         document.querySelectorAll('.view-btn').forEach(function(b) { b.classList.remove('active'); });
         const activeBtn = document.getElementById(
-            state.viewMode === 'room-plan' ? 'btn-room-plan'
-            : state.viewMode === '3d' ? 'btn-front-view'
+            state.viewMode === '3d' ? 'btn-front-view'
             : state.viewMode === 'front' ? 'btn-front-view'
             : 'btn-blueprint-view'
         );
@@ -2250,8 +2258,15 @@
 
         if (typeof buildCabinet === 'function') buildCabinet();
         if (typeof updateCameraView === 'function') updateCameraView();
+
+        // After 2D→3D, nudge front camera so the room backdrop (and bottom room bar) appear immediately
+        if (opts.keepRoom && typeof window._nudgeCameraForRoomBackdrop === 'function') {
+            window._nudgeCameraForRoomBackdrop();
+        }
+
         if (typeof window._updateRoomWallUI === 'function') window._updateRoomWallUI();
         if (typeof window._updateRoomPropsUI === 'function') window._updateRoomPropsUI();
+        if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
     };
 
     window._toggleRoomPlanMode = function() {
