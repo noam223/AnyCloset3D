@@ -3029,9 +3029,13 @@ document.addEventListener('keydown', function(e) {
 const _COL_TPL_DESIGN_HEIGHT = 240;
 
 // ── Shared template store (Supabase `design_templates`, visible to all users) ──
-const _TPL_LEGACY_KEYS = { column: 'anycloset_column_templates_v1', cabinet: 'anycloset_cabinet_templates_v1' };
-const _tplCache = { column: null, cabinet: null };
-const _tplLoading = { column: null, cabinet: null };
+const _TPL_LEGACY_KEYS = {
+    column: 'anycloset_column_templates_v1',
+    cabinet: 'anycloset_cabinet_templates_v1',
+    fullCorner: 'anycloset_fullcorner_templates_v1'
+};
+const _tplCache = { column: null, cabinet: null, fullCorner: null };
+const _tplLoading = { column: null, cabinet: null, fullCorner: null };
 let _tplUserId = null;
 
 function _tplLegacyList(kind) {
@@ -3590,14 +3594,73 @@ window._captureColumnThumbnail = function(colIndex) {
     }
 };
 
+window._tplSheetMode = 'column'; // 'column' | 'fullCorner'
+
+window._syncTemplatesSheetChrome = function() {
+    const isFc = window._tplSheetMode === 'fullCorner';
+    const title = document.getElementById('col-templates-title');
+    const desc = document.getElementById('col-templates-desc');
+    const addLabel = document.getElementById('col-templates-add-label');
+    const emptyHint = document.getElementById('col-templates-empty-hint');
+    if (title) {
+        title.innerHTML = isFc
+            ? '<i class="fa-solid fa-wand-magic-sparkles" style="color:#7c3aed;font-size:1rem;"></i> תבניות פינה מלאה'
+            : '<i class="fa-solid fa-wand-magic-sparkles" style="color:#7c3aed;font-size:1rem;"></i> תבניות עמודה';
+    }
+    if (desc) {
+        desc.textContent = isFc
+            ? 'בחרו תבנית מוכנה להחלה על הפינה המלאה, או שמרו את הסידור הנוכחי כתבנית חדשה.'
+            : 'בחרו תבנית מוכנה להחלה על העמודה, או שמרו את סידור העמודה הנוכחית כתבנית חדשה.';
+    }
+    if (addLabel) {
+        addLabel.textContent = isFc
+            ? 'הוסף את הפינה הנוכחית לתבניות'
+            : 'הוסף את העמודה הנוכחית לתבניות';
+    }
+    if (emptyHint) {
+        emptyHint.textContent = isFc
+            ? 'סדרו את הפינה (מדפים, תלייה, דלתות) ולחצו על הכפתור למעלה כדי לשמור אותה כתבנית.'
+            : 'סדרו עמודה (מדפים, מגירות, תלייה) ולחצו על הכפתור למעלה כדי לשמור אותה כתבנית.';
+    }
+};
+
+window._onAddTemplateFromSheet = function() {
+    if (window._tplSheetMode === 'fullCorner') {
+        if (typeof window.addCurrentFullCornerAsTemplate === 'function') window.addCurrentFullCornerAsTemplate();
+    } else if (typeof window.addCurrentColumnAsTemplate === 'function') {
+        window.addCurrentColumnAsTemplate();
+    }
+};
+
 window.openColumnTemplatesSheet = function(colIndex) {
     if (window._VIEWER_MODE) return;
     const col = state.columns && state.columns[colIndex];
     if (!col) return;
+    window._tplSheetMode = 'column';
     window._colTplTargetIndex = colIndex;
 
     const overlay = document.getElementById('col-templates-overlay');
     if (!overlay) return;
+    if (typeof window._syncTemplatesSheetChrome === 'function') window._syncTemplatesSheetChrome();
+    overlay.style.display = 'flex';
+    requestAnimationFrame(function() {
+        const sheet = document.getElementById('col-templates-sheet');
+        if (sheet) sheet.style.transform = 'translateY(0)';
+    });
+    window._renderColumnTemplatesSheet();
+};
+
+window.openFullCornerTemplatesSheet = function() {
+    if (window._VIEWER_MODE) return;
+    const d = typeof _fcActiveData === 'function' ? _fcActiveData() : null;
+    if (!d) {
+        if (typeof _showToast === 'function') _showToast('אין פינה מלאה בעריכה', 2500);
+        return;
+    }
+    window._tplSheetMode = 'fullCorner';
+    const overlay = document.getElementById('col-templates-overlay');
+    if (!overlay) return;
+    if (typeof window._syncTemplatesSheetChrome === 'function') window._syncTemplatesSheetChrome();
     overlay.style.display = 'flex';
     requestAnimationFrame(function() {
         const sheet = document.getElementById('col-templates-sheet');
@@ -3619,10 +3682,11 @@ window._renderColumnTemplatesSheet = function(skipRefresh) {
     const grid = document.getElementById('col-templates-grid');
     const emptyEl = document.getElementById('col-templates-empty');
     if (!grid) return;
+    const kind = window._tplSheetMode === 'fullCorner' ? 'fullCorner' : 'column';
     if (!skipRefresh) {
-        window._refreshTemplates('column').then(function() { window._renderColumnTemplatesSheet(true); });
+        window._refreshTemplates(kind).then(function() { window._renderColumnTemplatesSheet(true); });
     }
-    const list = window._loadColumnTemplates();
+    const list = window._listTemplates(kind);
     grid.innerHTML = '';
 
     if (!list.length) {
@@ -3634,16 +3698,17 @@ window._renderColumnTemplatesSheet = function(skipRefresh) {
     list.forEach(function(tpl, idx) {
         const card = document.createElement('div');
         card.className = 'col-tpl-card';
-        card.title = 'החל על העמודה';
+        card.title = kind === 'fullCorner' ? 'החל על הפינה המלאה' : 'החל על העמודה';
         const name = String(tpl.name || ('תבנית ' + (idx + 1))).trim() || ('תבנית ' + (idx + 1));
         const safeName = name
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
+        const emptyIcon = kind === 'fullCorner' ? 'fa-cubes' : 'fa-table-columns';
         const thumb = tpl.thumbnail
             ? '<div class="col-tpl-thumb-wrap"><img class="col-tpl-thumb" src="' + tpl.thumbnail + '" alt=""></div>'
-            : '<div class="col-tpl-thumb-wrap"><div class="col-tpl-thumb col-tpl-thumb--empty"><i class="fa-solid fa-table-columns"></i></div></div>';
+            : '<div class="col-tpl-thumb-wrap"><div class="col-tpl-thumb col-tpl-thumb--empty"><i class="fa-solid ' + emptyIcon + '"></i></div></div>';
         card.innerHTML =
             thumb +
             '<div class="col-tpl-card-meta">' +
@@ -3652,13 +3717,15 @@ window._renderColumnTemplatesSheet = function(skipRefresh) {
             (window._canDeleteTemplate(tpl) ? '<button type="button" class="col-tpl-del" title="מחק תבנית"><i class="fa-solid fa-trash"></i></button>' : '');
         card.addEventListener('click', function(e) {
             if (e.target.closest('.col-tpl-del')) return;
-            window.applyColumnTemplate(tpl.id);
+            if (kind === 'fullCorner') window.applyFullCornerTemplate(tpl.id);
+            else window.applyColumnTemplate(tpl.id);
         });
         const delBtn = card.querySelector('.col-tpl-del');
         if (delBtn) {
             delBtn.addEventListener('click', function(e) {
                 e.stopPropagation();
-                window.deleteColumnTemplate(tpl.id);
+                if (kind === 'fullCorner') window.deleteFullCornerTemplate(tpl.id);
+                else window.deleteColumnTemplate(tpl.id);
             });
         }
         grid.appendChild(card);
@@ -3719,6 +3786,142 @@ window.applyColumnTemplate = function(id) {
     if (typeof saveHistoryState === 'function') saveHistoryState();
     window.closeColumnTemplatesSheet();
     if (typeof _showToast === 'function') _showToast('התבנית הוחלה על העמודה ✓', 2500);
+};
+
+// ── Full-corner templates ────────────────────────────────────────────────────
+window._serializeFullCornerForTemplate = function(fc, wingData) {
+    const src = fc || {};
+    return {
+        size: src.size || 100,
+        shelves: src.shelves || 0,
+        shelvesY: Array.isArray(src.shelvesY) ? src.shelvesY.slice() : [],
+        compartments: JSON.parse(JSON.stringify(src.compartments || [])),
+        leds: Array.isArray(src.leds) ? JSON.parse(JSON.stringify(src.leds)) : [],
+        splitY: src.splitY != null ? src.splitY : null,
+        handleStyle: src.handleStyle || null,
+        _height: (wingData && wingData.globalHeight) || state.globalHeight || 240,
+        _plinthHeight: (wingData && wingData.plinthHeight) || state.plinthHeight || 7,
+        _thickness: (wingData && wingData.thickness) || state.thickness || 1.7
+    };
+};
+
+window._applyFullCornerTemplateToFc = function(targetFc, wingData, tplData) {
+    if (!targetFc || !wingData || !tplData || !tplData.fullCorner) return;
+    const src = JSON.parse(JSON.stringify(tplData.fullCorner));
+    const Hs = Math.round(Number(src._height || tplData.sourceHeight || 240) || 240);
+    const Ht = wingData.globalHeight || Hs;
+    const t = wingData.thickness || state.thickness || 1.7;
+    const plinth = wingData.plinthHeight || state.plinthHeight || 7;
+    const srcPlinth = Number(src._plinthHeight) || plinth;
+    const srcT = Number(src._thickness) || t;
+    const srcBottom = srcPlinth + srcT;
+    const srcTop = Hs - srcT;
+    const srcSpan = Math.max(1, srcTop - srcBottom);
+    const dstBottom = plinth + t;
+    const dstTop = Ht - t;
+    const dstSpan = Math.max(1, dstTop - dstBottom);
+
+    const mapY = function(y) {
+        const rel = (Number(y) - srcBottom) / srcSpan;
+        return Math.round((dstBottom + rel * dstSpan) * 10) / 10;
+    };
+
+    targetFc.size = src.size || targetFc.size || 100;
+    targetFc.compartments = Array.isArray(src.compartments)
+        ? JSON.parse(JSON.stringify(src.compartments))
+        : [];
+    targetFc.leds = Array.isArray(src.leds) ? JSON.parse(JSON.stringify(src.leds)) : [];
+    if (src.handleStyle) targetFc.handleStyle = src.handleStyle;
+    else delete targetFc.handleStyle;
+
+    const srcShelvesY = Array.isArray(src.shelvesY) ? src.shelvesY.slice() : [];
+    targetFc.shelvesY = srcShelvesY.map(mapY).filter(function(y) {
+        return y > dstBottom + 5 && y < dstTop - 5;
+    });
+    targetFc.shelves = targetFc.shelvesY.length;
+
+    // Keep compartment count in sync with shelf count + 1
+    const needed = targetFc.shelvesY.length + 1;
+    while (targetFc.compartments.length < needed) {
+        targetFc.compartments.push({ content: 'empty', door: 'empty' });
+    }
+    if (targetFc.compartments.length > needed) {
+        targetFc.compartments.length = needed;
+    }
+
+    if (src.splitY != null) {
+        const mappedSplit = mapY(src.splitY);
+        if (mappedSplit > dstBottom + 20 && mappedSplit < dstTop - 20) {
+            targetFc.splitY = mappedSplit;
+        } else {
+            targetFc.splitY = null;
+        }
+    } else {
+        targetFc.splitY = null;
+    }
+
+    // Clamp LED row indices to new compartment count
+    if (Array.isArray(targetFc.leds)) {
+        targetFc.leds = targetFc.leds.filter(function(g) {
+            return g && g.startRow < needed;
+        });
+        targetFc.leds.forEach(function(g) {
+            if (g.endRow > needed - 1) g.endRow = needed - 1;
+            if (g.startRow < 0) g.startRow = 0;
+        });
+    }
+};
+
+window.addCurrentFullCornerAsTemplate = async function() {
+    const d = typeof _fcActiveData === 'function' ? _fcActiveData() : null;
+    if (!d) {
+        if (typeof _showToast === 'function') _showToast('אין פינה מלאה בעריכה', 2500);
+        return;
+    }
+    const list = window._listTemplates('fullCorner');
+    const defaultName = 'תבנית פינה ' + (list.length + 1);
+    const typed = window.prompt('שם תבנית הפינה המלאה:', defaultName);
+    if (typed === null) return;
+    const name = String(typed).trim() || defaultName;
+    const serialized = window._serializeFullCornerForTemplate(d.fc, d.wingData);
+    const tpl = {
+        id: 'fct_' + Date.now().toString(36) + Math.floor(Math.random() * 1000).toString(36),
+        name: name,
+        createdAt: Date.now(),
+        sourceHeight: Math.round(serialized._height),
+        thumbnail: null,
+        fullCorner: serialized
+    };
+    if (!(await window._addTemplate('fullCorner', tpl))) return;
+    window._renderColumnTemplatesSheet(true);
+    if (typeof _showToast === 'function') _showToast('התבנית "' + name + '" נשמרה ✓', 2800);
+};
+
+window.deleteFullCornerTemplate = async function(id) {
+    if (!(await window._deleteTemplate('fullCorner', id))) return;
+    window._renderColumnTemplatesSheet(true);
+    if (typeof _showToast === 'function') _showToast('התבנית נמחקה', 2000);
+};
+
+window.applyFullCornerTemplate = function(id) {
+    const list = window._listTemplates('fullCorner');
+    const tpl = list.find(function(t) { return t.id === id; });
+    const d = typeof _fcActiveData === 'function' ? _fcActiveData() : null;
+    if (!tpl || !d) return;
+
+    // Support both nested payload shapes from DB/local
+    const payload = tpl.fullCorner
+        ? tpl
+        : { fullCorner: (tpl.data && tpl.data.fullCorner) || tpl.data || null, sourceHeight: tpl.sourceHeight };
+    if (!payload.fullCorner) return;
+
+    window._applyFullCornerTemplateToFc(d.fc, d.wingData, payload);
+    window._clearFCSelection();
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+    window.closeColumnTemplatesSheet();
+    if (typeof _showToast === 'function') _showToast('התבנית הוחלה על הפינה המלאה ✓', 2500);
 };
 
 // ── Cabinet templates (full wardrobe) ───────────────────────────────────────
@@ -4174,13 +4377,111 @@ function _toggleFCSelection(r) {
     else _fcSelection.rows.splice(idx, 1);
     _renderAllFCCellBtns();
     updateFCToolbarState();
+    if (typeof window._syncFCToolsCapsule === 'function') window._syncFCToolsCapsule();
 }
 
 window._clearFCSelection = function _clearFCSelection() {
     _fcSelection.rows = [];
     _renderAllFCCellBtns();
     updateFCToolbarState();
+    if (typeof window._syncFCToolsCapsule === 'function') window._syncFCToolsCapsule();
 }
+
+/** Toggle-select every cell in the full-corner unit (same idea as selectAllColumn). */
+window.selectAllFullCorner = function() {
+    const d = _fcActiveData();
+    if (!d) return;
+    const rowCount = Math.max(0, _fcAllY(d.wingData, d.fc).length - 1);
+    if (rowCount <= 0) return;
+    if (_fcSelection.rows.length === rowCount) {
+        window._clearFCSelection();
+        return;
+    }
+    _fcSelection.rows = Array.from({ length: rowCount }, function(_, i) { return i; });
+    _renderAllFCCellBtns();
+    updateFCToolbarState();
+    if (typeof window._syncFCToolsCapsule === 'function') window._syncFCToolsCapsule();
+};
+
+window._isFullCornerFullySelected = function() {
+    const d = _fcActiveData();
+    if (!d || !_fcSelection.rows.length) return false;
+    const rowCount = Math.max(0, _fcAllY(d.wingData, d.fc).length - 1);
+    return rowCount > 0 && _fcSelection.rows.length === rowCount;
+};
+
+/** Select-all + templates capsule for full-corner edit (mirrors regular column tools). */
+window._syncFCToolsCapsule = function() {
+    const existing = document.querySelector('.fc-tools-capsule');
+    const isFCEditMode = state.wingEditMode && !!_fcActiveSide();
+    if (!isFCEditMode || window._VIEWER_MODE) {
+        if (existing) existing.remove();
+        return;
+    }
+    const d = _fcActiveData();
+    if (!d) {
+        if (existing) existing.remove();
+        return;
+    }
+    const allSelected = !!window._isFullCornerFullySelected();
+    let capsule = existing;
+    if (!capsule) {
+        capsule = document.createElement('div');
+        capsule.className = 'col-tools-capsule fc-tools-capsule';
+        capsule.style.cssText = 'position:absolute;left:0;top:0;z-index:40;pointer-events:auto;';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'select-all-col-btn fc-select-all-btn';
+        btn.title = 'בחר את כל התאים בפינה';
+        btn.setAttribute('aria-label', btn.title);
+        btn.innerHTML = '<i class="fa-solid fa-table-cells"></i>';
+        btn.addEventListener('pointerdown', function(e) { e.preventDefault(); e.stopPropagation(); });
+        btn.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            window.selectAllFullCorner();
+        });
+        capsule.appendChild(btn);
+
+        const sep = document.createElement('span');
+        sep.className = 'col-tools-capsule-sep';
+        sep.setAttribute('aria-hidden', 'true');
+        capsule.appendChild(sep);
+
+        const wand = document.createElement('button');
+        wand.type = 'button';
+        wand.className = 'col-template-btn fc-template-btn';
+        wand.title = 'תבניות פינה מלאה';
+        wand.setAttribute('aria-label', 'תבניות פינה מלאה');
+        wand.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i>';
+        wand.addEventListener('pointerdown', function(e) { e.preventDefault(); e.stopPropagation(); });
+        wand.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof window.openFullCornerTemplatesSheet === 'function') {
+                window.openFullCornerTemplatesSheet();
+            }
+        });
+        capsule.appendChild(wand);
+
+        const host = (typeof container !== 'undefined' && container)
+            ? container
+            : document.getElementById('canvas-container');
+        if (host) host.appendChild(capsule);
+    }
+
+    capsule.classList.toggle('all-selected', allSelected);
+    const selectBtn = capsule.querySelector('.fc-select-all-btn');
+    if (selectBtn) {
+        selectBtn.classList.toggle('all-selected', allSelected);
+        selectBtn.title = allSelected ? 'בטל בחירת כל התאים' : 'בחר את כל התאים בפינה';
+        selectBtn.setAttribute('aria-label', selectBtn.title);
+        selectBtn.innerHTML = allSelected
+            ? '<i class="fa-solid fa-check-double"></i>'
+            : '<i class="fa-solid fa-table-cells"></i>';
+    }
+};
 
 /** Fill one FC cell wrapper with the shared regular-cabinet pill. */
 function _renderFCCellBtn(wrap, r) {
@@ -4534,6 +4835,7 @@ function _updateFCCellButtons() {
         document.querySelectorAll('.fc-cell-btn').forEach(el => el.remove());
         document.querySelectorAll('.fc-shelf-drag').forEach(el => el.remove());
         document.querySelectorAll('.fc-split-drag').forEach(el => el.remove());
+        document.querySelectorAll('.fc-tools-capsule').forEach(el => el.remove());
         _fcCellBtnSide = null; _fcCellBtnCount = 0; _fcCellBtnStateKey = '';
         _fcShelfDragSide = null; _fcShelfDragCount = 0;
         _fcSplitDragSide = null;
@@ -4609,6 +4911,16 @@ function _updateFCCellButtons() {
         const p = _fcProjectToScreen(fcGroup, anchor.x, fc.splitY, anchor.z, cw_px, ch_px);
         splitHandle.style.left = `${p.x}px`;
         splitHandle.style.top = `${p.y}px`;
+    }
+
+    // Select-all + templates capsule on the plinth (same place as regular columns)
+    if (typeof window._syncFCToolsCapsule === 'function') window._syncFCToolsCapsule();
+    const toolsCap = document.querySelector('.fc-tools-capsule');
+    if (toolsCap) {
+        const plinthY = (wingData.plinthHeight || 7) / 2;
+        const p = _fcProjectToScreen(fcGroup, anchor.x, plinthY, anchor.z, cw_px, ch_px);
+        toolsCap.style.left = `${p.x}px`;
+        toolsCap.style.top = `${p.y}px`;
     }
 }
 
@@ -4801,6 +5113,7 @@ function updateOverlaysPosition() {
 
     // Remove FC cell buttons when not in 3D
     document.querySelectorAll('.fc-cell-btn').forEach(el => el.remove());
+    document.querySelectorAll('.fc-tools-capsule').forEach(el => el.remove());
 
     _positionWingCellOverlays();
 
@@ -9665,7 +9978,7 @@ function _isCanvasOverlayUiTarget(el) {
     if (!el || !el.closest) return false;
     return !!el.closest(
         '#column-quick-edit, #full-corner-quick-edit, #bottom-floating-toolbar, #bed-toolbar, #room-props-row, #room-furniture-toolbar, #room-plan-layer, #btn-room-plan-view-toggle, ' +
-        '.drag-handle, .dim-container, .col-width-label, .plus-btn, .kit-end-add-btn, .kit-end-add-menu, .fc-cell-btn, .col-tools-capsule, .select-all-col-btn, .col-template-btn, .cell-select-btn, .sub-cell-btn, .honeycomb-merge-btn, .desk-drawer-merge-btn, .tv-size-btn, #tv-size-menu, #robotvac-h-menu'
+        '.drag-handle, .dim-container, .col-width-label, .plus-btn, .kit-end-add-btn, .kit-end-add-menu, .fc-cell-btn, .fc-tools-capsule, .col-tools-capsule, .select-all-col-btn, .col-template-btn, .cell-select-btn, .sub-cell-btn, .honeycomb-merge-btn, .desk-drawer-merge-btn, .tv-size-btn, #tv-size-menu, #robotvac-h-menu'
     );
 }
 
