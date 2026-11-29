@@ -1535,8 +1535,11 @@
     </div>
 </div>
 
-<!-- ===== TOP BAR (Desktop — fixed over canvas center) ===== -->
+<!-- ===== EDITOR CENTER: fixed top bar + 3D viewport below ===== -->
+<div id="editor-main">
+<!-- ===== TOP BAR (Desktop — pinned above the 3D view) ===== -->
 <div id="top-bar">
+    <div class="top-bar-row" id="top-bar-views">
     <button class="view-btn active" id="btn-front-view"><i class="fa-solid fa-pen-ruler"></i> עריכת ארון</button>
     <button class="view-btn" id="btn-blueprint-view" style="display:none;"><i class="fa-solid fa-compass-drafting"></i> שרטוט</button>
     <button class="view-btn" id="btn-multiview-blueprint" onclick="openMultiViewBlueprint()" style="display:none;"><i class="fa-solid fa-compass-drafting"></i> שרטוט</button>
@@ -1551,8 +1554,8 @@
         <button id="btn-wall-center" class="view-btn icon-btn" style="font-size:0.72rem;padding:4px 7px;" title="מרכז"             onclick="window._setRoomWall('center')">מרכז</button>
         <button id="btn-wall-right"  class="view-btn icon-btn" style="font-size:0.72rem;padding:4px 7px;" title="צמוד לקיר ימין"  onclick="window._setRoomWall('right')">ימין →</button>
     </div>
-    <div class="divider"></div>
-    <div class="top-controls">
+    </div>
+    <div class="top-bar-row top-controls" id="top-bar-tools">
         <button class="view-btn icon-btn" id="btn-undo" onclick="undo()" title="בטל פעולה אחרונה" disabled><i class="fa-solid fa-rotate-right"></i></button>
         <button class="view-btn icon-btn" id="btn-history" onclick="toggleHistoryPanel(event)" title="היסטוריית פעולות"><i class="fa-solid fa-clock-rotate-left"></i></button>
         <button class="view-btn icon-btn" id="btn-redo" onclick="redo()" title="בצע שוב" disabled><i class="fa-solid fa-rotate-left"></i></button>
@@ -1691,8 +1694,8 @@
         </div>
     </div>
 
-    <!-- Wing edit / space isolate exit banner — sits under the floating top menu -->
-    <div id="wing-edit-banner" style="display:none;position:absolute;top:72px;left:50%;transform:translateX(-50%);z-index:50;background:rgba(30,30,40,0.92);border-radius:14px;padding:12px 22px;align-items:center;gap:16px;box-shadow:0 4px 24px rgba(0,0,0,0.25);backdrop-filter:blur(6px);">
+    <!-- Wing edit / space isolate exit banner — near top of the 3D viewport -->
+    <div id="wing-edit-banner" style="display:none;position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:50;background:rgba(30,30,40,0.92);border-radius:14px;padding:12px 22px;align-items:center;gap:16px;box-shadow:0 4px 24px rgba(0,0,0,0.25);backdrop-filter:blur(6px);">
         <span style="color:#fff;font-size:0.95rem;font-weight:600;"><i class="fa-solid fa-pen-to-square" style="margin-left:6px;color:#7eb8f7;"></i>מצב עריכת כנף</span>
         <button onclick="exitWingEditMode()" style="background:var(--accent);color:#fff;border:none;border-radius:12px;padding:12px 28px;font-size:1rem;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:10px;box-shadow:0 4px 18px rgba(37,99,235,0.45);"><i class="fa-solid fa-arrow-right"></i> חזור למצב חופשי</button>
     </div>
@@ -2064,7 +2067,8 @@
         </div><!-- /toolbar-main-col -->
     </div>
 
-</div>
+</div><!-- /canvas-container -->
+</div><!-- /editor-main -->
 
 <!-- ===== ORDER MODAL ===== -->
 <!-- ===== MULTI-VIEW BLUEPRINT MODAL ===== -->

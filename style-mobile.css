@@ -19,6 +19,14 @@
         display: none !important;
     }
 
+    #editor-main {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        order: unset;
+    }
+
     /* --- Prevent black flash on touch (WebGL canvas tap highlight) --- */
     #canvas-container,
     #canvas-container canvas {
