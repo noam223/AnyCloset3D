@@ -397,7 +397,7 @@ async function _openPayment(planKey, installments) {
     if (String(planKey).indexOf('company_') === 0) {
         window.track('generate_lead', { plan: planKey, method: 'whatsapp' });
         var waText = 'שלום, אני מעוניין במסלול החברות של AnyCloset 3D (' + planKey + ')';
-        window.open('https://wa.me/972546659798?text=' + encodeURIComponent(waText), '_blank', 'noopener');
+        window.open('https://wa.me/972552540066?text=' + encodeURIComponent(waText), '_blank', 'noopener');
         return;
     }
     installments = installments || 1;

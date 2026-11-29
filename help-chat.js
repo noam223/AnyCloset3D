@@ -9,7 +9,7 @@
 'use strict';
 
 var FN_URL = 'https://meqxnsjycvfgfhdepguo.supabase.co/functions/v1/help-assistant';
-var WA_URL = 'https://wa.me/972546659798?text=' + encodeURIComponent('שלום, יש לי שאלה לגבי AnyCloset 3D: ');
+var WA_URL = 'https://wa.me/972552540066?text=' + encodeURIComponent('שלום, יש לי שאלה לגבי AnyCloset 3D: ');
 var KB_MIN_COVERAGE = 0.6;
 var SUGGESTIONS = [
     'איך שולחים ללקוח קישור לצפייה?',

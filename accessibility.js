@@ -174,7 +174,7 @@
         '<div class="ac-links">' +
           '<a href="accessibility.html">הצהרת נגישות</a>' +
           '<a href="mailto:anycloset3d@gmail.com?subject=' + encodeURIComponent('פנייה בנושא נגישות — AnyCloset 3D') + '">דיווח על בעיית נגישות</a>' +
-          '<a href="https://wa.me/972546659798?text=' + encodeURIComponent('שלום, פנייה בנושא נגישות באתר AnyCloset 3D') + '" target="_blank" rel="noopener">וואטסאפ לרכז הנגישות</a>' +
+          '<a href="https://wa.me/972552540066?text=' + encodeURIComponent('שלום, פנייה בנושא נגישות באתר AnyCloset 3D') + '" target="_blank" rel="noopener">וואטסאפ לרכז הנגישות</a>' +
         '</div>' +
         '<p class="ac-note">ההגדרות נשמרות במכשיר שלך. עורך התלת-ממד מוגבל לנגישות מלאה במקלדת/קורא מסך — ראו בהצהרה.</p>' +
       '</div>';
