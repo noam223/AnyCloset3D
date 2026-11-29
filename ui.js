@@ -4860,19 +4860,23 @@ function _updateFCCellButtons() {
 
     fcGroup.updateMatrixWorld(true);
 
-    // Rebuild cell pills when the structure, cell contents or LEDs change
+    // Rebuild cell pills when the structure, cell contents or LEDs change.
+    // Also self-heal when DOM was wiped externally (e.g. thumbnail capture flips
+    // viewMode to front → updateOverlaysPosition removes pills without clearing cache).
     const stateKey = [];
     for (let r = 0; r < rowCount; r++) {
         const v = _fcCompView(fc, r);
         stateKey.push(v.content + ':' + v.door + ':' + v.doorStyle + ':' + (_fcRowHasLed(fc, r) ? 1 : 0));
     }
     const stateKeyStr = stateKey.join(',');
-    if (_fcCellBtnSide !== fcRealSide || _fcCellBtnCount !== rowCount || _fcCellBtnStateKey !== stateKeyStr) {
+    const domCellCount = document.querySelectorAll('.fc-cell-btn').length;
+    if (_fcCellBtnSide !== fcRealSide || _fcCellBtnCount !== rowCount || _fcCellBtnStateKey !== stateKeyStr || domCellCount !== rowCount) {
         _fcCellBtnStateKey = stateKeyStr;
         _rebuildFCCellButtons(fcRealSide, rowCount);
     }
 
-    if (_fcShelfDragSide !== fcRealSide || _fcShelfDragCount !== shelvesY.length) {
+    const domShelfCount = document.querySelectorAll('.fc-shelf-drag').length;
+    if (_fcShelfDragSide !== fcRealSide || _fcShelfDragCount !== shelvesY.length || domShelfCount !== shelvesY.length) {
         _rebuildFCShelfDragHandles(fcRealSide, shelvesY.length);
     }
 
@@ -5111,9 +5115,16 @@ function updateOverlaysPosition() {
         return;
     }
 
-    // Remove FC cell buttons when not in 3D
+    // Remove FC overlays when not in 3D — must clear the rebuild caches too, otherwise
+    // a temporary front flip (thumbnail capture / autosave) leaves cache "valid" with
+    // empty DOM and the cell pills never come back after returning to 3D.
     document.querySelectorAll('.fc-cell-btn').forEach(el => el.remove());
+    document.querySelectorAll('.fc-shelf-drag').forEach(el => el.remove());
+    document.querySelectorAll('.fc-split-drag').forEach(el => el.remove());
     document.querySelectorAll('.fc-tools-capsule').forEach(el => el.remove());
+    _fcCellBtnSide = null; _fcCellBtnCount = 0; _fcCellBtnStateKey = '';
+    _fcShelfDragSide = null; _fcShelfDragCount = 0;
+    _fcSplitDragSide = null;
 
     _positionWingCellOverlays();
 

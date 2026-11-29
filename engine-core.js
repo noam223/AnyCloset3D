@@ -11186,6 +11186,9 @@ window.captureProjectThumbnail = function() {
             window._camAnim = null;
         }
         controls.update();
+        // Thumbnail briefly flips viewMode to front, which tears down FC cell overlays.
+        // Rebuild them immediately so autosave/live-push doesn't leave edit mode half-dead.
+        if (typeof updateOverlaysPosition === 'function') updateOverlaysPosition();
         renderer.render(scene, camera);
 
         return dataUrl;
