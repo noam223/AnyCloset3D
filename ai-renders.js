@@ -236,18 +236,32 @@ window._generateRender = async function(isPro) {
 
     var cabinetW = (typeof state !== 'undefined' && state.globalWidth)  ? state.globalWidth  : 160;
     var cabinetH = (typeof state !== 'undefined' && state.globalHeight) ? state.globalHeight : 240;
+    var cornerShots = _aiCornerShots();
+    var frame = cornerShots ? null : _aiFramePose();
 
-    // Screenshot 1: front view — straight on, centered on cabinet
-    var imageFront;
-    if (window.camera && window.controls && window.renderer && window.scene) {
-        var targetCenterY = cabinetH / 2;
-        var distFront = cabinetH * 2.5;
-        window.camera.position.set(0, targetCenterY, distFront);
-        window.controls.target.set(0, targetCenterY, 0);
+    function _shot(pos, target) {
+        window.camera.position.set(pos[0], pos[1], pos[2]);
+        window.controls.target.set(target[0], target[1], target[2]);
         window.controls.update();
         window.camera.updateMatrixWorld(true);
         window.renderer.render(window.scene, window.camera);
-        console.log('[Front shot]', window.camera.position.x.toFixed(0), window.camera.position.y.toFixed(0), window.camera.position.z.toFixed(0));
+    }
+    function _orbit(pos, target, deg) {
+        var dx = pos[0] - target[0], dy = pos[1] - target[1], dz = pos[2] - target[2];
+        var a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+        return [target[0] + dx * c - dz * s, target[1] + dy, target[2] + dx * s + dz * c];
+    }
+
+    // Screenshot 1: front — whole corner or whole group when there is one
+    var imageFront;
+    if (window.camera && window.controls && window.renderer && window.scene) {
+        if (cornerShots) _shot(cornerShots.front.pos, cornerShots.front.target);
+        else if (frame) _shot(frame.pos, frame.target);
+        else {
+            var targetCenterY = cabinetH / 2;
+            var distFront = cabinetH * 2.5;
+            _shot([0, targetCenterY, distFront], [0, targetCenterY, 0]);
+        }
     }
     await new Promise(function(r) { setTimeout(r, 100); });
     try { imageFront = window.renderer.domElement.toDataURL('image/jpeg', 0.85); }
@@ -258,11 +272,9 @@ window._generateRender = async function(isPro) {
     var image3dLeft;
     try {
         if (window.camera && window.controls && window.renderer && window.scene) {
-            window.camera.position.set(-291, 185, 511);
-            window.controls.target.set(0, cabinetH / 2, 0);
-            window.controls.update();
-            window.camera.updateMatrixWorld(true);
-            window.renderer.render(window.scene, window.camera);
+            if (cornerShots) _shot(cornerShots.left.pos, cornerShots.left.target);
+            else if (frame) _shot(_orbit(frame.pos, frame.target, 16), frame.target);
+            else _shot([-291, 185, 511], [0, cabinetH / 2, 0]);
         }
         await new Promise(function(r) { setTimeout(r, 100); });
         image3dLeft = window.renderer.domElement.toDataURL('image/jpeg', 0.85);
@@ -273,11 +285,9 @@ window._generateRender = async function(isPro) {
     var image3dRight;
     try {
         if (window.camera && window.controls && window.renderer && window.scene) {
-            window.camera.position.set(344, 178, 368);
-            window.controls.target.set(0, cabinetH / 2, 0);
-            window.controls.update();
-            window.camera.updateMatrixWorld(true);
-            window.renderer.render(window.scene, window.camera);
+            if (cornerShots) _shot(cornerShots.right.pos, cornerShots.right.target);
+            else if (frame) _shot(_orbit(frame.pos, frame.target, -16), frame.target);
+            else _shot([344, 178, 368], [0, cabinetH / 2, 0]);
         }
         await new Promise(function(r) { setTimeout(r, 100); });
         image3dRight = window.renderer.domElement.toDataURL('image/jpeg', 0.85);
@@ -699,30 +709,36 @@ function _aiKitchenCountertopNote() {
     return 'על הארונות משטח עבודה רציף (שיש / פורצלן / קוורץ) בגוון ניטרלי מודרני, חלק ועמיד למראה — בלי לוגו ובלי טקסט.';
 }
 
-function _aiRoomContext(presetId, scene) {
+function _aiRoomContext(presetId, scene, spec) {
     scene = scene || _aiDefaultScene(presetId);
-    if (scene === 'bathroom') return 'מיקום: חדר אמבטיה מודרני ונקי, עם כיור ומראה ברקע (לא מסתירים את הארון).';
-    if (scene === 'entrance') return 'מיקום: כניסה לבית / מבואה מעוצבת — הארון ממוקם ליד דלת הכניסה כארון כניסה, רצפה מעוצבת ותאורה חמה ומזמינה.';
+    spec = spec || {};
+    var shell = ' הקירות, הרצפה, התקרה והפתחים נשארים כמו בתמונות הייחוס.';
+    var back = ' אל תוסיף רהיט שאינו בתמונות הייחוס.';
+    if (scene === 'bathroom') return 'מיקום: חדר אמבטיה נקי. כיור ומראה רק אם הם חלק מהארון או מהייחוס.' + shell + back;
+    if (scene === 'entrance') return 'מיקום: כניסה לבית / מבואה. דלת הכניסה רק אם היא נראית בייחוס.' + shell + back;
     if (scene === 'kitchen' || presetId === 'kitchen') {
-        return 'מיקום: מטבח ביתי מודרני — שורת ארונות מטבח תחתונים (base cabinets) לאורך הקיר, לא ארון בגדים ולא חדר שינה. ' +
-            'אין מיטה, אין כסא משרדי, אין חדר הלבשה. ' +
-            'ריצוף לפי החלל (פרקט או גרניט פורצלן — אל תכפה סוג מסוים). ' +
-            'ברקע אפשר רמז עדין למטבח (חלון, קיר נקי, אולי מדף/צמחייה רחוקה) בלי להסתיר את הארונות.';
+        return 'מיקום: מטבח ביתי. זו שורת ארונות מטבח, לא ארון בגדים ולא חדר שינה. אין מיטה ואין חדר הלבשה.' + shell + back;
     }
-    if (scene === 'kids') return 'מיקום: חדר ילדים מעוצב, צבעוני ועליז — מיטת ילד, שטיח רך וצעצועים בודדים בחדר, בלי להסתיר את הארון.';
-    if (scene === 'tvwall') return 'מיקום: סלון מעוצב, קיר טלוויזיה — בשטח הריק / הפתוח בתוך הארון תלויה על הקיר טלוויזיה שטוחה גדולה (מסך כבוי, שחור), כך שהארון מקיף אותה. התאם את גודל הטלוויזיה לשטח הפתוח, בלי לשנות, להזיז או להסיר אף חלק של הארון. ספה ושולחן קפה מול הקיר, בלי להסתיר את הארון.';
-    if (presetId === 'sliding' || presetId === 'walkin') return 'מיקום: חדר הלבשה / חדר שינה גדול עם ארון בגדים מובנה לאורך הקיר.';
-    if (presetId === 'corner-left' || presetId === 'corner-right') return 'מיקום: פינת חדר שינה מעוצבת עם הארון בפינה.';
-    return 'מיקום: חדר שינה מעוצב ואיכותי, הארון צמוד לקיר האחורי.';
+    if (scene === 'kids') return 'מיקום: חדר ילדים. בלי צעצועים על הארון או בתוכו.' + shell + back;
+    if (scene === 'tvwall') {
+        if (spec.hasTvCell) return 'מיקום: סלון. הטלוויזיה שכבר בארון נשארת במקומה ובגודל שלה, מסך כבוי. בלי טלוויזיה נוספת.' + shell + back;
+        return 'מיקום: סלון, קיר טלוויזיה. רק בשטח שכבר פתוח בייחוס — טלוויזיה שטוחה על הקיר, מסך כבוי, בגודל הפתח, בלי להזיז או להסיר אף חלק של הארון. אם אין שטח פתוח, אל תוסיף טלוויזיה.' + shell + back;
+    }
+    if (presetId === 'sliding' || presetId === 'walkin') return 'מיקום: חדר הלבשה / חדר שינה, ארון בגדים מובנה לאורך הקיר.' + shell + back;
+    if (presetId === 'corner-left' || presetId === 'corner-right' || presetId === 'corner-unit') return 'מיקום: פינת חדר. הארון יושב בפינה כמו בייחוס.' + shell + back;
+    if (presetId === 'writing-desk') return 'מיקום: פינת עבודה. השולחן הוא הרהיט הראשי.' + shell + back;
+    if (presetId === 'floating-shelf') return 'מיקום: קיר נקי. המדף הצף הוא הנושא. בלי ארון שלא בייחוס.' + shell + back;
+    return 'מיקום: חדר שינה, הארון צמוד לקיר האחורי.' + shell + back;
 }
 
 window._aiSelectScene = function(scene) {
     var dlg = document.getElementById('ai-prompt-dialog');
     if (!dlg || dlg._scene === scene) return;
-    var presetId = dlg._cabinetSpec && dlg._cabinetSpec.presetId;
+    var spec = dlg._cabinetSpec || {};
+    var presetId = spec.presetId;
     var ta = document.getElementById('ai-prompt-text');
-    var oldLine = _aiRoomContext(presetId, dlg._scene);
-    var newLine = _aiRoomContext(presetId, scene);
+    var oldLine = _aiRoomContext(presetId, dlg._scene, spec);
+    var newLine = _aiRoomContext(presetId, scene, spec);
     if (ta) ta.value = ta.value.indexOf(oldLine) >= 0 ? ta.value.replace(oldLine, newLine) : ta.value + '\n- ' + newLine;
     dlg._scene = scene;
     dlg.querySelectorAll('.ai-scene-chip').forEach(function(b) {
@@ -762,8 +778,33 @@ function _computeSideOpenCellViewDir(colIdx, columns, rowIdx) {
     return null;
 }
 
-function _aiClosureCeilingNote() {
-    return '- ללא סגירה לתקרה: אל תוסיף לוח אופקי, "כובע" או מסגרת מעל הארון. גובה הארון מסתיים בקו העליון של גוף הארון בלבד.';
+var _AI_NO_CLOSURE = 'ללא סגירה לתקרה וללא פסי סגירה בצדדים: אל תוסיף לוח, "כובע" או מסגרת מעל הארון או לצדיו. גובה הארון מסתיים בקו העליון של הגוף.';
+
+/** Side strips and ceiling filler actually drawn for this design. */
+function _aiClosureLineFromState() {
+    try {
+        if (typeof state === 'undefined') return _AI_NO_CLOSURE;
+        var preset = state.presetId || 'linear';
+        var isLS = preset === 'linear' || preset === 'sliding';
+        var rw = isLS ? (window._roomWall || state.roomWall || 'center') : 'center';
+        var autoOn = typeof window._autoClosuresActive === 'function' && window._autoClosuresActive();
+        var opts = typeof window._orderOpts === 'function' ? window._orderOpts(state.wings) : null;
+        if (autoOn) {
+            var ceil = opts && opts.closureCeiling !== 'no';
+            return 'סגירות לקיר: פס אנכי דק בגוון הגוף בכל צד שצמוד לקיר, בדיוק כמו בייחוס. ' +
+                (ceil
+                    ? 'יש גם לוח אנכי מקו העליון של הארון עד תקרת החדר, באותו גוון.'
+                    : 'בלי סגירה לתקרה: אל תוסיף לוח מעל הארון.');
+        }
+        if (isLS && rw !== 'center' && window._closureEnabled !== false) {
+            var sides = [];
+            if (rw === 'left' || rw === 'both') sides.push('שמאל');
+            if (rw === 'right' || rw === 'both') sides.push('ימין');
+            return 'פסי סגירה דקים בגוון הגוף בצד ' + sides.join(' ו') +
+                ', ולוח תקרה דק מעל הארון עד התקרה. העתק את הרוחב מהייחוס. אל תוסיף פס בצד שאין בו.';
+        }
+    } catch (e) { /* fall through */ }
+    return _AI_NO_CLOSURE;
 }
 
 function _aiOpenCellsNote(spec) {
@@ -795,40 +836,58 @@ function _buildAiRenderPrompt(spec, opts) {
     var L = [];
     var line = function(t) { if (t) L.push('- ' + t); };
 
+    var grouped = spec.groupLines && spec.groupLines.length;
+    var subjectNoun = grouped ? 'כל קבוצת הארונות' : (isKitchen ? 'אותה שורת ארונות מטבח' : 'אותו ארון');
     L.push(single
-        ? 'תמונת הייחוס המצורפת היא מודל תלת-ממד של ' + (isKitchen ? 'ארונות המטבח התחתונים' : 'הארון') + ' מתוכנת התכנון.'
-        : 'תמונות הייחוס המצורפות הן מודל תלת-ממד של ' + (isKitchen ? 'אותה שורת ארונות מטבח תחתונים' : 'אותו ארון') + ' מתוכנת התכנון: ' +
-          (hasRight ? '(1) חזית ישרה, (2) זווית משמאל, (3) זווית מימין.' : '(1) חזית ישרה, (2) זווית תלת-ממד.') +
-          ' תמונת החזית קובעת את החלוקה והפרופורציות; הזוויות מראות עומק ונפח. אם יש סתירה — החזית קובעת.');
+        ? 'תמונת הייחוס המצורפת היא מודל תלת-ממד של ' + subjectNoun + ' מתוכנת התכנון.'
+        : 'תמונות הייחוס המצורפות הן מודל תלת-ממד של ' + subjectNoun + ' מתוכנת התכנון: ' +
+          (hasRight ? '(1) חזית, (2) זווית משמאל, (3) זווית מימין.' : '(1) חזית, (2) זווית תלת-ממד.') +
+          ' תמונת החזית קובעת את החלוקה והפרופורציות; הזוויות מראות עומק, פינות וארונות סמוכים, וכולן צולמו מול החזיתות ולא מאחורי אגף פינתי. אם יש סתירה — החזית קובעת.');
+    var twoViews = spec.presetId !== 'floating-shelf';
     L.push('');
-    L.push(isKitchen
-        ? 'משימה: צילום פנים פוטוריאליסטי אחד של שורת ארונות מטבח תחתונים זו בדיוק, מותקנת במטבח אמיתי. זה לא עיצוב מחדש ולא ארון בגדים — זו העתקה מדויקת ליחידת מטבח תחתונה עם משטח עבודה.'
-        : 'משימה: צילום פנים פוטוריאליסטי אחד של הארון הזה בדיוק, מותקן בחדר אמיתי. זה לא עיצוב מחדש — זו העתקה מדויקת של הארון לצילום מציאותי.');
+    L.push(twoViews
+        ? 'משימה: תמונה פוטוריאליסטית אחת, מחולקת לשני פאנלים שווים זה לצד זה, של ' + subjectNoun + '. הפאנל הימני: חוץ, דלתות סגורות, כמו בייחוס. הפאנל השמאלי: פנים, אותן דלתות פתוחות על הציר ורואים את הפנים האמיתי. שני הפאנלים מראים את אותה צורה: אם זה L, U או כמה ארונות — כך בשניהם, בלי ליישר לפינה חסרה ובלי להשמיט ארון. רווח דק בין הפאנלים. בלי כיתוב, בלי מסגרת ובלי קו מפריד עבה. זה לא עיצוב מחדש.'
+        : 'משימה: צילום פוטוריאליסטי אחד של ' + subjectNoun + ' בדיוק, מותקן בחדר אמיתי. זה לא עיצוב מחדש.');
 
     L.push('');
-    L.push(isKitchen ? 'מבנה יחידת המטבח:' : 'מבנה הארון:');
-    var dims = [
-        spec.widthCm && ('רוחב ' + spec.widthCm),
-        spec.heightCm && ('גובה ' + spec.heightCm),
-        spec.depthCm && ('עומק ' + spec.depthCm)
-    ].filter(Boolean).join(' × ');
-    if (dims) line('מידות חיצוניות (ס"מ): ' + dims + '.');
+    L.push(grouped ? 'הקבוצה והמבנה:' : (isKitchen ? 'מבנה יחידת המטבח:' : 'מבנה הארון:'));
+    (spec.groupLines || []).forEach(line);
+    line(spec.typeLine);
+    line(spec.shapeLine);
+    line(spec.frontLine);
+    if (spec.presetId === 'floating-shelf') {
+        line('מדף צף: אורך ' + (spec.widthCm || '?') + ' ס"מ, עומק ' + (spec.depthCm || '?') + ' ס"מ' +
+            (spec.shelfMm ? ', עובי ' + spec.shelfMm + ' מ"מ' : '') + '. בלי דלתות, מגירות או גוף ארון.');
+    } else {
+        var dims = [
+            spec.widthCm && ('רוחב ' + spec.widthCm),
+            spec.heightCm && ('גובה ' + spec.heightCm),
+            spec.depthCm && ('עומק ' + spec.depthCm)
+        ].filter(Boolean).join(' × ');
+        if (dims) line('מידות חיצוניות (ס"מ): ' + dims + '.');
+    }
+    (spec.wingDimLines || []).forEach(line);
     if (isKitchen) {
-        line('ארונות מטבח תחתונים (base) בגובה עבודה טיפוסי (~80–95 ס"מ כולל צוקל), לא ארון גבוה ולא עליון.');
+        line('ארונות תחתונים בגובה העבודה שבתכנון (כולל צוקל), לא ארון גבוה. ארונות עליונים רק אם הם מפורטים למטה.');
         line(_aiKitchenCountertopNote());
     }
-    if (spec.columns) line(spec.columns + ' עמודות אנכיות' + (spec.frontsLayout && spec.frontsLayout.length > 1 ? ' בגוף המרכזי' : '') + ', ברוחבים שמפורטים למטה.');
+    if (spec.frontsLayout && spec.frontsLayout.length > 1) {
+        line('הארון מחולק לאגפים. מספר העמודות ורוחבן מפורטים למטה — אל תאחד אגפים.');
+    } else if (spec.columns) {
+        line(spec.columns + ' עמודות אנכיות, ברוחבים שמפורטים למטה.');
+    }
     line(spec.plinthText ? spec.plinthText + '.' : null);
-    line(spec.hasSideDesk ? 'שולחן צד משולב בצד הארון — באותו מיקום וגובה כמו בייחוס.' : null);
+    line(spec.sideDeskLine);
+    (spec.featureLines || []).forEach(line);
+    line(spec.closureLine || _AI_NO_CLOSURE);
 
     L.push('');
     L.push('חזיתות — חלוקה מדויקת (משמאל לימין כפי שרואים את הארון מלפנים):');
     if (spec.numSlidingDoors) {
-        var panelHe = { solid: 'פנל אטום', glass: 'זכוכית', mirror: 'מראה רגילה', mirror_dark: 'מראה חומה' };
         line('ארון הזזה: בדיוק ' + spec.numSlidingDoors + ' דלתות הזזה על מסילה עליונה ותחתונה, ללא צירים וללא ידיות בולטות.');
-        if (spec.slidingPanels && spec.slidingPanels.length) {
-            line(spec.slidingPanels.map(function(p, i) { return 'דלת ' + (i + 1) + ': ' + (panelHe[p] || panelHe.solid); }).join(', ') + '.');
-        }
+        line(spec.slidingProfile ? 'פרופיל אלומיניום בגוון ' + spec.slidingProfile + '.' : null);
+        (spec.slidingDoorLines || []).forEach(line);
+        (spec.slidingNotes || []).forEach(line);
     } else if (spec.frontsLayout && spec.frontsLayout.length) {
         spec.frontsLayout.forEach(function(w) {
             if (w.title) L.push(w.title + ':');
@@ -837,17 +896,20 @@ function _buildAiRenderPrompt(spec, opts) {
     }
     if (!spec.numSlidingDoors) {
         var totals = [];
-        if (spec.doorCount != null) totals.push(spec.doorCount === 0 ? 'ללא דלתות' : 'בדיוק ' + spec.doorCount + ' כנפי דלת');
-        if (spec.extDrawerCount) totals.push(spec.extDrawerCount + ' מגירות חיצוניות');
-        if (spec.frontOpenCells) totals.push(spec.frontOpenCells + ' תאים פתוחים');
+        if (spec.doorCount != null) totals.push(spec.doorCount === 0 ? 'ללא דלתות' : (spec.doorCount === 1 ? 'בדיוק כנף דלת אחת' : 'בדיוק ' + spec.doorCount + ' כנפי דלת'));
+        if (spec.extDrawerCount) totals.push(spec.extDrawerCount === 1 ? 'מגירה חיצונית אחת' : spec.extDrawerCount + ' מגירות חיצוניות');
+        if (spec.shoeDrawerCount) totals.push(spec.shoeDrawerCount === 1 ? 'מגירת נעליים אחת' : spec.shoeDrawerCount + ' מגירות נעליים');
+        if (spec.frontOpenCells) totals.push(spec.frontOpenCells === 1 ? 'תא פתוח אחד' : spec.frontOpenCells + ' תאים פתוחים');
         if (totals.length) line('סה"כ בחזית: ' + totals.join(', ') + '. אל תוסיף ואל תחסיר אף דלת, מגירה או תא.');
         var styleKeys = Object.keys(spec.doorStyles || {});
         if (styleKeys.length === 1) line('סוג כל הדלתות: ' + (_AI_DOOR_STYLE_HE[styleKeys[0]] || _AI_DOOR_STYLE_HE.solid) + '.');
-        if (spec.mainHandle) line('ידיות (אלא אם צוין אחרת בעמודה): ' + spec.mainHandle + '.');
+        if (spec.mainHandle) line('ידיות (אלא אם צוין אחרת בעמודה): ' + spec.mainHandle + '. באותו צד ובאותו גובה כמו בייחוס.');
     }
-    line(spec.hasShoeDrawers ? 'מגירות נעליים: מדפים נשלפים ללא חזית, עם גדר מוטות מתכת נמוכה סביב המשטח.' : null);
-    var openNote = (spec.frontsLayout && spec.frontsLayout.length) ? '' : _aiOpenCellsNote(spec);
-    if (openNote) L.push(openNote);
+    if (!(spec.frontsLayout && spec.frontsLayout.length)) {
+        line(spec.hasShoeDrawers ? 'מגירות נעליים: מדפים נשלפים ללא חזית, עם גדר מוטות מתכת נמוכה סביב המשטח.' : null);
+        var openNote = _aiOpenCellsNote(spec);
+        if (openNote) L.push(openNote);
+    }
 
     L.push('');
     L.push('גוונים וחומרים (העתק את הגוון והטקסטורה בדיוק מהתמונות):');
@@ -855,29 +917,60 @@ function _buildAiRenderPrompt(spec, opts) {
     line(spec.colorBodyLabel ? 'גוף הארון: ' + spec.colorBodyLabel + (hexColor ? ' (~' + hexColor + ')' : '') + '.'
         : (bodyKey && _AI_MATERIAL_HE[bodyKey] ? 'גוף הארון: ' + _AI_MATERIAL_HE[bodyKey] + '.' : null));
     line(spec.colorFrontsLabel ? 'חזיתות (דלתות ומגירות): ' + spec.colorFrontsLabel + '.' : null);
-    line(spec.colorInternalLabel && spec.frontOpenCells ? 'פנים התאים הפתוחים: ' + spec.colorInternalLabel + '.' : null);
+    line(spec.colorInternalLabel && spec.showInternal ? 'פנים התאים הגלויים: ' + spec.colorInternalLabel + '.' : null);
+    (spec.materialExtraLines || []).forEach(line);
     line('גימור מלמין/עץ אמיתי עם טקסטורה עדינה — לא פלסטיק מבריק ולא משטח שטוח של רינדור.');
+
+    if (spec.roomLines && spec.roomLines.length) {
+        L.push('');
+        L.push('החדר (רק מה שקיים בתכנון):');
+        spec.roomLines.forEach(line);
+    }
 
     L.push('');
     L.push('כללי דיוק — חובה:');
-    line('מספר העמודות, הדלתות, המגירות והתאים הפתוחים, וסדרם משמאל לימין — זהים לתמונת החזית.');
-    line('כל דלת נשארת בסוג שלה (חלקה / מסגרת / זכוכית / מראה). ידיות רק היכן שמצוין, ובסוג ובגוון שמצוין; בחזית טאצ\' — אין ידית כלל.');
-    line('כל הדלתות והמגירות סגורות. אל תוסיף דלתות לתאים פתוחים ואל תסגור תאים פתוחים.');
-    line(_aiClosureCeilingNote().replace(/^- /, ''));
+    line('מספר העמודות, הדלתות, המגירות, הכוורות והתאים הפתוחים, וסדרם משמאל לימין — זהים לתמונת החזית.');
+    line('כל דלת נשארת בסוג שלה (חלקה / מסגרת / זכוכית / מראה) ובכיוון הציר שלה. ידיות רק היכן שמצוין, ובסוג ובגוון שמצוין; בחזית טאצ\' — אין ידית כלל.');
+    if (spec.presetId === 'floating-shelf') {
+        line('כל הדלתות והמגירות סגורות. אל תוסיף דלתות לתאים פתוחים ואל תסגור תאים פתוחים.');
+        line('פנים (מדפים, מוט תלייה, סורבטו, מגירות פנימיות, כוורת, לד, מוצרי חשמל) רק היכן שכתוב למעלה או שנראה בייחוס.');
+    } else {
+        line('פאנל ימין (חוץ): כל הדלתות והמגירות סגורות. אל תוסיף דלת לתא פתוח ואל תסגור תא פתוח. מאחורי דלת אטומה לא רואים את הפנים.');
+        line('פאנל שמאל (פנים): אותו ארון ואותה חלוקה. הדלתות פתוחות על הציר לכיוון שנכתב, בלי לשנות את מספרן. רואים מדפים, מוטות, סורבטו, מגירות פנימיות, כוורת, לד ומוצרי חשמל רק לפי מה שכתוב למעלה. מגירות חיצוניות נשארות סגורות.');
+        if (spec.colorInternalLabel) line('בפאנל הפנים הדפנות והמדפים בגוון ' + spec.colorInternalLabel + '.');
+    }
+    line('על מוט תלייה ועל סורבטו תלויים בגדים אמיתיים על קולבים (חולצות, מכנסיים, שמלות), בלי הדפס, בלי לוגו ובלי טקסט על הבד.');
+    line('בכוורת, בכוורת צד ובמדפים גלויים: מעט נוי בלבד, פריט או שניים בכל תא (ספר בלי כריכה קריאה, קופסה חלקה, כלי קטן או צמח קטן). התא נשאר בעיקר ריק, והנוי לא מסתיר את המדפים. במגירות סגורות ובמגירות נעליים אין נוי.');
+    line(grouped
+        ? 'כל ארון בקבוצה נשאר, במקומו ובסיבוב שלו. אל תמזג ארונות, אל תיישר פינה לקו ישר, ואל תוסיף רהיט, חלון, דלת, נישה או עמוד שאינם בייחוס.'
+        : (spec.shapeLine
+            ? 'שמור על צורת הפינה (L או U) כמו בייחוס. אל תיישר אותה לארון ישר, ואל תוסיף רהיט, חלון, דלת, נישה או עמוד שאינם בייחוס.'
+            : 'אל תוסיף רהיט, חלון, דלת, נישה או עמוד שאינם בייחוס, ואל תשנה את מיקום הארון בחדר.'));
     line('ללא טקסט, מידות, לוגו, אייקונים או סימני מים בתמונה.');
 
     L.push('');
     L.push('סביבה וצילום:');
-    line(_aiRoomContext(spec.presetId, opts.scene));
+    line(_aiRoomContext(spec.presetId, opts.scene, spec));
+    var light = spec.hasRoomWindow
+        ? 'אור יום רך מהחלונות שכבר בחדר, צללים טבעיים. ללא פלאש וללא חלון נוסף.'
+        : 'תאורה רכה ומפוזרת כמו אור יום, בלי לצייר חלון. צללים טבעיים, ללא פלאש.';
     if (isKitchen) {
-        line(subject + ' צמודה לקיר ואף רהיט או חפץ לא מסתיר אותה. כל השורה בתוך הפריים — מהרצפה ועד מעל משטח העבודה.');
+        line(subject + ' צמודה לקיר ואף רהיט או חפץ לא מסתיר אותה. בכל פאנל כל השורה בפריים — מהרצפה ועד מעל משטח העבודה.');
         line('אל תצייר מיטה, כסא משרדי, ארון בגדים גבוה או חדר שינה.');
-        line('אור יום רך מחלון בצד, צללים טבעיים ומגע עדין של הארונות ברצפה. ללא פלאש קשה.');
-        line('מצלמה בגובה מותניים/חזה (מתאים לארונות תחתונים), זווית 3/4 קדמית קלה, עדשה בתחושת 35mm, קווים אנכיים ישרים.');
+        line(light);
+        line('פאנל החוץ: מצלמה בגובה מותניים/חזה, זווית 3/4 קדמית קלה. פאנל הפנים: מבט חזיתי מעט קרוב יותר אל הארונות הפתוחים. עדשה בתחושת 35mm, קווים אנכיים ישרים.');
+    } else if (spec.presetId === 'floating-shelf') {
+        line('המדף כולו בפריים, צמוד לקיר, בלי ארון סביבו.');
+        line(light);
+        line('מצלמה בגובה המדף, זווית 3/4 קדמית קלה, עדשה בתחושת 35mm.');
     } else {
-        line('הארון צמוד לקיר ואף רהיט או חפץ לא מסתיר אותו. הארון כולו בתוך הפריים, מהרצפה ועד מעל קצהו העליון.');
-        line('אור יום רך מחלון בצד, צללים טבעיים ומגע עדין של הארון ברצפה. ללא פלאש קשה.');
-        line('מצלמה בגובה עיניים, זווית 3/4 קדמית קלה, עדשה בתחושת 35mm, קווים אנכיים ישרים.');
+        line(grouped
+            ? 'בשני הפאנלים אותו חדר ואותה תאורה. כל הקבוצה בפריים, כל ארון במקומו, ואף חפץ לא מסתיר אותה.'
+            : (spec.shapeLine
+                ? 'בשני הפאנלים אותו חדר ואותה תאורה. כל הפינה בפריים, כולל האגף שנמשך לעומק, מהרצפה עד מעל הקצה העליון.'
+                : 'בשני הפאנלים אותו חדר ואותה תאורה. הארון צמוד לקיר, מלא בפריים מהרצפה עד מעל הקצה העליון, ואף רהיט לא מסתיר אותו.'));
+        line(light);
+        line('פאנל החוץ: מצלמה בגובה עיניים, זווית 3/4 קדמית קלה. פאנל הפנים: מבט חזיתי מעט קרוב יותר אל תוך הארון הפתוח. עדשה בתחושת 35mm, קווים אנכיים ישרים.');
     }
     return L.join('\n');
 }
@@ -903,6 +996,51 @@ function _aiHandleText(obj, wing) {
         + (style === 'riding' ? ' (פרופיל מתכת דק הרוכב על קצה הדלת)' : '');
 }
 
+var _AI_GLASS_STYLES = { glass_melamine: 1, glass_black: 1, glass_gold: 1 };
+var _AI_APPLIANCE_HE = {
+    washer: 'מכונת כביסה', dryer: 'מייבש כביסה', robotvac: 'שואב רובוטי עם תחנת עגינה',
+    sink: 'כיור', dishwasher: 'מדיח כלים', oven: 'תנור', fridge: 'מקרר'
+};
+
+function _aiTypePhrase(type, comp) {
+    var n = (comp && comp.count) || 1;
+    if (type === 'hanging' || type === 'cross_hanging') return 'מוט תלייה אופקי עם בגדים תלויים על קולבים';
+    if (type === 'sorbet') return 'מתלה סורבטו נשלף מלמעלה, עם בגדים תלויים עליו';
+    if (type === 'internal_drawers') return (n === 1 ? 'מגירה פנימית אחת בלי חזית' : n + ' מגירות פנימיות בלי חזית');
+    if (type === 'external_drawers') return (n === 1 ? 'מגירה חיצונית אחת' : n + ' מגירות חיצוניות');
+    if (type === 'shoe_drawers') return (n === 1 ? 'מגירת נעליים אחת' : n + ' מגירות נעליים') + ': מדף נשלף עם גדר מוטות מתכת, בלי חזית אטומה';
+    if (type === 'open_cell' || type === 'honeycomb') return 'כוורת פתוחה עם מעט נוי (ספר, קופסה חלקה או כלי קטן), בלי למלא את התא';
+    if (type === 'side_open_cell') return 'כוורת פתוחה גם מהצד (בלי דופן), עם מעט נוי, בלי למלא את התא';
+    if (type === 'empty' || !type) return 'מדפים (העתק את המספר והמרווחים מהייחוס), עם פריט נוי אחד או שניים על חלק מהמדפים';
+    return null;
+}
+
+/** Visible contents of one cell. Hidden behind a solid door unless reveal is true. */
+function _aiInteriorPhrase(comp, reveal) {
+    if (!comp) return '';
+    var robot = Array.isArray(comp.appliances) && comp.appliances.indexOf('robotvac') >= 0;
+    if (!reveal) return robot ? 'פתח יציאה נמוך בתחתית הדלת לשואב רובוטי, תחנה בפנים כמו בייחוס' : '';
+    var bits = [];
+    if (comp.partition && Array.isArray(comp.subCells) && comp.subCells.length) {
+        bits.push('מחיצה אנכית — ' + comp.subCells.map(function(sub, i) {
+            var types = (sub && Array.isArray(sub.zonesType) && sub.zonesType.length) ? sub.zonesType : [sub && sub.type];
+            var labels = types.map(function(t) { return _aiTypePhrase(t, sub); }).filter(Boolean);
+            return 'טור ' + (i + 1) + ': ' + (labels.join(' / ') || 'ריק');
+        }).join(' | '));
+        if (Array.isArray(comp.zoneDoorGroups) && comp.zoneDoorGroups.some(function(g) { return g && g.type && g.type !== 'empty'; })) {
+            bits.push('לחלק מהטורים יש דלת משלהם — העתק סוג ומיקום מהייחוס');
+        }
+    } else {
+        var main = _aiTypePhrase(comp.type, comp);
+        if (main) bits.push(main);
+    }
+    if (Array.isArray(comp.appliances)) {
+        comp.appliances.forEach(function(a) { if (_AI_APPLIANCE_HE[a]) bits.push(_AI_APPLIANCE_HE[a]); });
+    }
+    if (comp.tv && comp.tv.inch) bits.push('טלוויזיה ' + comp.tv.inch + ' אינץ׳, מסך כבוי' + (comp.tv.floating ? ', תלויה' : ', בתוך התא'));
+    return bits.join('; ');
+}
+
 function _aiDoorText(door, wing) {
     var leaves = door.type === 'double' ? 2 : 1;
     var kind = door.type === 'double' ? 'דלת כפולה (2 כנפיים נפתחות לצדדים)'
@@ -912,6 +1050,9 @@ function _aiDoorText(door, wing) {
         : 'דלת';
     var style = door.style || 'solid';
     var parts = [kind, _AI_DOOR_STYLE_HE[style] || _AI_DOOR_STYLE_HE.solid];
+    if (_AI_GLASS_STYLES[style]) {
+        parts.push('גוון זכוכית: ' + ((wing && wing.glassTint === 'smoked') ? 'אנטי סאן (כהה)' : 'שקופה'));
+    }
     if (style !== 'glass_mirror') {
         var h = _aiHandleText(door, wing);
         if (h) parts.push('ידית: ' + h);
@@ -932,45 +1073,459 @@ function _aiDescribeWingFronts(wing, totals) {
             else segs.push({ t: t, n: 1 });
         };
         if (col.type === 'desk') {
-            push('עמדת שולחן עבודה משולבת: משטח כתיבה וחלל פתוח לרגליים מתחתיו' + (col.deskHoneycomb ? ', כוורת פתוחה מעליו' : '') + (col.deskMirror ? ', מראה על הגב מעליו' : ''));
+            var deskN = col.hasDrawers ? (col.deskDrawerCount != null ? col.deskDrawerCount : ((col.width || 0) <= 80 ? 1 : 2)) : 0;
+            push('עמדת שולחן משולבת: משטח בגובה ' + Math.round(col.deskHeight || 75) + ' ס"מ, חלל פתוח לרגליים' +
+                (deskN ? ', ' + deskN + ' מגירות מתחת למשטח' : ', בלי מגירות מתחת למשטח') +
+                (col.deskHoneycomb ? ', כוורת פתוחה מעל החלל עם מעט נוי' : '') +
+                (col.deskMirror ? ', מראה על הגב מעל המשטח' : ''));
         }
         var comps = col.compartments || [];
         var doors = hasDoors ? (col.doors || []).filter(Boolean) : [];
         for (var r = comps.length - 1; r >= 0; r--) {
+            var comp = comps[r];
             var door = doors.find(function(d) { return r >= d.startRow && r <= d.endRow; });
             if (door) {
-                if (r === door.endRow) {
-                    var dt = _aiDoorText(door, wing);
-                    totals.doors += dt.leaves;
-                    totals.doorStyles[dt.style] = (totals.doorStyles[dt.style] || 0) + dt.leaves;
-                    var span = door.endRow - door.startRow + 1;
-                    push((span === comps.length && comps.length > 1 ? 'לכל גובה העמודה: ' : '') + dt.text);
+                if (r !== door.endRow) continue;
+                var dt = _aiDoorText(door, wing);
+                totals.doors += dt.leaves;
+                totals.doorStyles[dt.style] = (totals.doorStyles[dt.style] || 0) + dt.leaves;
+                var glass = !!_AI_GLASS_STYLES[dt.style];
+                var inner = [];
+                for (var rr = door.startRow; rr <= door.endRow; rr++) {
+                    var seen = _aiInteriorPhrase(comps[rr], true);
+                    if (seen && inner.indexOf(seen) < 0) inner.push(seen);
                 }
+                var span = door.endRow - door.startRow + 1;
+                var behind = inner.length ? inner.join('; ') : '';
+                push((span === comps.length && comps.length > 1 ? 'לכל גובה העמודה: ' : '') + dt.text +
+                    (glass && behind ? '. בפאנל החוץ הדלת סגורה ומבעדה רואים: ' + behind : '. בפאנל החוץ הדלת סגורה') +
+                    (behind ? '. בפאנל הפנים הדלת פתוחה על הציר ורואים: ' + behind : '. בפאנל הפנים הדלת פתוחה על הציר'));
                 continue;
             }
-            var comp = comps[r];
             if (!comp) continue;
-            if (comp.partition && Array.isArray(comp.subCells)) {
-                push('תא מחולק ל-' + comp.subCells.length + ' תתי-תאים — העתק בדיוק מתמונת החזית');
-            } else if (comp.type === 'external_drawers') {
+            if (comp.type === 'external_drawers') {
                 var n = comp.count || 1;
                 totals.drawers += n;
                 var hd = _aiHandleText(comp, wing);
-                push(n + ' מגירות חיצוניות' + (hd ? ' (ידית: ' + hd + ')' : ''));
-            } else if (comp.type === 'side_open_cell') {
-                totals.openCells++;
-                push('תא פתוח ללא דלת, פתוח גם מהצד (ללא דופן צד)');
-            } else if (comp.type === 'open_cell') {
-                totals.openCells++;
-                push('תא פתוח ללא דלת (כוורת)');
-            } else if (col.type !== 'desk') {
-                push('תא ללא דלת — התכולה גלויה' + (comp.type === 'hanging' ? ' (מוט תלייה)' : comp.type === 'internal_drawers' ? ' (מגירות פנימיות)' : ' (מדפים)'));
+                var appl = [];
+                if (Array.isArray(comp.appliances)) {
+                    comp.appliances.forEach(function(a) { if (_AI_APPLIANCE_HE[a]) appl.push(_AI_APPLIANCE_HE[a]); });
+                }
+                if (comp.tv && comp.tv.inch) appl.push('טלוויזיה ' + comp.tv.inch + ' אינץ׳, מסך כבוי');
+                push((n === 1 ? 'מגירה חיצונית אחת' : n + ' מגירות חיצוניות') + (hd ? ' (ידית: ' + hd + ')' : '') + (appl.length ? '. גם: ' + appl.join(', ') : ''));
+            } else {
+                if (comp.type === 'open_cell' || comp.type === 'side_open_cell') totals.openCells++;
+                if (comp.type === 'shoe_drawers') totals.shoe = (totals.shoe || 0) + (comp.count || 1);
+                var phrase = _aiInteriorPhrase(comp, true);
+                if (phrase) push((comp.type === 'open_cell' || comp.type === 'side_open_cell' ? 'בלי דלת: ' : 'בלי דלת, גלוי: ') + phrase);
+                else if (col.type !== 'desk') push('תא פתוח — העתק את התכולה מהייחוס');
             }
+        }
+        var led = '';
+        if (Array.isArray(col.leds) && col.leds.length) {
+            led = '. תאורת לד חמה על שתי הדפנות הפנימיות (' + col.leds.map(function(g) {
+                var a = (g.startRow || 0) + 1, b = (g.endRow != null ? g.endRow : g.startRow) + 1;
+                return a === b ? 'תא ' + a + ' מלמטה' : 'תאים ' + a + '–' + b + ' מלמטה';
+            }).join(', ') + '). נראית רק בתא פתוח או מבעד לזכוכית';
         }
         return 'עמודה ' + (ci + 1) + ' (רוחב ' + Math.round(col.width || 0) + ' ס"מ): ' + (segs.length ? (segs.length > 1 ? 'מלמעלה למטה — ' : '') + segs.map(function(s) {
             return s.n > 1 ? s.n + ' × [' + s.t + '] זה מעל זה' : s.t;
-        }).join('; מתחת: ') : 'ללא חזיתות');
+        }).join('; מתחת: ') : 'ללא חזיתות') + led;
     });
+}
+
+/** Frame a corner or a shared-space group so the reference shots include every wing and cabinet. */
+function _aiFramePose() {
+    try {
+        if (typeof state === 'undefined') return null;
+        var info = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
+        if (info && info.count >= 2 && typeof window._computeSpacePairCaptureView === 'function') {
+            var view = window._computeSpacePairCaptureView(info);
+            if (view && view.camPos && view.camTarget) return { pos: view.camPos.slice(), target: view.camTarget.slice() };
+        }
+    } catch (e) {}
+    return null;
+}
+
+/** Three cameras that stay in front of an L or U. A side shot must not sit behind the return wing. */
+function _aiCornerShots() {
+    try {
+        if (typeof state === 'undefined' || !state.wings) return null;
+        var info = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
+        if (info && info.count >= 2) return null;
+        var preset = state.presetId || '';
+        var wings = state.wings;
+        var hasL = wings.left && wings.left.columns && wings.left.columns.length;
+        var hasR = wings.right && wings.right.columns && wings.right.columns.length;
+        var walk = preset === 'walkin' || (hasL && hasR);
+        var cornerL = !walk && (preset === 'corner-left' || (hasL && !hasR));
+        var cornerR = !walk && (preset === 'corner-right' || (hasR && !hasL));
+        if (!walk && !cornerL && !cornerR) return null;
+
+        var h = state.globalHeight || (wings.center && wings.center.globalHeight) || 240;
+        var cW = (wings.center && wings.center.width) || state.width || 160;
+        var cD = (wings.center && wings.center.depth) || state.depth || 56;
+        var extra = (hasL ? (wings.left.width || 100) : 0) + (hasR ? (wings.right.width || 100) : 0);
+        var dist = Math.max(h * 2.3, (cW + extra) * 1.2);
+        var y = h * 0.85;
+        var ty = h * 0.45;
+        var tz = -cD * 0.25;
+        if (walk) {
+            var inset = Math.min(cW * 0.22, 70);
+            return {
+                front: { pos: [0, y, dist], target: [0, ty, tz] },
+                left:  { pos: [-inset, y * 1.05, dist * 0.9], target: [-cW * 0.06, ty, 0] },
+                right: { pos: [inset, y * 1.05, dist * 0.9], target: [cW * 0.06, ty, 0] }
+            };
+        }
+        var open = cornerR ? -1 : 1;
+        var lookX = -open * cW * 0.12;
+        var mild = Math.min(cW * 0.28, 55);
+        return {
+            front: { pos: [lookX, y, dist], target: [lookX, ty, tz] },
+            left: cornerR
+                ? { pos: [-dist * 0.42, y * 1.08, dist * 0.72], target: [cW * 0.12, ty, 0] }
+                : { pos: [-mild, y, dist * 0.92], target: [-cW * 0.1, ty, tz] },
+            right: cornerR
+                ? { pos: [mild, y, dist * 0.92], target: [cW * 0.12, ty, tz] }
+                : { pos: [dist * 0.42, y * 1.08, dist * 0.72], target: [-cW * 0.12, ty, 0] }
+        };
+    } catch (e2) { return null; }
+}
+
+function _aiGroupLines() {
+    try {
+        var info = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
+        if (!info || info.count < 2 || !state.orderCart) return [];
+        var parts = info.members.map(function(m) {
+            var item = state.orderCart[m.index];
+            var rs = (item && item.rawState) || {};
+            var c = (rs.wings && rs.wings.center) || {};
+            var fp = (typeof window._spaceCabinetFootprint === 'function') ? window._spaceCabinetFootprint(m.slot) : null;
+            var off = (typeof window._spaceOffsetForSlot === 'function') ? (window._spaceOffsetForSlot(m.slot) || {}) : {};
+            return {
+                active: m.index === info.activeIndex,
+                preset: rs.presetId || 'linear',
+                w: Math.round((fp && fp.w) || c.width || 0),
+                d: Math.round((fp && fp.d) || c.depth || 0),
+                h: Math.round((fp && fp.h) || c.globalHeight || 0),
+                rot: ((off.rot || 0) % 360 + 360) % 360,
+                cx: (off.x || 0) + ((fp && fp.cx) || 0)
+            };
+        });
+        parts.sort(function(a, b) { return a.cx - b.cx; });
+        var face = {
+            0: 'החזית פונה קדימה',
+            90: 'מסובב 90°, החזית פונה ימינה',
+            180: 'מסובב 180°, החזית פונה אחורה',
+            270: 'מסובב 270°, החזית פונה שמאלה'
+        };
+        var lines = ['קבוצה של ' + parts.length + ' ארונות באותו חלל. כולם חלק מהתכנון. אל תמזג אותם לארון אחד, אל תיישר פינה לקו ישר, ואל תסיר אף ארון. שמור על הסדר, הרווחים והסיבוב כמו בייחוס.'];
+        parts.forEach(function(p, i) {
+            var where = i === 0 ? 'השמאלי בקבוצה' : ('מימין לקודם, כ-' + Math.round(p.cx - parts[0].cx) + ' ס"מ ימינה מהשמאלי');
+            lines.push((i + 1) + '. ' + (_AI_PRESET_HE[p.preset] || 'ארון') + (p.active ? ' — זה הארון שמפורט למטה' : '') +
+                ': ' + p.w + '×' + p.h + '×' + p.d + ' ס"מ (רוחב×גובה×עומק), ' + where + ', ' +
+                (face[p.rot] || ('סיבוב ' + p.rot + '°')) + '.');
+        });
+        return lines;
+    } catch (e2) { return []; }
+}
+
+function _aiShapeLine() {
+    var preset = (typeof state !== 'undefined' && state.presetId) || '';
+    var wings = (state && state.wings) || {};
+    var left = wings.left, right = wings.right;
+    var hasL = left && left.columns && left.columns.length;
+    var hasR = right && right.columns && right.columns.length;
+    var fc = '';
+    ['left', 'right'].forEach(function(s) {
+        var w = wings[s];
+        if (w && w.wingPosition === 'full_corner' && w.fullCorner) {
+            fc += ' כולל בלוק פינה מלא בצלע ' + Math.round(w.fullCorner.size || 100) + ' ס"מ בצד ' + (s === 'left' ? 'שמאל' : 'ימין') + '.';
+        }
+    });
+    if (preset === 'walkin' || (hasL && hasR)) {
+        return 'צורה: U. הגוף המרכזי על הקיר האחורי, אגף שמאל לאורך הקיר השמאלי ואגף ימין לאורך הקיר הימני, שניהם ממשיכים לעומק. אל תיישר את זה לקו אחד.' + fc;
+    }
+    if (preset === 'corner-left' || (hasL && !hasR && preset !== 'corner-right')) {
+        return 'צורה: L. הגוף המרכזי על הקיר האחורי. האגף השמאלי פונה לקיר השמאלי וממשיך לעומק החדר. אל תעביר אותו לימין ואל תיישר את הפינה.' + fc;
+    }
+    if (preset === 'corner-right' || hasR) {
+        return 'צורה: L. הגוף המרכזי על הקיר האחורי. האגף הימני פונה לקיר הימני וממשיך לעומק החדר. אל תעביר אותו לשמאל ואל תיישר את הפינה.' + fc;
+    }
+    if (preset === 'corner-unit') {
+        return 'יחידת פינה קטנה. השאר אותה בפינה שבייחוס, צמודה לארון שלידה אם יש, בלי להפוך אותה לארון קיר ישר.';
+    }
+    return fc || null;
+}
+
+var _AI_PRESET_HE = {
+    linear: 'ארון קיר ישר',
+    'corner-left': 'ארון פינתי בצורת L, האגף הניצב בצד שמאל',
+    'corner-right': 'ארון פינתי בצורת L, האגף הניצב בצד ימין',
+    walkin: 'חדר ארונות בצורת U',
+    sliding: 'ארון הזזה',
+    bathroom: 'ארון אמבטיה',
+    kitchen: 'מטבח — ארונות תחתונים',
+    'writing-desk': 'שולחן כתיבה',
+    'floating-shelf': 'מדף צף',
+    'space-appliance': 'מוצר חשמל עומד',
+    'corner-unit': 'יחידת פינה עצמאית'
+};
+
+function _aiSpecExtras(center, slidingDoor, colorOf, hasOpenCells) {
+    var preset = state.presetId || 'linear';
+    var featureLines = [];
+    var materialExtraLines = [];
+    var fs = (center && center.frontStyle) || state.frontStyle || 'external';
+    var face = (center && center.frontFaceStyle) || state.frontFaceStyle || 'solid';
+    var frontLine = face === 'profile'
+        ? 'כל החזיתות עם מסגרת מלמין (פרופיל) סביב פנל אטום.'
+        : (fs === 'internal' ? 'חזיתות פנימיות, שקועות בין הדפנות.' : 'חזיתות חיצוניות שמכסות את שולי הגוף.');
+
+    var ph = Math.round(state.plinthHeight || 0);
+    var ps = (center && center.plinthStyle) || state.plinthStyle ||
+        (typeof window._inferPlinthStyle === 'function' ? window._inferPlinthStyle(center || state) : 'regular');
+    var plinthText = null;
+    if (preset !== 'writing-desk' && preset !== 'floating-shelf') {
+        if (preset === 'bathroom') {
+            plinthText = (center && center.bathroomStyle === 'hanging') ? null
+                : 'רגלי ניקל בגובה ' + (ph || 15) + ' ס"מ, בלי צוקל אטום';
+        } else if (preset === 'kitchen') {
+            plinthText = ph > 0 ? 'צוקל חיצוני דק בגובה ' + ph + ' ס"מ, ורגלי פילוס שחורות מאחוריו' : null;
+        } else if (ps === 'legs') {
+            plinthText = 'רגלי ניקל (גליל) בגובה ' + (ph || 10) + ' ס"מ עם פלטה מעליהן, בלי צוקל אטום';
+        } else if (ps === 'floating') {
+            plinthText = 'הארון מורם מהרצפה, בלי צוקל אטום';
+        } else if (ps === 'recessed') {
+            plinthText = ph > 0 ? 'צוקל נסתר (שקוע פנימה) בגובה ' + ph + ' ס"מ' : null;
+        } else if (ph > 0) {
+            plinthText = 'צוקל רגיל בקו החזית, בגובה ' + ph + ' ס"מ';
+        }
+    }
+
+    var sideDeskLine = null;
+    if (state.desk && state.desk.side && state.desk.side !== 'none' && preset !== 'writing-desk') {
+        var sdSide = { left: 'שמאל', right: 'ימין', both: 'שני הצדדים' }[state.desk.side] || state.desk.side;
+        sideDeskLine = 'שולחן צד בצד ' + sdSide + ', רוחב ' + Math.round(state.desk.width || 100) +
+            ' ס"מ, גובה משטח ' + Math.round(state.desk.height || 80) + ' ס"מ' +
+            (state.desk.hasDrawers === false ? ', בלי מגירות' : ', עם מגירות') + '.';
+    }
+
+    if (preset === 'bathroom' && center) {
+        var tops = {
+            integral: 'כיור אינטגרלי במשטח',
+            butcher26: 'משטח בוצ׳ר בעובי 2.6 ס"מ וכיור מונח',
+            butcher40: 'משטח בוצ׳ר בעובי 4 ס"מ וכיור מונח',
+            corian12: 'משטח קוריאן בעובי 1.2 ס"מ וכיור מונח'
+        };
+        var grooves = { h_grooves: 'חזיתות עם פסים אופקיים', v_grooves: 'חזיתות עם פסים אנכיים', waves: 'חזיתות עם חריצי גל' };
+        var g = grooves[center.doorGrooveStyle];
+        featureLines.push((center.bathroomStyle === 'hanging'
+            ? 'ארון אמבטיה תלוי, כ-50 ס"מ מעל הרצפה'
+            : 'ארון אמבטיה עומד על הרצפה') + '. ' + (tops[center.countertopType] || 'משטח כיור') +
+            '. ' + (g || 'חזיתות חלקות') + '.');
+    }
+    if (preset === 'writing-desk' && center) {
+        var wd = center.writingDesk || {};
+        featureLines.push('שולחן כתיבה, גובה משטח ' + Math.round(wd.height || state.globalHeight || 75) + ' ס"מ' +
+            (wd.hasDrawers === false ? ', בלי מגירות' : ', ' + (wd.drawerCount || 2) + ' מגירות מתחת למשטח') + '.');
+    }
+    if (preset === 'corner-unit' && center && center.corner) {
+        featureLines.push('יחידת פינה עצמאית (' + (center.corner.type === 'desk' ? 'שולחן' : 'מגירות') +
+            '). הפתח פונה לחזית כמו בייחוס.');
+    }
+    if (preset !== 'corner-unit' && center && center.corner && center.corner.side && center.corner.side !== 'none') {
+        var cu = center.corner;
+        var cuKind = { desk: 'שולחן פינתי', drawers: 'מגירות פינה', shelves: 'מדפי פינה' }[cu.type] || 'יחידת פינה';
+        featureLines.push(cuKind + ' בצד ' + (cu.side === 'left' ? 'שמאל' : 'ימין') + ': ' +
+            Math.round(cu.width || 60) + '×' + Math.round(cu.height || 90) + ' ס"מ, עומק ' + Math.round(cu.depth || 54) + ' ס"מ.');
+    }
+    if (center && center.sideCabinet && center.sideCabinet.side && center.sideCabinet.side !== 'none') {
+        var sc = center.sideCabinet;
+        var scSide = { left: 'שמאל', right: 'ימין', both: 'שמאל וימין' }[sc.side] || sc.side;
+        featureLines.push('ארון צד בולט ב' + scSide + ', רוחב כ-' + Math.round(sc.width || sc.widthLeft || 40) + ' ס"מ.');
+    }
+    ['left', 'right', 'center'].forEach(function(s) {
+        var w = state.wings && state.wings[s];
+        if (w && w.wingPosition === 'full_corner' && w.fullCorner) {
+            featureLines.push((s === 'left' ? 'אגף שמאל' : s === 'right' ? 'אגף ימין' : 'האגף') +
+                ' הוא פינה מלאה בצורת L, צלע ' + Math.round(w.fullCorner.size || 100) + ' ס"מ.');
+        }
+    });
+    var upperN = 0;
+    ['center', 'left', 'right'].forEach(function(s) {
+        var u = state.wings && state.wings['upperUnit_' + s];
+        if (u && u.columns && u.columns.length) upperN += u.columns.length;
+    });
+    if (upperN) featureLines.push('ארונות עליונים: ' + upperN + ' עמודות מעל השיש. העתק גובה, רוחב ודלתות מהייחוס.');
+    else if (preset === 'kitchen') featureLines.push('אין ארונות עליונים בתכנון — רק היחידה התחתונה.');
+
+    var opts = typeof window._orderOpts === 'function' ? window._orderOpts(state.wings) : null;
+    if (opts && opts.shelfThickness === 28 && preset !== 'floating-shelf') featureLines.push('המדפים בעובי 28 מ"מ.');
+
+    var hasTvCell = false;
+    var hasLed = false;
+    var scanCols = function(cols) {
+        (cols || []).forEach(function(col) {
+            if (col && Array.isArray(col.leds) && col.leds.length) hasLed = true;
+            (col && col.compartments || []).forEach(function(c) {
+                if (c && c.tv && c.tv.inch) hasTvCell = true;
+            });
+        });
+    };
+    ['left', 'center', 'right'].forEach(function(s) {
+        var w = state.wings && state.wings[s];
+        if (w) scanCols(w.columns);
+    });
+    if (!state.wings && center) scanCols(center.columns);
+
+    var props = [];
+    try {
+        props = (typeof window._getSpaceProps === 'function') ? (window._getSpaceProps() || []) : (state.spaceProps || []);
+    } catch (e) { props = []; }
+    if (props.length) {
+        featureLines.push('מוצרים עומדים ליד הארון (לא חלק מהגוף): ' + props.map(function(p) {
+            var lbl = (typeof window._spaceApplianceLabel === 'function') ? window._spaceApplianceLabel(p.type) : (p.type || 'מוצר');
+            return lbl + (p.inch ? ' ' + p.inch + ' אינץ׳' : '');
+        }).join(', ') + '. השאר אותם במקום מהייחוס.');
+    }
+
+    var wingDimLines = [];
+    var wingNames = { left: 'אגף שמאל', center: 'גוף מרכזי', right: 'אגף ימין' };
+    var dimSides = ['left', 'center', 'right'].filter(function(s) {
+        var w = state.wings && state.wings[s];
+        return w && Array.isArray(w.columns) && w.columns.length;
+    });
+    if (dimSides.length > 1) {
+        wingDimLines = dimSides.map(function(s) {
+            var w = state.wings[s];
+            return wingNames[s] + ': רוחב ' + Math.round(w.width || 0) + ' ס"מ, עומק ' + Math.round(w.depth || 0) +
+                ' ס"מ, גובה ' + Math.round(w.globalHeight || 0) + ' ס"מ';
+        });
+    }
+
+    var bm = { melamine: 'מלמין', sandwich: "סנדוויץ'", mdf: 'MDF' }[(center && center.boardMaterial) || state.boardMaterial];
+    if (bm) materialExtraLines.push('חומר הלוח: ' + bm + '.');
+    if (hasOpenCells && center && center.materialOpenCell && center.materialOpenCell !== (center.materialBody || state.materialBody)) {
+        var oc = colorOf(center.materialOpenCell);
+        if (oc) materialExtraLines.push('גוון הכוורת / התאים הפתוחים: ' + oc + '.');
+    }
+    if (center && center.materialDesk && center.materialDesk !== (center.materialBody || state.materialBody) &&
+        (preset === 'writing-desk' || preset === 'corner-unit' || sideDeskLine)) {
+        var dk = colorOf(center.materialDesk);
+        if (dk) materialExtraLines.push('גוון משטח השולחן: ' + dk + '.');
+    }
+    ['left', 'right'].forEach(function(s) {
+        var w = state.wings && state.wings[s];
+        if (!w || !w.materialBody || !center || w.materialBody === center.materialBody) return;
+        var lbl = colorOf(w.materialBody);
+        if (lbl) materialExtraLines.push('גוף ' + wingNames[s] + ': ' + lbl + '.');
+    });
+
+    var slidingProfile = null, slidingDoorLines = [], slidingNotes = [], slidingHasGlass = false;
+    if (slidingDoor) {
+        var prof = { nickel: 'ניקל', black: 'שחור', white: 'לבן', cream: 'קרם', gold_matte: 'זהב מט' };
+        slidingProfile = prof[slidingDoor.profileColor] || slidingDoor.profileColor || 'ניקל';
+        var n = slidingDoor.numDoors || 2;
+        var panels = slidingDoor.doorPanels || [];
+        var colors = slidingDoor.doorColors || [];
+        var tints = slidingDoor.doorGlassTints || [];
+        var panelHe = { solid: 'פנל אטום', glass: 'זכוכית', mirror: 'מראה', mirror_dark: 'מראה חומה' };
+        var anyGlass = false;
+        for (var i = 0; i < n; i++) {
+            var p = panels[i] || slidingDoor.doorPanelType || 'solid';
+            var bit = 'דלת ' + (i + 1) + ': ' + (panelHe[p] || panelHe.solid);
+            if (p === 'glass') {
+                anyGlass = true;
+                slidingHasGlass = true;
+                var tk = tints[i] || (center && center.glassTint) || 'clear';
+                bit += tk === 'smoked' ? ' אנטי סאן' : ' שקופה';
+            } else if (p === 'solid') {
+                var ck = colorOf(colors[i] || (center && (center.materialExternal || center.materialBody)));
+                if (ck) bit += ' בגוון ' + ck;
+            }
+            slidingDoorLines.push(bit + '.');
+        }
+        if (anyGlass) slidingNotes.push('בפאנל החוץ דלת זכוכית מראה את הפנים, ופנל אטום או מראה לא.');
+        slidingNotes.push('פאנל החוץ: דלתות ההזזה סגורות. פאנל הפנים: אותן דלתות מוסטות על המסילה כך שרואים את הפנים, בלי להוסיף דלת. על מוט תלייה ועל סורבטו יש בגדים תלויים.');
+        if (hasLed) slidingNotes.push('תאורת לד חמה נראית בפאנל הפנים. בפאנל החוץ היא נראית רק מבעד לדלת זכוכית.');
+    }
+
+    var roomLines = [];
+    var hasRoomWindow = false;
+    try {
+        var isLS = preset === 'linear' || preset === 'sliding';
+        if (isLS) {
+            var rw = window._roomWall || state.roomWall || 'center';
+            var pos = { left: 'הארון צמוד לקיר השמאלי', right: 'הארון צמוד לקיר הימני', both: 'הארון ממלא את הקיר מקצה לקצה', center: 'הארון במרכז הקיר' };
+            if (pos[rw]) roomLines.push(pos[rw] + '.');
+        }
+        var wall = window._roomWallColor;
+        roomLines.push(wall && (wall.name || wall.hex)
+            ? 'צבע קירות: ' + (wall.name || wall.hex) + (wall.hex ? ' (' + wall.hex + ')' : '') + '.'
+            : 'צבע קירות: הגוון הבהיר שבייחוס. אל תחליף אותו.');
+        var fl = typeof window._normRoomFloorStyle === 'function' ? window._normRoomFloorStyle(window._roomFloorStyle) : null;
+        if (fl && fl.kind === 'tile') {
+            var fin = (window.ROOM_TILE_FINISHES || []).filter(function(t) { return t.id === fl.finish; })[0];
+            roomLines.push('ריצוף: גרניט פורצלן ' + (fin ? fin.label : fl.finish) + ', אריח ' + String(fl.size).replace('x', '×') +
+                ' ס"מ, ' + (fl.gloss === 'matte' ? 'מט' : 'מבריק') + '.');
+        } else if (fl) {
+            var tone = (window.ROOM_PARQUET_TONES || []).filter(function(t) { return t.id === fl.tone; })[0];
+            roomLines.push('ריצוף: פרקט ' + (tone ? tone.label : 'אלון') + '.');
+        }
+        var wins = window._roomWindows || [];
+        if (wins.length) {
+            hasRoomWindow = true;
+            roomLines.push((wins.length === 1 ? 'חלון אחד: ' : wins.length + ' חלונות: ') + wins.slice(0, 4).map(function(w) {
+                return Math.round(w.width || 120) + '×' + Math.round(w.height || 120) + ' ס"מ, סף ' + Math.round(w.sill != null ? w.sill : 90) + ' ס"מ';
+            }).join('; ') + '. אל תוסיף חלון.');
+        }
+        var feats = window._roomWallFeatures || [];
+        var niches = feats.filter(function(f) { return f && f.type === 'niche'; });
+        var pillars = feats.filter(function(f) { return f && f.type !== 'niche'; });
+        if (niches.length) roomLines.push((niches.length === 1 ? 'נישה אחת בקיר: ' : niches.length + ' נישות בקיר: ') + niches.slice(0, 3).map(function(f) {
+            return 'רוחב ' + Math.round(f.width || 80) + ' ס"מ, עומק ' + Math.round(f.depth || 40) + ' ס"מ';
+        }).join('; ') + '.');
+        if (pillars.length) roomLines.push((pillars.length === 1 ? 'עמוד אחד בולט לתוך החדר: ' : pillars.length + ' עמודים בולטים לתוך החדר: ') + pillars.slice(0, 3).map(function(f) {
+            return 'רוחב ' + Math.round(f.width || 40) + ' ס"מ, עומק ' + Math.round(f.depth || 30) + ' ס"מ';
+        }).join('; ') + '.');
+        var rwCm = window._roomWidth > 0 ? Math.round(window._roomWidth) : 0;
+        var rdCm = window._roomDepth > 0 ? Math.round(window._roomDepth) : 0;
+        var rhCm = window._roomHeight > 0 ? Math.round(window._roomHeight) : 0;
+        if (rwCm || rdCm || rhCm) {
+            roomLines.push('מידות חדר שנקבעו (ס"מ): ' +
+                [rwCm && ('רוחב ' + rwCm), rdCm && ('עומק ' + rdCm), rhCm && ('גובה ' + rhCm)].filter(Boolean).join(', ') + '.');
+        }
+    } catch (e2) { /* room globals missing */ }
+
+    var shelfMm = null;
+    if (preset === 'floating-shelf') {
+        shelfMm = (center && center.floatingShelf && center.floatingShelf.thicknessMm) ||
+            (typeof window._fsThicknessMm === 'function' ? window._fsThicknessMm(center) : null);
+        if (shelfMm) shelfMm = Math.round(shelfMm);
+    }
+
+    return {
+        typeLine: 'סוג: ' + (_AI_PRESET_HE[preset] || 'ארון') + '.',
+        shapeLine: _aiShapeLine(),
+        groupLines: _aiGroupLines(),
+        frontLine: preset === 'floating-shelf' || preset === 'writing-desk' ? null : frontLine,
+        plinthText: plinthText,
+        closureLine: _aiClosureLineFromState(),
+        featureLines: featureLines,
+        wingDimLines: wingDimLines,
+        sideDeskLine: sideDeskLine,
+        materialExtraLines: materialExtraLines,
+        roomLines: roomLines,
+        slidingProfile: slidingProfile,
+        slidingDoorLines: slidingDoorLines,
+        slidingNotes: slidingNotes,
+        slidingHasGlass: slidingHasGlass,
+        hasTvCell: hasTvCell,
+        hasRoomWindow: hasRoomWindow,
+        shelfMm: shelfMm
+    };
 }
 
 function _getDominantColor() {
@@ -1051,7 +1606,7 @@ function _getCabinetSpec() {
         var slidingDoor = (state.presetId === 'sliding' && centerWing && centerWing.slidingDoor && centerWing.slidingDoor.enabled)
             ? centerWing.slidingDoor : null;
 
-        var frontTotals = { doors: 0, drawers: 0, openCells: 0, doorStyles: {} };
+        var frontTotals = { doors: 0, drawers: 0, openCells: 0, shoe: 0, doorStyles: {} };
         var frontsLayout = [];
         if (!slidingDoor) {
             var wingNames = { center: 'גוף מרכזי', left: 'אגף שמאלי', right: 'אגף ימני' };
@@ -1067,10 +1622,8 @@ function _getCabinetSpec() {
             });
         }
         var colorOf = function(k) { return (k && typeof _colorKeyLabel === 'function') ? _colorKeyLabel(k) : null; };
-        var plinthText = state.presetId === 'writing-desk' ? null
-            : state.cabinetModel === 'regalim' ? 'רגלי ניקל בגובה 10 ס"מ'
-            : state.cabinetModel === 'c9' ? 'צוקל רגיל בגובה ' + Math.round(state.plinthHeight || 0) + ' ס"מ, בקו החזית'
-            : (state.plinthHeight > 0 ? 'צוקל נסתר (שקוע פנימה) בגובה ' + Math.round(state.plinthHeight) + ' ס"מ' : null);
+        var extras = _aiSpecExtras(centerWing || wing, slidingDoor, colorOf, hasOpenCells);
+        var plinthText = extras.plinthText;
 
         return {
             presetId:         state.presetId,
@@ -1078,6 +1631,7 @@ function _getCabinetSpec() {
             widthCm:          Math.round(state.globalWidth || state.width || 0) || null,
             heightCm:         Math.round(state.globalHeight || 0) || null,
             depthCm:          Math.round(state.globalDepth || state.depth || 58),
+            shelfMm:          extras.shelfMm,
             plinthHeightCm:   Math.round(state.plinthHeight || 0),
             material:         wing ? (wing.boardMaterial || state.boardMaterial) : state.boardMaterial,
             materialBody:     wing ? wing.materialBody : null,
@@ -1090,20 +1644,38 @@ function _getCabinetSpec() {
             hasDrawers:       hasDrawers,
             hasShoeDrawers:   hasShoeDrawers,
             columns:          wing ? wing.columns.length : null,
-            hasSideDesk:      !!(state.desk && state.desk.side && state.desk.side !== 'none'),
+            hasSideDesk:      !!extras.sideDeskLine,
+            hasTvCell:        extras.hasTvCell,
+            hasRoomWindow:    extras.hasRoomWindow,
             numSlidingDoors:  slidingDoor ? (slidingDoor.numDoors || 2) : null,
             slidingPanelType: slidingDoor ? (slidingDoor.doorPanelType || 'solid') : null,
             slidingPanels:    slidingDoor ? (slidingDoor.doorPanels || []).slice(0, slidingDoor.numDoors || 2) : null,
+            slidingProfile:   extras.slidingProfile,
+            slidingDoorLines: extras.slidingDoorLines,
+            slidingNotes:     extras.slidingNotes,
             frontsLayout:     frontsLayout,
             doorCount:        frontTotals.doors,
             doorStyles:       frontTotals.doorStyles,
             extDrawerCount:   frontTotals.drawers,
+            shoeDrawerCount:  frontTotals.shoe,
             frontOpenCells:   frontTotals.openCells,
+            showInternal:     frontTotals.openCells > 0 || extras.slidingHasGlass ||
+                ['glass_melamine', 'glass_black', 'glass_gold'].some(function(k) { return frontTotals.doorStyles[k]; }),
             mainHandle:       wing ? _aiHandleText(null, wing) : null,
             colorBodyLabel:   colorOf(state.materialBody),
             colorFrontsLabel: colorOf(state.materialExternal),
             colorInternalLabel: colorOf(state.materialInternal),
             plinthText:       plinthText,
+            typeLine:         extras.typeLine,
+            shapeLine:        extras.shapeLine,
+            groupLines:       extras.groupLines,
+            frontLine:        extras.frontLine,
+            closureLine:      extras.closureLine,
+            featureLines:     extras.featureLines,
+            wingDimLines:     extras.wingDimLines,
+            sideDeskLine:     extras.sideDeskLine,
+            materialExtraLines: extras.materialExtraLines,
+            roomLines:        extras.roomLines
         };
     } catch(e) { return null; }
 }

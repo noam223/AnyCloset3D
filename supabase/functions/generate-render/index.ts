@@ -31,14 +31,19 @@ const MATERIAL_HE: Record<string, string> = {
 };
 
 function roomContext(presetId?: string | null): string {
-  if (presetId === 'bathroom') return 'חדר אמבטיה מודרני ונקי, עם כיור ומראה ברקע (לא מסתירים את הארון).';
-  if (presetId === 'sliding' || presetId === 'walkin') return 'חדר הלבשה / חדר שינה גדול עם ארון בגדים מובנה לאורך הקיר.';
-  if (presetId === 'corner-left' || presetId === 'corner-right') return 'פינת חדר שינה מעוצבת עם הארון בפינה.';
-  return 'חדר שינה מעוצב ואיכותי, הארון צמוד לקיר האחורי.';
+  if (presetId === 'bathroom') return 'חדר אמבטיה. כיור ומראה רק אם הם חלק מהארון או מהייחוס.';
+  if (presetId === 'kitchen') return 'מטבח. ארונות תחתונים, לא ארון בגדים.';
+  if (presetId === 'sliding' || presetId === 'walkin') return 'חדר הלבשה / חדר שינה, ארון בגדים מובנה לאורך הקיר.';
+  if (presetId === 'corner-left' || presetId === 'corner-right' || presetId === 'corner-unit') return 'פינת חדר, הארון יושב בפינה כמו בייחוס.';
+  if (presetId === 'writing-desk') return 'פינת עבודה. השולחן הוא הרהיט הראשי.';
+  if (presetId === 'floating-shelf') return 'קיר נקי. המדף הצף הוא הנושא.';
+  return 'חדר שינה, הארון צמוד לקיר האחורי.';
 }
 
-function closureCeilingNote(): string {
-  return '- ללא סגירה לתקרה: אל תוסיף לוח אופקי, "כובע" או מסגרת מעל הארון. גובה הארון מסתיים בקו העליון של גוף הארון בלבד.';
+function closureLine(spec: Record<string, unknown>): string {
+  const line = spec.closureLine;
+  if (typeof line === 'string' && line.trim()) return line.trim();
+  return 'ללא סגירה לתקרה וללא פסי סגירה בצדדים: אל תוסיף לוח, "כובע" או מסגרת מעל הארון או לצדיו. גובה הארון מסתיים בקו העליון של הגוף.';
 }
 
 function openCellsNote(spec: Record<string, unknown>): string {
@@ -59,12 +64,13 @@ function openCellsNote(spec: Record<string, unknown>): string {
     : `- ${cnt} תאים פתוחים ללא דלתות — הצג את כולם פתוחים.`;
 }
 
-function fidelityAppendix(): string {
+function fidelityAppendix(spec: Record<string, unknown>): string {
   return `\n---\nהגבלות חובה:\n` +
-    `- הארון חייב להיות זהה לתמונות הייחוס: מידות, פרופורציות, חלוקה לעמודות, מספר דלתות/מגירות, ידיות, צבעים, גובה צוקל ועומק.\n` +
-    `- אין לשנות את עיצוב הארון, אין להוסיף או להסיר דלתות, מגירות, מדפים או אלמנטים שלא מופיעים בייחוס.\n` +
-    `- ללא טקסט, לוגו, סימן מים או מסגרת מסך בתוצאה.\n` +
-    `- ${closureCeilingNote().replace(/^- /, '')}`;
+    `- הארון והחדר חייבים להיות זהים לתמונות הייחוס: מידות, פרופורציות, חלוקה, מספר דלתות ומגירות, ידיות, גוונים, צוקל, פנים גלוי ותוספות.\n` +
+    `- התמונה אחת ומחולקת לשני פאנלים שווים: ימין חוץ עם דלתות סגורות, שמאל פנים של אותו ארון עם הדלתות פתוחות על הציר. בלי כיתוב ובלי מסגרת. במדף צף — פאנל אחד בלבד.\n` +
+    `- אין לשנות את העיצוב. אין להוסיף או להסיר דלתות, מגירות, מדפים, כוורות, מוצרי חשמל, חלונות, נישות או רהיטים שמסתירים את הארון. פתיחת הדלתות בפאנל הפנים אינה שינוי עיצוב.\n` +
+    `- ללא טקסט, לוגו, סימן מים, מידות או מסגרת מסך בתוצאה.\n` +
+    `- ${closureLine(spec)}`;
 }
 
 function editPrompt(instruction: string): string {
@@ -99,30 +105,57 @@ function buildDefaultPrompt(
     ? `צבע גוף/חזית דומיננטי: ${hex_color}${MATERIAL_HE[bodyKey] ? ` (${MATERIAL_HE[bodyKey]})` : ''}.`
     : (MATERIAL_HE[bodyKey] ? `גוון גוף: ${MATERIAL_HE[bodyKey]}.` : '');
 
+  const asLines = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).map((x) => String(x)) : [];
+
+  const frontLines: string[] = [];
+  if (Array.isArray(spec.frontsLayout)) {
+    for (const wing of spec.frontsLayout as Array<{ title?: string; columns?: string[] }>) {
+      if (wing?.title) frontLines.push(String(wing.title));
+      for (const col of wing?.columns || []) if (col) frontLines.push(String(col));
+    }
+  }
+
   const specLines = [
+    ...asLines(spec.groupLines),
+    typeof spec.typeLine === 'string' ? spec.typeLine : '',
+    typeof spec.shapeLine === 'string' ? spec.shapeLine : '',
+    typeof spec.frontLine === 'string' ? spec.frontLine : '',
     dims ? `מידות חיצוניות: ${dims}.` : '',
+    ...asLines(spec.wingDimLines),
     colorLine,
-    spec.columns ? `חלוקה: ${spec.columns} עמודות אנכיות.` : '',
-    (spec.plinthHeightCm as number) > 0 ? `צוקל בגובה ${spec.plinthHeightCm} ס"מ — שמור בדיוק.` : '',
-    spec.hasDrawers ? 'כולל מגירות בחלק התחתון — שמור על מיקום ופרופורציה.' : '',
+    typeof spec.colorFrontsLabel === 'string' ? `חזיתות: ${spec.colorFrontsLabel}.` : '',
+    spec.columns && !frontLines.length ? `חלוקה: ${spec.columns} עמודות אנכיות.` : '',
+    typeof spec.plinthText === 'string' ? spec.plinthText : ((spec.plinthHeightCm as number) > 0 ? `צוקל בגובה ${spec.plinthHeightCm} ס"מ — שמור בדיוק.` : ''),
+    typeof spec.sideDeskLine === 'string' ? spec.sideDeskLine : (spec.hasSideDesk ? 'כולל שולחן צד משולב — שמור על מיקומו ביחס לארון.' : ''),
+    ...asLines(spec.featureLines),
+    spec.numSlidingDoors ? `ארון הזזה עם ${spec.numSlidingDoors} דלתות הזזה${spec.slidingProfile ? `, פרופיל ${spec.slidingProfile}` : ''}.` : '',
+    ...asLines(spec.slidingDoorLines),
+    ...asLines(spec.slidingNotes),
+    ...frontLines,
     spec.hasDoors === false ? 'ללא דלתות — כל התאים פתוחים מהחזית.' : '',
-    spec.hasSideDesk ? 'כולל שולחן צד משולב — שמור על מיקומו ביחס לארון.' : '',
-    spec.numSlidingDoors ? `ארון הזזה עם ${spec.numSlidingDoors} דלתות הזזה — שמור מסילות, פרופיל וחלוקת פנלים כבתמונות.` : '',
-    openCellsNote(spec),
-    closureCeilingNote(),
+    ...asLines(spec.materialExtraLines),
+    frontLines.length ? '' : openCellsNote(spec),
+    closureLine(spec),
+    ...asLines(spec.roomLines),
   ].filter(Boolean);
 
   return imagesIntro + '\n\n' +
-    'משימה: צור תמונה פוטוריאליסטית אחת (צילום אדריכלי פנים) של אותו ארון בדיוק, מותקן בסביבה אמיתית.\n\n' +
+    (spec.presetId === 'floating-shelf'
+      ? 'משימה: צור תמונה פוטוריאליסטית אחת (צילום אדריכלי פנים) של אותו מדף בדיוק, מותקן בסביבה אמיתית.\n\n'
+      : 'משימה: צור תמונה פוטוריאליסטית אחת, מחולקת לשני פאנלים שווים זה לצד זה, של אותו ארון. ימין: חוץ, דלתות סגורות. שמאל: פנים, אותן דלתות פתוחות על הציר. בלי כיתוב ובלי מסגרת.\n\n') +
     'דיוק מוחלט (אל תסטה מהייחוס):\n' +
-    '- שמור זהות מלאה של הארון: צורה, חלוקה, ידיות, צבעים, עומק וגובה.\n' +
-    '- אל תוסיף דלתות לתאים פתוחים ואל תסגור תאים שפתוחים בייחוס.\n' +
-    `- ${closureCeilingNote().replace(/^- /, '')}\n` +
+    '- שמור זהות מלאה של הארון: צורה, חלוקה, ידיות, צבעים, עומק, גובה ופנים גלוי.\n' +
+    '- בפאנל החוץ אל תוסיף דלתות לתאים פתוחים ואל תסגור תאים שפתוחים בייחוס. בפאנל הפנים רק פותחים את הדלתות הקיימות.\n' +
+    '- על מוט תלייה ועל סורבטו תלויים בגדים. בכוורת ובמדפים גלויים יש מעט נוי בלבד. במגירות אין נוי. אל תוסיף חלון, נישה או רהיט שאינם בייחוס.\n' +
+    `- ${closureLine(spec)}\n` +
     (specLines.length ? '\nמפרט:\n' + specLines.map(l => (l.startsWith('- ') ? l : `- ${l}`)).join('\n') + '\n' : '\n') +
     '\nסביבה וצילום:\n' +
     `- ${roomContext(spec.presetId as string)}\n` +
     '- הארון צמוד לקיר, לא חוסם אותו ריהוט אחר.\n' +
-    '- תאורה: אור יום רך מחלון בצד, צללים טבעיים, ללא פלאש קשה.\n' +
+    (spec.hasRoomWindow
+      ? '- תאורה: אור יום רך מהחלונות שבתכנון, בלי חלון נוסף. צללים טבעיים, ללא פלאש קשה.\n'
+      : '- תאורה: אור יום רך ומפוזר, בלי לצייר חלון. צללים טבעיים, ללא פלאש קשה.\n') +
     '- זווית מצלמה: 3/4 קדמית קלה, גובה עיניים, תחושת עדשת 35mm.\n' +
     '- טקסטורות מלמינה/עץ מציאותיות, ללא מראה "רינדור מחשב" או פלסטיקי.';
 }
@@ -193,7 +226,7 @@ serve(async (req) => {
     const instructions = isEdit
       ? editPrompt(String(edit_instruction).trim())
       : custom_prompt?.trim()
-        ? custom_prompt.trim() + fidelityAppendix()
+        ? custom_prompt.trim() + fidelityAppendix(spec)
         : buildDefaultPrompt(spec, hex_color, !!single_view, hasRightImage);
 
     // ── 4. Build Gemini parts (interleaved image labels) ─────────────────────
