@@ -57,13 +57,19 @@
                 : null);
         if (!parts || parts.length < 2) return null;
         const polys = parts.map(function(p) {
-            const wCm = Math.round(Math.abs(p.maxX - p.minX));
-            const dCm = Math.round(Math.abs(p.maxZ - p.minZ));
+            const role = p.role || 'center';
+            const isFc = role === 'fc-h' || role === 'fc-v';
+            const fcSize = p.fcSize || 100;
+            // Full-corner is one fc×fc unit — don't label each L arm separately
+            const wCm = isFc ? Math.round(fcSize) : Math.round(Math.abs(p.maxX - p.minX));
+            const dCm = isFc ? Math.round(fcSize) : Math.round(Math.abs(p.maxZ - p.minZ));
             return {
-                role: p.role || 'center',
+                role: role,
                 side: p.side || null,
                 wCm: wCm,
                 dCm: dCm,
+                fcSize: isFc ? fcSize : null,
+                skipSizeLabel: role === 'fc-v',
                 pts: [
                     _poseMapXZ(pose, p.minX, p.minZ),
                     _poseMapXZ(pose, p.maxX, p.minZ),
@@ -1409,24 +1415,44 @@
     }
 
     /** Size labels inside a cabinet part (cm). */
-    function _drawCabPartSizeLabels(g, poly, tf) {
+    function _drawCabPartSizeLabels(g, poly, tf, allPolys) {
+        if (poly.skipSizeLabel) return;
         const ptsArr = poly.pts || poly;
         if (!ptsArr || ptsArr.length < 4) return;
         const wCm = poly.wCm != null ? poly.wCm : Math.round(Math.hypot(ptsArr[1].x - ptsArr[0].x, ptsArr[1].z - ptsArr[0].z));
         const dCm = poly.dCm != null ? poly.dCm : Math.round(Math.hypot(ptsArr[3].x - ptsArr[0].x, ptsArr[3].z - ptsArr[0].z));
         if (!(wCm > 0) || !(dCm > 0)) return;
-        const scr = ptsArr.map(function(p) { return _w2s(p.x, p.z, tf); });
-        let cx = 0, cy = 0;
-        scr.forEach(function(p) { cx += p.x; cy += p.y; });
+
+        // Full-corner: one 100×100 label at the center of the combined L footprint
+        let scr;
+        if ((poly.role === 'fc-h' || poly.role === 'fc-v') && allPolys) {
+            const fcPts = [];
+            allPolys.forEach(function(p) {
+                if ((p.role === 'fc-h' || p.role === 'fc-v') && p.side === poly.side && p.pts) {
+                    p.pts.forEach(function(pt) { fcPts.push(pt); });
+                }
+            });
+            if (fcPts.length) {
+                scr = fcPts.map(function(p) { return _w2s(p.x, p.z, tf); });
+            }
+        }
+        if (!scr) scr = ptsArr.map(function(p) { return _w2s(p.x, p.z, tf); });
+
+        let cx = 0, cy = 0, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        scr.forEach(function(p) {
+            cx += p.x; cy += p.y;
+            minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+            minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+        });
         cx /= scr.length; cy /= scr.length;
-        const screenW = Math.hypot(scr[1].x - scr[0].x, scr[1].y - scr[0].y);
-        const screenD = Math.hypot(scr[3].x - scr[0].x, scr[3].y - scr[0].y);
+        const screenW = maxX - minX;
+        const screenD = maxY - minY;
         const minSide = Math.min(screenW, screenD);
         if (minSide < 18) return;
-        // Wide enough: show both as "W×D"; small parts: show the longer edge only
-        const label = (minSide >= 36 && screenW >= 40 && screenD >= 28)
+        const isFc = poly.role === 'fc-h' || poly.role === 'fc-v';
+        const label = isFc
             ? (wCm + '×' + dCm)
-            : String(Math.max(wCm, dCm));
+            : ((minSide >= 36 && screenW >= 40 && screenD >= 28) ? (wCm + '×' + dCm) : String(Math.max(wCm, dCm)));
         const fs = minSide >= 48 ? 11 : (minSide >= 32 ? 10 : 9);
         _drawPill(g, cx, cy, label, fs, Math.max(screenW, screenD) - 8);
     }
@@ -1469,7 +1495,7 @@
                 }));
             });
             item.planPolys.forEach(function(poly) {
-                _drawCabPartSizeLabels(g, poly, tf);
+                _drawCabPartSizeLabels(g, poly, tf, item.planPolys);
             });
         } else {
             g.appendChild(_svgEl('rect', {

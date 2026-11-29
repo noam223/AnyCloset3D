@@ -14765,15 +14765,16 @@ window._spaceCabinetPlanParts = function(wings) {
             const zBack = -cD / 2;
             const zFront = cD / 2;
             const zOuter = zBack + fc;
+            // Outer FC footprint is always fc×fc — one unit; arms are only for L drawing.
             if (L) {
-                parts.push({ minX: edge - fc, maxX: edge - gap, minZ: zBack, maxZ: zFront, role: 'fc-h', side: side });
-                parts.push({ minX: edge - fc, maxX: edge - fc + wD, minZ: zFront + gap, maxZ: zOuter, role: 'fc-v', side: side });
+                parts.push({ minX: edge - fc, maxX: edge - gap, minZ: zBack, maxZ: zFront, role: 'fc-h', side: side, fcSize: fc });
+                parts.push({ minX: edge - fc, maxX: edge - fc + wD, minZ: zFront + gap, maxZ: zOuter, role: 'fc-v', side: side, fcSize: fc });
                 if (hasCols) {
                     parts.push({ minX: edge - fc, maxX: edge - fc + wD, minZ: zOuter, maxZ: zOuter + wW, role: 'wing', side: side });
                 }
             } else {
-                parts.push({ minX: edge + gap, maxX: edge + fc, minZ: zBack, maxZ: zFront, role: 'fc-h', side: side });
-                parts.push({ minX: edge + fc - wD, maxX: edge + fc, minZ: zFront + gap, maxZ: zOuter, role: 'fc-v', side: side });
+                parts.push({ minX: edge + gap, maxX: edge + fc, minZ: zBack, maxZ: zFront, role: 'fc-h', side: side, fcSize: fc });
+                parts.push({ minX: edge + fc - wD, maxX: edge + fc, minZ: zFront + gap, maxZ: zOuter, role: 'fc-v', side: side, fcSize: fc });
                 if (hasCols) {
                     parts.push({ minX: edge + fc - wD, maxX: edge + fc, minZ: zOuter, maxZ: zOuter + wW, role: 'wing', side: side });
                 }
