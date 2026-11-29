@@ -825,6 +825,7 @@ window._toggleRoom = function() {
     // Show/hide bed handles based on room visibility
     if (typeof window._updateBedHandles === 'function') window._updateBedHandles();
     if (typeof window._updateRoomPropsUI === 'function') window._updateRoomPropsUI();
+    if (typeof window._syncEditorFloorGrid === 'function') window._syncEditorFloorGrid();
 };
 
 // ---- Room as a backdrop behind the cabinet in the editor (toolbar toggle, remembered per browser) ----
@@ -861,6 +862,7 @@ window._toggleEditorRoom = function() {
     }
     if (typeof buildCabinet === 'function') buildCabinet();
     if (window._roomVisible && typeof _buildRoom === 'function') _buildRoom();
+    if (typeof window._syncEditorFloorGrid === 'function') window._syncEditorFloorGrid();
 };
 window._syncEditorRoomButton();
 
@@ -3919,6 +3921,7 @@ function _buildRoom() {
             if (m && window._isHideableDoorFront(m)) m.visible = false;
         });
     }
+    if (typeof window._syncEditorFloorGrid === 'function') window._syncEditorFloorGrid();
 }
 
 const materials = {
@@ -4178,9 +4181,17 @@ scene.add(cabinetGroup);
 window._syncEditorFloorGrid = function() {
     const g = window._editorFloorGrid;
     if (!g) return;
+    // Separate from parquet texture: this Blender-style GridHelper sits ON the floor.
+    // Hide whenever the room/parquet is showing so squares don't cover the flooring.
+    const roomOn = !!(window._roomVisible
+        && window._roomGroup
+        && window._roomGroup.visible
+        && window._roomGroup.children
+        && window._roomGroup.children.length);
     const hide = !!(window._VIEWER_MODE)
-        || (typeof state !== 'undefined' && state.viewMode === 'blueprint')
-        || !!window._hideEditorGridForCapture;
+        || (typeof state !== 'undefined' && (state.viewMode === 'blueprint' || state.viewMode === 'room-plan'))
+        || !!window._hideEditorGridForCapture
+        || roomOn;
     g.visible = !hide;
 };
 
