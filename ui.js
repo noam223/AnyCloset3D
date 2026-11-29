@@ -5142,12 +5142,15 @@ function updateOverlaysPosition() {
             const fcCenterZ = originZ + cd / 2;
             const worldPt = new THREE.Vector3(fcCenterX, 0, fcCenterZ);
             const projected = worldPt.clone().project(camera);
+            const cw = container.clientWidth;
+            const ch = container.clientHeight;
             let fcX = (projected.x * 0.5 + 0.5) * cw;
             let fcY = (-projected.y * 0.5 + 0.5) * ch;
             const pw = fcPanel.offsetWidth || 260;
             const ph = fcPanel.offsetHeight || 60;
+            const minTop = (typeof _overlayTopClearancePx === 'function') ? _overlayTopClearancePx() : 5;
             fcX = Math.max(pw / 2 + 10, Math.min(cw - pw / 2 - 10, fcX));
-            fcY = Math.min(ch - ph - 10, fcY);
+            fcY = Math.min(ch - ph - 10, Math.max(minTop, fcY));
             fcPanel.style.left = `${fcX}px`;
             fcPanel.style.top = `${fcY}px`;
         }
