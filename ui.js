@@ -14733,15 +14733,20 @@ window._spaceWingsForSlot = function(slot) {
  * Axis-aligned plan rects for a cabinet's wings (local frame, origin = center-wing centre).
  * Includes kitchen ר (full_corner L + return units) so space collision matches the real carcass.
  */
-window._spaceCabinetPlanRects = function(wings) {
+/**
+ * Plan parts for top-view drawing / AABB.
+ * Each part: { minX,maxX,minZ,maxZ, role, side }
+ * role: 'center' | 'fc-h' | 'fc-v' | 'wing'
+ */
+window._spaceCabinetPlanParts = function(wings) {
     wings = wings || {};
     const c = wings.center || {};
     const cW = c.width || 160;
     const cD = c.depth || 54;
-    const rects = [];
+    const parts = [];
     const kitCornerStub = !!(c.kitchenCornerL && (!c.columns || !c.columns.length));
     if (!kitCornerStub) {
-        rects.push([-cW / 2, cW / 2, -cD / 2, cD / 2]);
+        parts.push({ minX: -cW / 2, maxX: cW / 2, minZ: -cD / 2, maxZ: cD / 2, role: 'center', side: null });
     }
     ['left', 'right'].forEach(function(side) {
         const w = wings[side];
@@ -14753,38 +14758,46 @@ window._spaceCabinetPlanRects = function(wings) {
         const hasCols = Array.isArray(w.columns) && w.columns.length > 0;
         const pos = w.wingPosition || 'side';
         if (pos === 'full_corner' && w.fullCorner) {
-            // Real 3D full-corner is an L (not a filled fc×fc square):
-            //   horizontal arm: width fc, depth = center depth
-            //   vertical arm:   width = wing depth, extends forward to fc
+            // Real 3D full-corner is an L (not a filled fc×fc square).
+            // Leave a small visual gap from the main run so the FC reads as its own unit in 2D.
             const fc = w.fullCorner.size || 100;
+            const gap = 2;
             const zBack = -cD / 2;
             const zFront = cD / 2;
             const zOuter = zBack + fc;
             if (L) {
-                rects.push([edge - fc, edge, zBack, zFront]);                 // horizontal arm
-                rects.push([edge - fc, edge - fc + wD, zFront, zOuter]);      // vertical arm
+                parts.push({ minX: edge - fc, maxX: edge - gap, minZ: zBack, maxZ: zFront, role: 'fc-h', side: side });
+                parts.push({ minX: edge - fc, maxX: edge - fc + wD, minZ: zFront + gap, maxZ: zOuter, role: 'fc-v', side: side });
                 if (hasCols) {
-                    rects.push([edge - fc, edge - fc + wD, zOuter, zOuter + wW]); // return run
+                    parts.push({ minX: edge - fc, maxX: edge - fc + wD, minZ: zOuter, maxZ: zOuter + wW, role: 'wing', side: side });
                 }
             } else {
-                rects.push([edge, edge + fc, zBack, zFront]);                 // horizontal arm
-                rects.push([edge + fc - wD, edge + fc, zFront, zOuter]);      // vertical arm
+                parts.push({ minX: edge + gap, maxX: edge + fc, minZ: zBack, maxZ: zFront, role: 'fc-h', side: side });
+                parts.push({ minX: edge + fc - wD, maxX: edge + fc, minZ: zFront + gap, maxZ: zOuter, role: 'fc-v', side: side });
                 if (hasCols) {
-                    rects.push([edge + fc - wD, edge + fc, zOuter, zOuter + wW]); // return run
+                    parts.push({ minX: edge + fc - wD, maxX: edge + fc, minZ: zOuter, maxZ: zOuter + wW, role: 'wing', side: side });
                 }
             }
         } else if (hasCols && pos === 'front') {
-            rects.push(L
-                ? [edge, edge + wD, cD / 2, cD / 2 + wW]
-                : [edge - wD, edge, cD / 2, cD / 2 + wW]);
+            parts.push(L
+                ? { minX: edge, maxX: edge + wD, minZ: cD / 2, maxZ: cD / 2 + wW, role: 'wing', side: side }
+                : { minX: edge - wD, maxX: edge, minZ: cD / 2, maxZ: cD / 2 + wW, role: 'wing', side: side });
         } else if (hasCols) {
-            rects.push(L
-                ? [edge - wD, edge, -cD / 2, -cD / 2 + wW]
-                : [edge, edge + wD, -cD / 2, -cD / 2 + wW]);
+            parts.push(L
+                ? { minX: edge - wD, maxX: edge, minZ: -cD / 2, maxZ: -cD / 2 + wW, role: 'wing', side: side }
+                : { minX: edge, maxX: edge + wD, minZ: -cD / 2, maxZ: -cD / 2 + wW, role: 'wing', side: side });
         }
     });
-    if (!rects.length) rects.push([-cW / 2, cW / 2, -cD / 2, cD / 2]);
-    return rects;
+    if (!parts.length) {
+        parts.push({ minX: -cW / 2, maxX: cW / 2, minZ: -cD / 2, maxZ: cD / 2, role: 'center', side: null });
+    }
+    return parts;
+};
+
+window._spaceCabinetPlanRects = function(wings) {
+    return window._spaceCabinetPlanParts(wings).map(function(p) {
+        return [p.minX, p.maxX, p.minZ, p.maxZ];
+    });
 };
 
 /** Local Y of the remaining carcass centre (above floorOffset), for gizmo / handles. */

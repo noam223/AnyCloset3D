@@ -47,42 +47,80 @@
      * Returns null for a single rectangular run (caller keeps AABB drawing).
      */
     function _cabinetPlanShape(wings, pose) {
-        if (!wings || typeof window._spaceCabinetPlanRects !== 'function') return null;
-        const local = window._spaceCabinetPlanRects(wings);
-        if (!local || local.length < 2) return null;
-        const polys = local.map(function(r) {
-            const x0 = r[0], x1 = r[1], z0 = r[2], z1 = r[3];
-            return [
-                _poseMapXZ(pose, x0, z0),
-                _poseMapXZ(pose, x1, z0),
-                _poseMapXZ(pose, x1, z1),
-                _poseMapXZ(pose, x0, z1)
-            ];
+        const partsFn = window._spaceCabinetPlanParts || null;
+        const parts = partsFn
+            ? partsFn(wings)
+            : (typeof window._spaceCabinetPlanRects === 'function'
+                ? (window._spaceCabinetPlanRects(wings) || []).map(function(r) {
+                    return { minX: r[0], maxX: r[1], minZ: r[2], maxZ: r[3], role: 'center', side: null };
+                })
+                : null);
+        if (!parts || parts.length < 2) return null;
+        const polys = parts.map(function(p) {
+            return {
+                role: p.role || 'center',
+                side: p.side || null,
+                pts: [
+                    _poseMapXZ(pose, p.minX, p.minZ),
+                    _poseMapXZ(pose, p.maxX, p.minZ),
+                    _poseMapXZ(pose, p.maxX, p.maxZ),
+                    _poseMapXZ(pose, p.minX, p.maxZ)
+                ]
+            };
         });
         let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
         polys.forEach(function(poly) {
-            poly.forEach(function(p) {
-                minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-                minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+            poly.pts.forEach(function(pt) {
+                minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x);
+                minZ = Math.min(minZ, pt.z); maxZ = Math.max(maxZ, pt.z);
             });
         });
-        const fronts = local.map(function(r) {
-            const x0 = r[0], x1 = r[1], z0 = r[2], z1 = r[3];
-            const w = x1 - x0, d = z1 - z0;
-            if (w >= d - 0.01) {
-                return {
-                    a: _poseMapXZ(pose, x0, z1),
-                    b: _poseMapXZ(pose, x1, z1),
-                    dir: _poseMapDir(pose, 0, 1)
-                };
+        // Fronts: main run faces +Z; full-corner opens into the L cavity; side/return face inward.
+        const fronts = [];
+        parts.forEach(function(p) {
+            const role = p.role || 'center';
+            const L = p.side === 'left';
+            if (role === 'center' || role === 'wing') {
+                if (role === 'center') {
+                    fronts.push({
+                        a: _poseMapXZ(pose, p.minX, p.maxZ),
+                        b: _poseMapXZ(pose, p.maxX, p.maxZ),
+                        dir: _poseMapDir(pose, 0, 1)
+                    });
+                } else {
+                    const xf = L ? p.maxX : p.minX;
+                    fronts.push({
+                        a: _poseMapXZ(pose, xf, p.minZ),
+                        b: _poseMapXZ(pose, xf, p.maxZ),
+                        dir: _poseMapDir(pose, L ? 1 : -1, 0)
+                    });
+                }
+                return;
             }
-            const rightArm = (x0 + x1) / 2 >= 0;
-            const xf = rightArm ? x0 : x1;
-            return {
-                a: _poseMapXZ(pose, xf, z0),
-                b: _poseMapXZ(pose, xf, z1),
-                dir: _poseMapDir(pose, rightArm ? -1 : 1, 0)
-            };
+            if (role === 'fc-h') {
+                // Open face into the L cavity (+Z), only the lip not covered by the vertical arm.
+                const fcV = parts.find(function(q) { return q.role === 'fc-v' && q.side === p.side; });
+                const wingD = fcV ? (fcV.maxX - fcV.minX) : 54;
+                const xA = L ? p.maxX : p.minX;
+                const xB = L ? p.minX + wingD : p.maxX - wingD;
+                if (Math.abs(xB - xA) > 1) {
+                    fronts.push({
+                        a: _poseMapXZ(pose, Math.min(xA, xB), p.maxZ),
+                        b: _poseMapXZ(pose, Math.max(xA, xB), p.maxZ),
+                        dir: _poseMapDir(pose, 0, 1)
+                    });
+                }
+                return;
+            }
+            if (role === 'fc-v') {
+                // Open face of the vertical arm into the L cavity (toward the main run)
+                const xf = L ? p.maxX : p.minX;
+                fronts.push({
+                    a: _poseMapXZ(pose, xf, p.minZ),
+                    b: _poseMapXZ(pose, xf, p.maxZ),
+                    dir: _poseMapDir(pose, L ? 1 : -1, 0)
+                });
+            }
         });
         return { polys: polys, fronts: fronts, minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ };
     }
@@ -1367,12 +1405,18 @@
     }
 
     function _drawCabinet2D(g, item, tf, box, isActive) {
-        const fill = item.id === 'cabinet' ? '#fdfcfa' : '#f7faf8';
+        const fillMain = item.id === 'cabinet' ? '#fdfcfa' : '#f7faf8';
+        const fillFc = '#e8eef8';
+        const fillWing = '#f3f6fa';
         const stroke = isActive ? '#1E3A5F' : '#475569';
         const sw = isActive ? 2 : 1.3;
         if (item.planPolys && item.planPolys.length) {
             item.planPolys.forEach(function(poly) {
-                const pts = poly.map(function(p) {
+                const role = poly.role || 'center';
+                const ptsArr = poly.pts || poly;
+                const fill = (role === 'fc-h' || role === 'fc-v') ? fillFc
+                    : (role === 'wing' ? fillWing : fillMain);
+                const pts = ptsArr.map(function(p) {
                     const s = _w2s(p.x, p.z, tf);
                     return s.x.toFixed(2) + ',' + s.y.toFixed(2);
                 }).join(' ');
@@ -1385,10 +1429,22 @@
                     filter: 'url(#rp-shadow)'
                 }));
             });
+            // Joint marks between main run and full-corner (makes the FC read as a separate unit)
+            item.planPolys.forEach(function(poly) {
+                if (poly.role !== 'fc-h' || !poly.pts || poly.pts.length < 4) return;
+                const inner = poly.side === 'left' ? [poly.pts[1], poly.pts[2]] : [poly.pts[0], poly.pts[3]];
+                const a = _w2s(inner[0].x, inner[0].z, tf);
+                const b = _w2s(inner[1].x, inner[1].z, tf);
+                g.appendChild(_svgEl('line', {
+                    x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+                    stroke: '#94a3b8', 'stroke-width': '2', 'stroke-linecap': 'round',
+                    'stroke-dasharray': '4 3'
+                }));
+            });
         } else {
             g.appendChild(_svgEl('rect', {
                 x: box.fx, y: box.fy, width: box.fw, height: box.fh, rx: 1.5,
-                fill: fill, stroke: stroke, 'stroke-width': sw,
+                fill: fillMain, stroke: stroke, 'stroke-width': sw,
                 filter: 'url(#rp-shadow)'
             }));
             if (box.fw > 14 && box.fh > 14) {
@@ -1765,7 +1821,8 @@
                 if (isSel && item.draggable) {
                     if (item.planPolys && item.planPolys.length) {
                         item.planPolys.forEach(function(poly) {
-                            const pts = poly.map(function(p) {
+                            const ptsArr = poly.pts || poly;
+                            const pts = ptsArr.map(function(p) {
                                 const s = _w2s(p.x, p.z, tf);
                                 return s.x.toFixed(2) + ',' + s.y.toFixed(2);
                             }).join(' ');
