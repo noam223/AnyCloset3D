@@ -57,9 +57,13 @@
                 : null);
         if (!parts || parts.length < 2) return null;
         const polys = parts.map(function(p) {
+            const wCm = Math.round(Math.abs(p.maxX - p.minX));
+            const dCm = Math.round(Math.abs(p.maxZ - p.minZ));
             return {
                 role: p.role || 'center',
                 side: p.side || null,
+                wCm: wCm,
+                dCm: dCm,
                 pts: [
                     _poseMapXZ(pose, p.minX, p.minZ),
                     _poseMapXZ(pose, p.maxX, p.minZ),
@@ -1404,6 +1408,29 @@
         g.appendChild(bg);
     }
 
+    /** Size labels inside a cabinet part (cm). */
+    function _drawCabPartSizeLabels(g, poly, tf) {
+        const ptsArr = poly.pts || poly;
+        if (!ptsArr || ptsArr.length < 4) return;
+        const wCm = poly.wCm != null ? poly.wCm : Math.round(Math.hypot(ptsArr[1].x - ptsArr[0].x, ptsArr[1].z - ptsArr[0].z));
+        const dCm = poly.dCm != null ? poly.dCm : Math.round(Math.hypot(ptsArr[3].x - ptsArr[0].x, ptsArr[3].z - ptsArr[0].z));
+        if (!(wCm > 0) || !(dCm > 0)) return;
+        const scr = ptsArr.map(function(p) { return _w2s(p.x, p.z, tf); });
+        let cx = 0, cy = 0;
+        scr.forEach(function(p) { cx += p.x; cy += p.y; });
+        cx /= scr.length; cy /= scr.length;
+        const screenW = Math.hypot(scr[1].x - scr[0].x, scr[1].y - scr[0].y);
+        const screenD = Math.hypot(scr[3].x - scr[0].x, scr[3].y - scr[0].y);
+        const minSide = Math.min(screenW, screenD);
+        if (minSide < 18) return;
+        // Wide enough: show both as "W×D"; small parts: show the longer edge only
+        const label = (minSide >= 36 && screenW >= 40 && screenD >= 28)
+            ? (wCm + '×' + dCm)
+            : String(Math.max(wCm, dCm));
+        const fs = minSide >= 48 ? 11 : (minSide >= 32 ? 10 : 9);
+        _drawPill(g, cx, cy, label, fs, Math.max(screenW, screenD) - 8);
+    }
+
     function _drawCabinet2D(g, item, tf, box, isActive) {
         const fillMain = item.id === 'cabinet' ? '#fdfcfa' : '#f7faf8';
         const fillFc = '#e8eef8';
@@ -1441,6 +1468,9 @@
                     'stroke-dasharray': '4 3'
                 }));
             });
+            item.planPolys.forEach(function(poly) {
+                _drawCabPartSizeLabels(g, poly, tf);
+            });
         } else {
             g.appendChild(_svgEl('rect', {
                 x: box.fx, y: box.fy, width: box.fw, height: box.fh, rx: 1.5,
@@ -1452,6 +1482,12 @@
                     x: box.fx + 3, y: box.fy + 3, width: box.fw - 6, height: box.fh - 6, rx: 1,
                     fill: 'none', stroke: '#e2e8f0', 'stroke-width': 1
                 }));
+            }
+            const wCm = Math.round(Math.abs(item.maxX - item.minX));
+            const dCm = Math.round(Math.abs(item.maxZ - item.minZ));
+            if (wCm > 0 && dCm > 0 && box.fw > 28 && box.fh > 20) {
+                const fs = Math.min(box.fw, box.fh) >= 48 ? 11 : 10;
+                _drawPill(g, box.fx + box.fw / 2, box.fy + box.fh / 2, wCm + '×' + dCm, fs, Math.min(box.fw, box.fh) - 8);
             }
         }
         const wing = state.wings && state.wings.center;
@@ -1497,7 +1533,24 @@
         if (item.id === 'cabinet' || item.isRoomExtraCab || _isRoomExtraCabId(item.id)
             || item.isSpacePairCab || _isSpacePairCabId(item.id)) {
             _drawCabinet2D(g, item, tf, box, isActive);
-            _drawPill(g, cx, cy, item.label, 11, box.fw - 6);
+            // Name pill: on multi-part L cabinets place it on the main run only (sizes already inside parts)
+            if (item.planPolys && item.planPolys.length) {
+                const centerPoly = item.planPolys.find(function(p) { return p.role === 'center'; }) || item.planPolys[0];
+                const pts = centerPoly.pts || centerPoly;
+                if (pts && pts.length) {
+                    let px = 0, py = 0;
+                    pts.forEach(function(p) {
+                        const s = _w2s(p.x, p.z, tf);
+                        px += s.x; py += s.y;
+                    });
+                    px /= pts.length; py /= pts.length;
+                    // Sit just above the size pill
+                    _drawPill(g, px, py - 14, item.label, 10, 120);
+                }
+            } else {
+                // Size pill already centered — name above it
+                _drawPill(g, cx, cy - 14, item.label, 10, box.fw - 6);
+            }
             return;
         }
         if (item.id === 'nightstand') {
