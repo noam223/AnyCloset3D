@@ -14753,16 +14753,25 @@ window._spaceCabinetPlanRects = function(wings) {
         const hasCols = Array.isArray(w.columns) && w.columns.length > 0;
         const pos = w.wingPosition || 'side';
         if (pos === 'full_corner' && w.fullCorner) {
+            // Real 3D full-corner is an L (not a filled fc×fc square):
+            //   horizontal arm: width fc, depth = center depth
+            //   vertical arm:   width = wing depth, extends forward to fc
             const fc = w.fullCorner.size || 100;
-            // L block beside the center run
-            rects.push(L
-                ? [edge - fc, edge, -cD / 2, -cD / 2 + fc]
-                : [edge, edge + fc, -cD / 2, -cD / 2 + fc]);
-            if (hasCols) {
-                // Return units beyond the L
-                rects.push(L
-                    ? [edge - fc, edge - fc + wD, -cD / 2 + fc, -cD / 2 + fc + wW]
-                    : [edge + fc - wD, edge + fc, -cD / 2 + fc, -cD / 2 + fc + wW]);
+            const zBack = -cD / 2;
+            const zFront = cD / 2;
+            const zOuter = zBack + fc;
+            if (L) {
+                rects.push([edge - fc, edge, zBack, zFront]);                 // horizontal arm
+                rects.push([edge - fc, edge - fc + wD, zFront, zOuter]);      // vertical arm
+                if (hasCols) {
+                    rects.push([edge - fc, edge - fc + wD, zOuter, zOuter + wW]); // return run
+                }
+            } else {
+                rects.push([edge, edge + fc, zBack, zFront]);                 // horizontal arm
+                rects.push([edge + fc - wD, edge + fc, zFront, zOuter]);      // vertical arm
+                if (hasCols) {
+                    rects.push([edge + fc - wD, edge + fc, zOuter, zOuter + wW]); // return run
+                }
             }
         } else if (hasCols && pos === 'front') {
             rects.push(L
