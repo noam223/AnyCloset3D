@@ -1804,15 +1804,6 @@ function buildDimensionsAndButtonsUI() {
             btn.title = allSelected ? 'בטל בחירת כל התאים' : 'בחר את כל התאים בעמודה';
             btn.setAttribute('aria-label', btn.title);
             btn.innerHTML = allSelected ? '<i class="fa-solid fa-check-double"></i>' : '<i class="fa-solid fa-table-cells"></i>';
-            btn.addEventListener('pointerdown', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-            });
-            btn.addEventListener('click', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                selectAllColumn(item.colIndex);
-            });
             capsule.appendChild(btn);
 
             if (!window._VIEWER_MODE) {
@@ -1827,19 +1818,15 @@ function buildDimensionsAndButtonsUI() {
                 wand.title = 'תבניות עמודה';
                 wand.setAttribute('aria-label', 'תבניות עמודה');
                 wand.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i>';
-                wand.addEventListener('pointerdown', (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                });
-                wand.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (typeof window.openColumnTemplatesSheet === 'function') {
-                        window.openColumnTemplatesSheet(item.colIndex);
-                    }
-                });
                 capsule.appendChild(wand);
             }
+
+            _bindColToolsCapsule(capsule, {
+                onSelect: () => selectAllColumn(item.colIndex),
+                onTemplate: (!window._VIEWER_MODE && typeof window.openColumnTemplatesSheet === 'function')
+                    ? () => window.openColumnTemplatesSheet(item.colIndex)
+                    : null
+            });
 
             buttonsLayer.appendChild(capsule);
         });
@@ -2784,6 +2771,64 @@ function selectAllColumn(colIndex) {
     state.selection = { colIndex, rows: Array.from({ length: numRows }, (_, i) => i) };
     state.activeEditCol = colIndex;
     buildCabinet();
+}
+
+/**
+ * Bind select-all / templates capsule so the whole blue (or purple) half is clickable —
+ * including the outer rounded edge and the white border — and so pointerdown's
+ * preventDefault (needed to block orbit-drag) doesn't swallow the action.
+ * handlers: { onSelect: fn, onTemplate: fn|null }
+ */
+function _bindColToolsCapsule(capsule, handlers) {
+    if (!capsule || capsule._colToolsBound) return;
+    capsule._colToolsBound = true;
+    const onSelect = handlers && handlers.onSelect;
+    const onTemplate = handlers && handlers.onTemplate;
+
+    const run = (fn) => {
+        if (typeof fn !== 'function') return;
+        const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        if (capsule._colToolsLastAct && (now - capsule._colToolsLastAct) < 120) return;
+        capsule._colToolsLastAct = now;
+        fn();
+    };
+
+    const resolveAction = (target, clientX) => {
+        const btn = target && target.closest ? target.closest('button') : null;
+        if (btn && capsule.contains(btn)) {
+            if (btn.classList.contains('select-all-col-btn') || btn.classList.contains('fc-select-all-btn')) return onSelect;
+            if (btn.classList.contains('col-template-btn') || btn.classList.contains('fc-template-btn')) return onTemplate;
+        }
+        const buttons = capsule.querySelectorAll('button');
+        let best = null;
+        let bestDist = Infinity;
+        for (let i = 0; i < buttons.length; i++) {
+            const r = buttons[i].getBoundingClientRect();
+            const dist = Math.abs(clientX - (r.left + r.width / 2));
+            if (dist < bestDist) { bestDist = dist; best = buttons[i]; }
+        }
+        if (!best) return null;
+        if (best.classList.contains('select-all-col-btn') || best.classList.contains('fc-select-all-btn')) return onSelect;
+        if (best.classList.contains('col-template-btn') || best.classList.contains('fc-template-btn')) return onTemplate;
+        return null;
+    };
+
+    capsule.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+    });
+    capsule.addEventListener('pointerup', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.button != null && e.button !== 0) return;
+        run(resolveAction(e.target, e.clientX));
+    });
+    // Keyboard activation (Enter/Space on focused button) synthesizes click with detail=0
+    capsule.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.detail === 0) run(resolveAction(e.target, e.clientX));
+    });
 }
 
 // ── Column Copy / Paste ──────────────────────────────────────────────────────
@@ -4436,12 +4481,6 @@ window._syncFCToolsCapsule = function() {
         btn.title = 'בחר את כל התאים בפינה';
         btn.setAttribute('aria-label', btn.title);
         btn.innerHTML = '<i class="fa-solid fa-table-cells"></i>';
-        btn.addEventListener('pointerdown', function(e) { e.preventDefault(); e.stopPropagation(); });
-        btn.addEventListener('click', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            window.selectAllFullCorner();
-        });
         capsule.appendChild(btn);
 
         const sep = document.createElement('span');
@@ -4455,15 +4494,14 @@ window._syncFCToolsCapsule = function() {
         wand.title = 'תבניות פינה מלאה';
         wand.setAttribute('aria-label', 'תבניות פינה מלאה');
         wand.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i>';
-        wand.addEventListener('pointerdown', function(e) { e.preventDefault(); e.stopPropagation(); });
-        wand.addEventListener('click', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (typeof window.openFullCornerTemplatesSheet === 'function') {
-                window.openFullCornerTemplatesSheet();
-            }
-        });
         capsule.appendChild(wand);
+
+        _bindColToolsCapsule(capsule, {
+            onSelect: () => { if (typeof window.selectAllFullCorner === 'function') window.selectAllFullCorner(); },
+            onTemplate: (typeof window.openFullCornerTemplatesSheet === 'function')
+                ? () => window.openFullCornerTemplatesSheet()
+                : null
+        });
 
         const host = (typeof container !== 'undefined' && container)
             ? container

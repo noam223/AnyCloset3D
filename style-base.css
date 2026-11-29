@@ -791,6 +791,10 @@ body.dragging-v { cursor: ns-resize !important; }
     transition: background 0.2s, transform 0.15s;
     pointer-events: auto;
 }
+.select-all-col-btn i,
+.col-template-btn i {
+    pointer-events: none;
+}
 .select-all-col-btn:hover {
     background: rgba(37,99,235,0.95);
     transform: translate(-50%, -50%) scale(1.18);
