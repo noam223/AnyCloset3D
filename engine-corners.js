@@ -938,7 +938,11 @@ function buildFullCornerUnit(side, wingData) {
         const _fcDoorType = (d) => (d === 'right' ? 'double' : d);
         // Viewer-left end of the L is door 1's outer end on the right corner, door 2's on the left corner
         const _fcHandleSpots = (type) => {
-            if (type === 'double') return { d1: 'corner', d2: 'corner' };
+            if (type === 'double') {
+                // Riding = one bar on the L seam (same as regular double doors). Pipe/etc. keep one per leaf.
+                if (fcHandleStyle === 'riding') return { d1: 'corner', d2: null };
+                return { d1: 'corner', d2: 'corner' };
+            }
             if (type === 'flap') return { d1: 'bottom', d2: 'bottom' };
             const leftEndIsDoor1 = (side === 'right');
             const handleAtViewerLeft = (type === 'hinge_right');
