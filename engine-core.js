@@ -2551,7 +2551,8 @@ function _buildRoomWallFeatures(rg, makeWallMat, roomH, floor) {
         if (f.type === 'niche' && floor) {
             const geo = new THREE.PlaneGeometry(f.maxX - f.minX, f.maxZ - f.minZ);
             geo.rotateX(-Math.PI / 2);
-            geo.translate((f.minX + f.maxX) / 2, 0.05, (f.minZ + f.maxZ) / 2);
+            // Above the editor floor grid so the niche parquet hides the grid, like the room floor
+            geo.translate((f.minX + f.maxX) / 2, 1.3, (f.minZ + f.maxZ) / 2);
             // Same UV mapping as the room floor plane (u along +x, v toward −z), extended past its edges
             const pos = geo.attributes.position, uv = geo.attributes.uv;
             for (let i = 0; i < pos.count; i++) {
@@ -3595,7 +3596,9 @@ function _buildRoom() {
     }
     const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), floorMat);
     floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.position.set(roomCenterX, 0, backZ + roomD / 2 - wallT);
+    // 1.2 cm above the editor grid (y ≈ 0.1) so the parquet hides it inside the room
+    // without z-fighting. Outside the room footprint the grid stays visible.
+    floorMesh.position.set(roomCenterX, 1.2, backZ + roomD / 2 - wallT);
     floorMesh.receiveShadow = true;
     floorMesh.userData.roomPart = 'floor';
     floorMesh.userData._roomOwned = true;
@@ -4152,6 +4155,7 @@ scene.add(cabinetGroup);
             m.transparent = true;
             m.opacity = opacity;
             m.depthWrite = false;
+            m.depthTest = true;
         });
     }
     // Fine 10 cm grid
