@@ -389,7 +389,7 @@ var TOPICS = [
             },
             {
                 target: '#btn-room-plan',
-                title: '🧭 חדר 2D',
+                title: '🧭 ערוך חדר 2D',
                 text: 'מבט-על של החדר עם מידות בזמן אמת. בשלב הבא נפתח אותה בשבילכם.',
                 position: 'bottom'
             },

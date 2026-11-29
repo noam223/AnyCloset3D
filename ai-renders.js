@@ -35,7 +35,7 @@ function _injectToolbarBtn() {
     btn.title = 'הדמיה פוטוריאליסטית';
     btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> <span style="font-size:0.82rem;">הדמיה</span>';
     btn.onclick = _togglePanel;
-    // Place beside "חדר 2D" (immediately before it in the top-controls row)
+    // Place beside "ערוך חדר 2D" (immediately before it in the top-controls row)
     var roomBtn = document.getElementById('btn-room-plan');
     if (roomBtn && roomBtn.parentNode === toolbar) toolbar.insertBefore(btn, roomBtn);
     else toolbar.appendChild(btn);
