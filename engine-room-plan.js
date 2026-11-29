@@ -18,6 +18,75 @@
         return { minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ };
     }
 
+    /** Map a local XZ point through a room/scene pose (matches Object3D rotation.y). */
+    function _poseMapXZ(pose, x, z) {
+        pose = pose || { x: 0, z: 0, rotation: 0 };
+        const th = (pose.rotation || 0) * Math.PI / 180;
+        const c = Math.cos(th), s = Math.sin(th);
+        return {
+            x: (pose.x || 0) + x * c + z * s,
+            z: (pose.z || 0) - x * s + z * c
+        };
+    }
+
+    function _poseMapDir(pose, dx, dz) {
+        const th = ((pose && pose.rotation) || 0) * Math.PI / 180;
+        const c = Math.cos(th), s = Math.sin(th);
+        return { x: dx * c + dz * s, z: -dx * s + dz * c };
+    }
+
+    function _poseCompose(a, b) {
+        const p = _poseMapXZ(a, (b && b.x) || 0, (b && b.z) || 0);
+        let r = (((a && a.rotation) || 0) + ((b && b.rotation) || 0)) % 360;
+        if (r < 0) r += 360;
+        return { x: p.x, z: p.z, rotation: r };
+    }
+
+    /**
+     * Corner / walk-in / kitchen-L plan shape in room coords.
+     * Returns null for a single rectangular run (caller keeps AABB drawing).
+     */
+    function _cabinetPlanShape(wings, pose) {
+        if (!wings || typeof window._spaceCabinetPlanRects !== 'function') return null;
+        const local = window._spaceCabinetPlanRects(wings);
+        if (!local || local.length < 2) return null;
+        const polys = local.map(function(r) {
+            const x0 = r[0], x1 = r[1], z0 = r[2], z1 = r[3];
+            return [
+                _poseMapXZ(pose, x0, z0),
+                _poseMapXZ(pose, x1, z0),
+                _poseMapXZ(pose, x1, z1),
+                _poseMapXZ(pose, x0, z1)
+            ];
+        });
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        polys.forEach(function(poly) {
+            poly.forEach(function(p) {
+                minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+                minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+            });
+        });
+        const fronts = local.map(function(r) {
+            const x0 = r[0], x1 = r[1], z0 = r[2], z1 = r[3];
+            const w = x1 - x0, d = z1 - z0;
+            if (w >= d - 0.01) {
+                return {
+                    a: _poseMapXZ(pose, x0, z1),
+                    b: _poseMapXZ(pose, x1, z1),
+                    dir: _poseMapDir(pose, 0, 1)
+                };
+            }
+            const rightArm = (x0 + x1) / 2 >= 0;
+            const xf = rightArm ? x0 : x1;
+            return {
+                a: _poseMapXZ(pose, xf, z0),
+                b: _poseMapXZ(pose, xf, z1),
+                dir: _poseMapDir(pose, rightArm ? -1 : 1, 0)
+            };
+        });
+        return { polys: polys, fronts: fronts, minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ };
+    }
+
     function _meshRoomBox(obj) {
         if (typeof window._roomLocalBox === 'function') return window._roomLocalBox(obj);
         obj.updateMatrixWorld(true);
@@ -267,10 +336,19 @@
         const wing = state.wings && state.wings.center;
         if (typeof window._getRoomHostPose === 'function') {
             const pose = window._getRoomHostPose();
-            const w = (wing && wing.width) || state.width || 160;
-            const d = (wing && wing.depth) || state.depth || 54;
-            const offX = (typeof cabinetGroup !== 'undefined' && cabinetGroup) ? (cabinetGroup.position.x || 0) : 0;
-            item.front = _cabFront(pose.x, pose.z, w, d, pose.rotation, offX);
+            const shape = _cabinetPlanShape(state.wings, pose);
+            if (shape) {
+                item.minX = shape.minX; item.maxX = shape.maxX;
+                item.minZ = shape.minZ; item.maxZ = shape.maxZ;
+                item.planPolys = shape.polys;
+                item.fronts = shape.fronts;
+                item.front = shape.fronts[0] || null;
+            } else {
+                const w = (wing && wing.width) || state.width || 160;
+                const d = (wing && wing.depth) || state.depth || 54;
+                const offX = (typeof cabinetGroup !== 'undefined' && cabinetGroup) ? (cabinetGroup.position.x || 0) : 0;
+                item.front = _cabFront(pose.x, pose.z, w, d, pose.rotation, offX);
+            }
         }
         return item;
     }
@@ -409,17 +487,29 @@
             const dims = typeof window._getCartCabinetDims === 'function'
                 ? window._getCartCabinetDims(item)
                 : { w: 160, d: 54 };
-            const rect = _rectFromCenter(prop.x || 0, prop.z || 0, dims.w / 2, dims.d / 2, prop.rotation || 0);
+            const pose = { x: prop.x || 0, z: prop.z || 0, rotation: prop.rotation || 0 };
+            const rs = (item && item.rawState) || {};
+            const shape = _cabinetPlanShape(rs.wings, pose);
+            const rect = shape
+                ? { minX: shape.minX, maxX: shape.maxX, minZ: shape.minZ, maxZ: shape.maxZ }
+                : _rectFromCenter(pose.x, pose.z, dims.w / 2, dims.d / 2, pose.rotation);
             const label = typeof window._getCartCabinetLabel === 'function'
                 ? window._getCartCabinetLabel(item, prop.cartIndex)
                 : ('ארון ' + ((prop.cartIndex || 0) + 1));
-            return _makeFurnItem(prop.id, rect, true, label, {
+            const extra = {
                 isRoomExtraCab: true,
                 cartIndex: prop.cartIndex,
                 halfW: dims.w / 2,
                 halfD: dims.d / 2,
-                front: _cabFront(prop.x || 0, prop.z || 0, dims.w, dims.d, prop.rotation || 0)
-            });
+                front: shape
+                    ? (shape.fronts[0] || null)
+                    : _cabFront(pose.x, pose.z, dims.w, dims.d, pose.rotation)
+            };
+            if (shape) {
+                extra.planPolys = shape.polys;
+                extra.fronts = shape.fronts;
+            }
+            return _makeFurnItem(prop.id, rect, true, label, extra);
         });
     }
 
@@ -430,7 +520,7 @@
     function _getSpacePairCabinetRects() {
         const info = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
         if (!info || info.count < 2) return [];
-        const pose = (typeof window._getRoomHostPose === 'function') ? window._getRoomHostPose() : null;
+        const hostPose = (typeof window._getRoomHostPose === 'function') ? window._getRoomHostPose() : null;
         return info.members.filter(function(m) {
             return m.slot !== info.activeSlot;
         }).map(function(m) {
@@ -440,11 +530,19 @@
             const off = (typeof window._spaceOffsetForSlot === 'function')
                 ? (window._spaceOffsetForSlot(m.slot) || { x: 0, y: 0, z: 0, rot: 0 })
                 : { x: 0, y: 0, z: 0, rot: 0 };
+            const wings = (typeof window._spaceWingsForSlot === 'function')
+                ? window._spaceWingsForSlot(m.slot)
+                : null;
+            const slotPose = { x: off.x || 0, z: off.z || 0, rotation: off.rot || 0 };
+            const roomPose = hostPose ? _poseCompose(hostPose, slotPose) : slotPose;
+            const shape = _cabinetPlanShape(wings, roomPose);
             const cx = (off.x || 0) + (fp.cx || 0);
             const cz = (off.z || 0) + (fp.cz || 0);
             const hw = (fp.w || 160) / 2;
             const hd = (fp.d || 54) / 2;
-            const rect = _toRoomRect(cx - hw, cx + hw, cz - hd, cz + hd);
+            const rect = shape
+                ? { minX: shape.minX, maxX: shape.maxX, minZ: shape.minZ, maxZ: shape.maxZ }
+                : _toRoomRect(cx - hw, cx + hw, cz - hd, cz + hd);
             const cartIdx = (info.slotIndices && info.slotIndices[m.slot] != null)
                 ? info.slotIndices[m.slot]
                 : m.index;
@@ -459,13 +557,17 @@
                 halfW: hw,
                 halfD: hd
             };
-            if (pose) {
+            if (shape) {
+                extra.planPolys = shape.polys;
+                extra.fronts = shape.fronts;
+                extra.front = shape.fronts[0] || null;
+            } else if (hostPose) {
                 const localW = (fp.rot === 90 || fp.rot === 270) ? (fp.d || 54) : (fp.w || 160);
                 const localD = (fp.rot === 90 || fp.rot === 270) ? (fp.w || 160) : (fp.d || 54);
                 const roomPt = (typeof window._worldToRoomXZ === 'function')
                     ? window._worldToRoomXZ(cx, cz)
                     : { x: cx, z: cz };
-                const totalRot = ((pose.rotation || 0) + (off.rot || 0)) % 360;
+                const totalRot = ((hostPose.rotation || 0) + (off.rot || 0)) % 360;
                 extra.front = _cabFront(roomPt.x, roomPt.z, localW, localD, totalRot, 0);
             }
             return _makeFurnItem('space-cab-' + m.slot, rect, false, label, extra);
@@ -1265,17 +1367,36 @@
     }
 
     function _drawCabinet2D(g, item, tf, box, isActive) {
-        g.appendChild(_svgEl('rect', {
-            x: box.fx, y: box.fy, width: box.fw, height: box.fh, rx: 1.5,
-            fill: item.id === 'cabinet' ? '#fdfcfa' : '#f7faf8',
-            stroke: isActive ? '#1E3A5F' : '#475569', 'stroke-width': isActive ? 2 : 1.3,
-            filter: 'url(#rp-shadow)'
-        }));
-        if (box.fw > 14 && box.fh > 14) {
+        const fill = item.id === 'cabinet' ? '#fdfcfa' : '#f7faf8';
+        const stroke = isActive ? '#1E3A5F' : '#475569';
+        const sw = isActive ? 2 : 1.3;
+        if (item.planPolys && item.planPolys.length) {
+            item.planPolys.forEach(function(poly) {
+                const pts = poly.map(function(p) {
+                    const s = _w2s(p.x, p.z, tf);
+                    return s.x.toFixed(2) + ',' + s.y.toFixed(2);
+                }).join(' ');
+                g.appendChild(_svgEl('polygon', {
+                    points: pts,
+                    fill: fill,
+                    stroke: stroke,
+                    'stroke-width': sw,
+                    'stroke-linejoin': 'round',
+                    filter: 'url(#rp-shadow)'
+                }));
+            });
+        } else {
             g.appendChild(_svgEl('rect', {
-                x: box.fx + 3, y: box.fy + 3, width: box.fw - 6, height: box.fh - 6, rx: 1,
-                fill: 'none', stroke: '#e2e8f0', 'stroke-width': 1
+                x: box.fx, y: box.fy, width: box.fw, height: box.fh, rx: 1.5,
+                fill: fill, stroke: stroke, 'stroke-width': sw,
+                filter: 'url(#rp-shadow)'
             }));
+            if (box.fw > 14 && box.fh > 14) {
+                g.appendChild(_svgEl('rect', {
+                    x: box.fx + 3, y: box.fy + 3, width: box.fw - 6, height: box.fh - 6, rx: 1,
+                    fill: 'none', stroke: '#e2e8f0', 'stroke-width': 1
+                }));
+            }
         }
         const wing = state.wings && state.wings.center;
         if (item.id === 'cabinet' && item.front && wing && wing.columns && wing.columns.length > 1) {
@@ -1642,16 +1763,32 @@
                 _drawWallFeature2D(g, item, tf, isActive, isSel);
             } else {
                 if (isSel && item.draggable) {
-                    g.appendChild(_svgEl('rect', {
-                        x: fx - 4, y: fy - 4, width: fw + 8, height: fh + 8, rx: 6,
-                        class: 'rp-select-ring'
-                    }));
+                    if (item.planPolys && item.planPolys.length) {
+                        item.planPolys.forEach(function(poly) {
+                            const pts = poly.map(function(p) {
+                                const s = _w2s(p.x, p.z, tf);
+                                return s.x.toFixed(2) + ',' + s.y.toFixed(2);
+                            }).join(' ');
+                            g.appendChild(_svgEl('polygon', {
+                                points: pts,
+                                class: 'rp-select-ring'
+                            }));
+                        });
+                    } else {
+                        g.appendChild(_svgEl('rect', {
+                            x: fx - 4, y: fy - 4, width: fw + 8, height: fh + 8, rx: 6,
+                            class: 'rp-select-ring'
+                        }));
+                    }
                 }
                 _drawFurnBody(g, item, tf, { fx: fx, fy: fy, fw: fw, fh: fh }, colors, isActive || isSel);
 
-                if (item.front) {
-                    _drawCabinetFront(g, item.front, tf, isActive);
-                }
+                const fronts = item.fronts && item.fronts.length
+                    ? item.fronts
+                    : (item.front ? [item.front] : []);
+                fronts.forEach(function(fr) {
+                    if (fr) _drawCabinetFront(g, fr, tf, isActive);
+                });
                 if (item.id === 'bed') {
                     _drawBedWidthBtn(g, fx, fy, fw, fh);
                 }

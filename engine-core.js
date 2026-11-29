@@ -1111,12 +1111,26 @@ window._roomExtraCabinetSeq = window._roomExtraCabinetSeq || 0;
 window._getCartCabinetDims = function(item) {
     const rs = (item && item.rawState) || {};
     const wing = rs.wings && rs.wings.center;
-    const w = rs.width || (wing && wing.width) || 160;
-    const d = rs.depth || (wing && wing.depth) || 54;
+    let w = rs.width || (wing && wing.width) || 160;
+    let d = rs.depth || (wing && wing.depth) || 54;
     const h = rs.globalHeight || (wing && wing.globalHeight) ||
         (wing && wing.columns && wing.columns.length
             ? Math.max.apply(null, wing.columns.map(function(c) { return c.height || 0; }))
             : 240);
+    // Corner / walk-in: AABB of the L/U plan, not only the center run
+    if (rs.wings && typeof window._spaceCabinetPlanRects === 'function' &&
+        (rs.wings.left || rs.wings.right || (wing && wing.kitchenCornerL))) {
+        const rects = window._spaceCabinetPlanRects(rs.wings);
+        if (rects && rects.length > 1) {
+            let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+            rects.forEach(function(r) {
+                x0 = Math.min(x0, r[0]); x1 = Math.max(x1, r[1]);
+                z0 = Math.min(z0, r[2]); z1 = Math.max(z1, r[3]);
+            });
+            w = Math.max(1, x1 - x0);
+            d = Math.max(1, z1 - z0);
+        }
+    }
     return { w: w, d: d, h: h };
 };
 
