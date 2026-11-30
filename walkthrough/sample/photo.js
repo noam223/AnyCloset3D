@@ -1,7 +1,7 @@
 // Loaded only after "צילום ריאליסטי" is pressed. Pulls the path tracer and the HDRI then.
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { WebGLPathTracer } from 'three-gpu-pathtracer';
+import { WebGLPathTracer, DenoiseMaterial } from 'three-gpu-pathtracer';
 
 const phone = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 820;
 
@@ -68,7 +68,7 @@ export async function startPhoto(hooks) {
   });
   const pt = CFG.pathtrace || {};
   if (pt.sunDir) {
-    const sun = new THREE.DirectionalLight(new THREE.Color().fromArray(pt.sunColor || [1, 0.96, 0.9]), pt.sunIntensity == null ? 3 : pt.sunIntensity);
+    const sun = new THREE.DirectionalLight(new THREE.Color().fromArray(pt.sunColor || [1, 0.96, 0.9]), pt.sunIntensity == null ? 8 : pt.sunIntensity * 2.4);
     sun.position.copy(new THREE.Vector3().fromArray(pt.sunDir)).multiplyScalar(8);
     ptScene.add(sun);
   }
@@ -83,17 +83,22 @@ export async function startPhoto(hooks) {
     const env = await loadHdri(pt.hdri || 'meadow_2_1k.hdr');
     ptScene.environment = env;
     ptScene.background = env;
+    // The HDRI sun is a tiny bright disk and turns a short path trace into noise.
+    // Keep it as soft sky fill; the directional light carries the window sun.
+    if ('environmentIntensity' in ptScene) ptScene.environmentIntensity = 0.35;
     if (pt.envYaw && ptScene.environmentRotation) ptScene.environmentRotation.y = pt.envYaw;
   } catch (e) {
     ptScene.background = new THREE.Color(0x9eb8c9);
   }
   const tracer = new WebGLPathTracer(renderer);
-  tracer.bounces = phone ? 3 : 5;
-  tracer.renderScale = phone ? 0.5 : 1;
-  tracer.filterGlossyFactor = 0.35;
+  tracer.bounces = phone ? 3 : 6;
+  tracer.renderScale = phone ? 0.55 : 1;
+  tracer.filterGlossyFactor = 0.5;
+  tracer.stableNoise = true;
   tracer.minSamples = 1;
   tracer.fadeDuration = 0;
-  const target = phone ? 20 : 48;
+  const asked = Number(new URLSearchParams(location.search).get('spp'));
+  const target = asked > 0 ? Math.min(asked, 400) : (phone ? 36 : 140);
   tracer.setScene(ptScene, camera);
   let samples = 0;
   while (samples < target) {
@@ -101,6 +106,17 @@ export async function startPhoto(hooks) {
     samples = tracer.samples || samples + 1;
     if (hooks && hooks.onProgress) hooks.onProgress(Math.min(samples, target), target);
     await new Promise(r => requestAnimationFrame(r));
+  }
+  if (tracer.target && tracer.target.texture) {
+    const denoise = new DenoiseMaterial({ map: tracer.target.texture, sigma: phone ? 1.5 : 2.2, threshold: 0.04, kSigma: 1.0 });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), denoise);
+    const sc = new THREE.Scene();
+    sc.add(quad);
+    const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    renderer.setRenderTarget(null);
+    renderer.autoClear = true;
+    renderer.render(sc, cam);
+    denoise.dispose();
   }
   return {
     save() {

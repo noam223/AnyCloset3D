@@ -1,7 +1,7 @@
 # Bake an AnyCloset walkthrough export (room.glb + lighting.json) with Cycles.
 # Usage, from the extracted package or from walkthrough/:
 #   blender -b --python bake_room.py -- INPUT_DIR OUTPUT_DIR [--spp 32] [--res 1024]
-# Optional: --preview-only  --no-solidify  --floor-res 1024
+# Optional: --preview-only  --no-solidify  --floor-res 1024  --layers sky,spots
 # Needs Blender 4.2. HDRI: ../hdri/meadow_2_1k.hdr (CC0 Poly Haven meadow_2) or WALKTHROUGH_HDRI.
 import bpy, sys, os, math, json, time, shutil
 import numpy as np
@@ -19,7 +19,7 @@ def args_after_dd():
         argv = argv[argv.index('--') + 1:]
     else:
         argv = []
-    opts = {'spp': 32, 'res': 1024, 'floor_res': None, 'preview_only': False, 'no_solidify': False}
+    opts = {'spp': 32, 'res': 1024, 'floor_res': None, 'preview_only': False, 'no_solidify': False, 'layers': ('sun', 'sky', 'spots')}
     pos = []
     i = 0
     while i < len(argv):
@@ -34,6 +34,9 @@ def args_after_dd():
             opts['preview_only'] = True; i += 1
         elif a == '--no-solidify':
             opts['no_solidify'] = True; i += 1
+        elif a == '--layers':
+            opts['layers'] = tuple(x for x in argv[i + 1].split(',') if x in ('sun', 'sky', 'spots'))
+            i += 2
         else:
             pos.append(a); i += 1
     if len(pos) < 2:
@@ -138,7 +141,11 @@ def setup_glass(obj):
         set_sock(node, ('IOR',), 1.45)
         try:
             m.blend_method = 'HASHED'
-            m.shadow_method = 'HASHED'
+            m.shadow_method = 'NONE'
+        except Exception:
+            pass
+        try:
+            obj.visible_shadow = False
         except Exception:
             pass
 
@@ -425,7 +432,7 @@ def clamp_world(bg_node, env_node):
         nt.links.remove(link)
     vm = nt.nodes.new('ShaderNodeVectorMath')
     vm.operation = 'MINIMUM'
-    vm.inputs[1].default_value = (30.0, 30.0, 30.0)
+    vm.inputs[1].default_value = (80.0, 80.0, 80.0)
     nt.links.new(env_node.outputs['Color'], vm.inputs[0])
     nt.links.new(vm.outputs['Vector'], bg_node.inputs['Color'])
 
@@ -439,13 +446,44 @@ def add_sun(direction_into_room, energy, color):
     ob.rotation_euler = direction_into_room.normalized().to_track_quat('-Z', 'Y').to_euler()
     return ob
 
+SPOT_ENERGY = 420.0
+
+def add_portals(lighting):
+    # Area portals on the window holes. Without them Cycles barely finds the
+    # sky from inside a closet, and the walls we look at bake near black.
+    for i, w in enumerate(lighting.get('windows') or []):
+        wall = w.get('wall') or 'left'
+        width = float(w.get('width') or 100) * 0.01
+        height = float(w.get('height') or 100) * 0.01
+        sill = float(w.get('sill') or 80) * 0.01
+        cx = float(w.get('cx') or 0) * 0.01
+        cz = float(w.get('cz') or 0) * 0.01
+        cy = sill + height * 0.5
+        into = {'left': Vector((1, 0, 0)), 'right': Vector((-1, 0, 0)), 'back': Vector((0, -1, 0)), 'front': Vector((0, 1, 0))}.get(wall)
+        if into is None or width < 0.05 or height < 0.05:
+            continue
+        L = bpy.data.lights.new('portal%d' % i, 'AREA')
+        L.shape = 'RECTANGLE'
+        L.size = width
+        L.size_y = height
+        try:
+            L.cycles.is_portal = True
+        except Exception:
+            print('NO_PORTAL_SUPPORT', flush=True)
+            return
+        ob = bpy.data.objects.new('portal%d' % i, L)
+        bpy.context.scene.collection.objects.link(ob)
+        ob.location = yup_to_blender(cx, cy, cz)
+        ob.rotation_euler = into.to_track_quat('-Z', 'Z').to_euler()
+        print('PORTAL', wall, round(width, 2), round(height, 2), flush=True)
+
 def add_spots(spots):
     obs = []
     for i, s in enumerate(spots or []):
         if not isinstance(s, dict) or 'x' not in s:
             continue
         L = bpy.data.lights.new('spot%d' % i, 'SPOT')
-        L.energy = 18.0
+        L.energy = SPOT_ENERGY
         L.color = (1.0, 0.96, 0.90)
         L.spot_size = float(s.get('angle') or (math.pi / 3))
         L.spot_blend = 0.8
@@ -612,15 +650,16 @@ def main():
     # spots in the sidecar are {x,y,z}; the shared cone lives under lights.spot
     spot_desc = (lighting.get('lights') or {}).get('spot') or {}
     add_spots([dict(s, angle=spot_desc.get('angle')) for s in spots])
+    add_portals(lighting)
 
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.device = 'CPU'
     sc.cycles.samples = opts['spp']
     sc.cycles.max_bounces = 8
-    sc.cycles.diffuse_bounces = 3
-    sc.cycles.glossy_bounces = 2
-    sc.cycles.transmission_bounces = 6
+    sc.cycles.diffuse_bounces = 5
+    sc.cycles.glossy_bounces = 3
+    sc.cycles.transmission_bounces = 8
     sc.cycles.sample_clamp_indirect = 8
     try:
         sc.cycles.use_fast_gi = False
@@ -663,7 +702,7 @@ def main():
 
     sun_obj = bpy.data.objects.get('WindowSun')
     spot_objs = [o for o in bpy.context.scene.objects if o.type == 'LIGHT' and o.name.startswith('spot')]
-    layers = ('sun', 'sky', 'spots')
+    layers = opts['layers']
     res_of = {'floor': opts['floor_res'], 'shell': opts['res'], 'props': opts['res']}
     raws = []
     bake_t0 = time.time()
@@ -671,9 +710,11 @@ def main():
         if sun_obj:
             sun_obj.data.energy = energy if layer == 'sun' else 0.0
         for ob in spot_objs:
-            ob.data.energy = 18.0 if layer == 'spots' else 0.0
+            ob.data.energy = SPOT_ENERGY if layer == 'spots' else 0.0
         try:
-            bg.inputs['Strength'].default_value = 1.0 if layer == 'sky' else 0.0
+            # Portals carry this through the window holes. Strength 4 left the
+            # interior walls near black because almost no sky samples found the room.
+            bg.inputs['Strength'].default_value = 6.0 if layer == 'sky' else 0.0
         except Exception:
             pass
         for g, obj in joined.items():
@@ -693,6 +734,12 @@ def main():
         for junk in (hdr, os.path.join(assets, 'lm_%s_raw.exr' % name)):
             if os.path.isfile(junk):
                 os.remove(junk)
+    # A --layers rerun keeps maps it did not bake, so sun can stay while sky is redone.
+    for g in ('floor', 'shell', 'props'):
+        for layer in ('sun', 'sky', 'spots'):
+            name = g + '_' + layer
+            if name not in ktx_names and os.path.isfile(os.path.join(assets, 'lm_%s.ktx2' % name)):
+                ktx_names.append(name)
     print('BAKE_SECONDS', round(time.time() - bake_t0), flush=True)
 
     sun_dir = None
@@ -721,7 +768,7 @@ def main():
         'eye': walk.get('eye') or 1.6,
         'start': walk.get('start'),
         'tour': walk.get('tour'),
-        'exposure': 0.95,
+        'exposure': 1.05,
         'toneMapping': 'aces',
         'worldRotDeg': 0,
         'bgScale': 1.0,

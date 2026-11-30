@@ -489,6 +489,45 @@
         return built.summary;
     }
 
+    function _bakeApi() {
+        let fromQuery = '';
+        try { fromQuery = new URLSearchParams(location.search).get('bakeApi') || ''; } catch (e) { fromQuery = ''; }
+        if (fromQuery) {
+            try { sessionStorage.setItem('ac_walk_api', fromQuery); } catch (e) { /* ignore */ }
+        }
+        let stored = '';
+        try { stored = sessionStorage.getItem('ac_walk_api') || ''; } catch (e) { stored = ''; }
+        return String(window.WALKTHROUGH_BAKE_API || fromQuery || stored || '').replace(/\/$/, '');
+    }
+
+    function _sleep(ms) { return new Promise(function(r) { setTimeout(r, ms); }); }
+
+    async function _bakeOnline(statusEl) {
+        const api = _bakeApi();
+        if (!api) throw new Error('שרת האפייה לא מוגדר');
+        statusEl.textContent = 'אוסף את החדר ואת המרקמים…';
+        const built = await _buildExport();
+        statusEl.textContent = 'שולח את החדר לאפייה…';
+        const fd = new FormData();
+        fd.append('room', new Blob([built.glb]), 'room.glb');
+        fd.append('lighting', new Blob([JSON.stringify(built.lighting)], { type: 'application/json' }), 'lighting.json');
+        const created = await fetch(api + '/api/walkthrough/jobs', { method: 'POST', body: fd });
+        if (!created.ok) throw new Error('השרת דחה את האפייה (' + created.status + ')');
+        const job = await created.json();
+        for (;;) {
+            await _sleep(2000);
+            const stRes = await fetch(api + '/api/walkthrough/jobs/' + job.id);
+            const st = await stRes.json();
+            statusEl.textContent = (st.message || st.status || '') + (st.status === 'running' ? ' · Cycles על השרת, לא בדפדפן' : '');
+            if (st.status === 'done') {
+                const base = api + '/api/walkthrough/jobs/' + job.id + '/assets/';
+                window.location.href = 'walkthrough.html?base=' + encodeURIComponent(base);
+                return;
+            }
+            if (st.status === 'error') throw new Error(st.error || st.message || 'האפייה נכשלה');
+        }
+    }
+
     function _closeDialog() {
         const el = document.getElementById('walkthrough-dialog');
         if (el) el.remove();
@@ -497,6 +536,7 @@
     window._openWalkthroughDialog = function() {
         if (window._export3DDebug && window._export3DDebug.closeMenu) window._export3DDebug.closeMenu();
         _closeDialog();
+        const api = _bakeApi();
         const wrap = document.createElement('div');
         wrap.id = 'walkthrough-dialog';
         wrap.dir = 'rtl';
@@ -507,16 +547,21 @@
             '<div><div style="font-size:1.15rem;font-weight:800;">סיור תלת־ממד ריאליסטי</div>' +
             '<div style="color:#64748b;font-size:.86rem;margin-top:2px;" dir="ltr">Photoreal walkable room</div></div>' +
             '<button type="button" id="walk-x" style="border:0;background:#f1f5f9;border-radius:8px;width:32px;height:32px;cursor:pointer;font-size:1.1rem;">×</button></div>' +
-            '<p style="font-size:.92rem;line-height:1.55;margin:14px 0 8px;">החדר שעיצבתם — קירות, רצפה, תקרה, חלונות, דלת, ארונות וריהוט — יוצא כקובץ glTF עם חומרים (צבע, חיספוס, נורמל) ועם קובץ תאורה. ' +
-            'כתמי השמש והאור המוחזר נאפים ב־Blender Cycles. אי אפשר לחשב את זה בדפדפן, ואין שרת אפייה: האפייה רצה במחשב שלכם.</p>' +
-            '<p style="font-size:.88rem;line-height:1.5;background:#f8fafc;border-radius:10px;padding:10px 12px;margin:0 0 12px;">זמן משוער: בערך 10–40 דקות לחדר טיפוסי על מעבד (תלוי במעבד ובכמות הדגימות). ברירת המחדל היא 32 דגימות ומפות אור 1024.</p>' +
-            '<ol style="margin:0 0 14px;padding:0 18px 0 0;font-size:.88rem;line-height:1.55;color:#334155;">' +
-            '<li>הורידו את חבילת האפייה וחלצו אותה.</li>' +
-            '<li>התקינו Blender 4.2 (חינם) אם אין לכם.</li>' +
-            '<li dir="ltr" style="text-align:left;font-family:ui-monospace,monospace;font-size:.78rem;background:#0f172a;color:#e2e8f0;border-radius:8px;padding:8px;margin:6px 0;">blender -b --python blender/bake_room.py -- input output</li>' +
-            '<li>בתיקייה <bdi>output</bdi>: <span dir="ltr">python3 -m http.server</span> ופתחו את הדפדפן. או חזרו לכאן ופתחו את הקבצים האפויים.</li></ol>' +
+            '<p style="font-size:.92rem;line-height:1.55;margin:14px 0 8px;">החדר שעיצבתם נאפה ב־Blender Cycles (שמש, שמיים, ספוטים) ואז נפתח כסיור שאפשר ללכת בו. ' +
+            'אחרי האפייה אפשר לשנות צבע קיר, גוון רצפה ועוצמת אורות בלי לאפות שוב. Cycles לא רץ בדפדפן של המבקר.</p>' +
+            (api
+                ? '<p style="font-size:.88rem;line-height:1.5;background:#eef2ff;border-radius:10px;padding:10px 12px;margin:0 0 12px;">אפייה אונליין מחוברת. לחיצה אחת שולחת את החדר, מציגה התקדמות, ופותחת את הסיור. זמן משוער לחדר טיפוסי על מעבד: בערך 20–45 דקות (64 דגימות, מפות 1024–2048).</p>'
+                : '<p style="font-size:.88rem;line-height:1.5;background:#f8fafc;border-radius:10px;padding:10px 12px;margin:0 0 12px;">שרת אפייה לא מוגדר, אז זו הדרך המקומית: להוריד חבילה ולהריץ Blender 4.2 אצלכם. <span dir="ltr">?bakeApi=http://host:8790</span></p>' +
+                  '<ol style="margin:0 0 14px;padding:0 18px 0 0;font-size:.88rem;line-height:1.55;color:#334155;">' +
+                  '<li>הורידו וחלצו.</li>' +
+                  '<li dir="ltr" style="text-align:left;font-family:ui-monospace,monospace;font-size:.78rem;background:#0f172a;color:#e2e8f0;border-radius:8px;padding:8px;margin:6px 0;">blender -b --python blender/bake_room.py -- input output</li>' +
+                  '<li>בתיקייה <bdi>output</bdi>: <span dir="ltr">python3 -m http.server</span></li></ol>') +
             '<div style="display:flex;flex-direction:column;gap:8px;">' +
-            '<button type="button" id="walk-dl" style="border:0;border-radius:10px;padding:11px 14px;background:#4f46e5;color:#fff;font:inherit;font-weight:700;cursor:pointer;">הורדת חבילת אפייה (glTF + תאורה)</button>' +
+            (api
+                ? '<button type="button" id="walk-online" style="border:0;border-radius:10px;padding:11px 14px;background:#4f46e5;color:#fff;font:inherit;font-weight:700;cursor:pointer;">התחל אפייה ופתח את הסיור</button>'
+                : '') +
+            '<button type="button" id="walk-dl" style="border:' + (api ? '1px solid #e2e8f0;background:#fff;color:#0f172a' : '0;background:#4f46e5;color:#fff') + ';border-radius:10px;padding:11px 14px;font:inherit;font-weight:700;cursor:pointer;">' +
+            (api ? 'הורדה מקומית במקום זאת (Blender אצלכם)' : 'הורדת חבילת אפייה (glTF + תאורה)') + '</button>' +
             '<button type="button" id="walk-sample" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;background:#fff;font:inherit;font-weight:700;cursor:pointer;">פתיחת הסיור לדוגמה</button>' +
             '<button type="button" id="walk-open" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;background:#fff;font:inherit;font-weight:700;cursor:pointer;">פתיחת סיור מקבצים אפויים</button>' +
             '</div>' +
@@ -527,6 +572,17 @@
         wrap.querySelector('#walk-x').onclick = _closeDialog;
         wrap.querySelector('#walk-sample').onclick = function() { window.location.href = 'walkthrough.html?sample=1'; };
         wrap.querySelector('#walk-open').onclick = function() { window.location.href = 'walkthrough.html'; };
+        const onlineBtn = wrap.querySelector('#walk-online');
+        if (onlineBtn) onlineBtn.onclick = function() {
+            const status = wrap.querySelector('#walk-status');
+            onlineBtn.disabled = true;
+            _bakeOnline(status).catch(function(e) {
+                console.error('[walkthrough]', e);
+                onlineBtn.disabled = false;
+                status.textContent = '';
+                alert('האפייה נכשלה: ' + (e && e.message ? e.message : e));
+            });
+        };
         wrap.querySelector('#walk-dl').onclick = function() {
             const status = wrap.querySelector('#walk-status');
             const btn = wrap.querySelector('#walk-dl');

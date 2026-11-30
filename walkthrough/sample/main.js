@@ -151,17 +151,16 @@ function patch(mat, maps, role) {
       + 'uniform vec3 uWall; uniform vec3 uFloor;\n' + sh.fragmentShader;
     frag = frag.replace('#include <envmap_physical_pars_fragment>', envPars);
     const layers = `
-vec3 lmSun = min( texture2D( uLmSun, vLmUv ).rgb * 0.28, vec3( 1.7 ) );
-vec3 lmSky = min( max( texture2D( uLmSky, vLmUv ).rgb * 6.0, vec3( 0.2 ) ), vec3( 1.25 ) );
-vec3 lmSpot = min( texture2D( uLmSpot, vLmUv ).rgb * 12.0, vec3( 1.15 ) );
-vec3 wallB = clamp( uWall / 0.82, 0.0, 2.2 );
-vec3 floorB = clamp( uFloor / 0.82, 0.0, 2.2 );
-vec3 bleed = vec3( 1.0 );
-if ( uRole < 0.5 ) bleed = mix( vec3( 1.0 ), wallB, 0.5 );
-else if ( uRole < 1.5 ) bleed = mix( vec3( 1.0 ), floorB, 0.42 );
-else if ( uRole < 2.5 ) bleed = mix( vec3( 1.0 ), wallB, 0.22 ) * mix( vec3( 1.0 ), floorB, 0.18 );
-else bleed = mix( vec3( 1.0 ), mix( wallB, floorB, 0.45 ), 0.32 );
-reflectedLight.indirectDiffuse += lmSun * uSun + lmSky * bleed * uSky + lmSpot * uSpot;
+vec3 sunL = min( texture2D( uLmSun, vLmUv ).rgb, vec3( 8.0 ) );
+vec3 skyL = texture2D( uLmSky, vLmUv ).rgb;
+vec3 spotL = min( texture2D( uLmSpot, vLmUv ).rgb, vec3( 6.0 ) );
+vec3 wallB = clamp( uWall / 0.82, 0.0, 2.4 );
+vec3 floorB = clamp( uFloor, 0.0, 2.4 );
+vec3 skyC = skyL + vec3(0.22);
+if ( uRole < 0.5 ) skyC *= mix( vec3( 1.0 ), wallB, 0.72 );
+else if ( uRole < 1.5 ) skyC *= mix( vec3( 1.0 ), floorB, 0.4 );
+else skyC *= mix( vec3( 1.0 ), mix( wallB, floorB, 0.5 ), 0.45 );
+irradiance += ( sunL * uSun + skyC * uSky + spotL * uSpot ) * PI;
 `;
     frag = frag.replace('#include <lights_fragment_maps>', layers + '\n' + lightsMaps);
     sh.fragmentShader = frag;
@@ -211,6 +210,12 @@ roomRoot.traverse(o => {
     }
     const mat = src.clone();
     if (linearMaps && mat.map) mat.map.colorSpace = THREE.LinearSRGBColorSpace;
+    // glTF defaults metallicFactor to 1 when the exporter omits it. A roughness
+    // texture then turns a painted cabinet into a black mirror.
+    if (mat.metalness >= 0.99 && mat.roughness >= 0.99 && mat.map && !/metal|chrome|steel/i.test(mat.name || '')) {
+      mat.metalness = 0;
+      mat.roughness = 0.55;
+    }
     const role = roleOfName(mat.name);
     if (role === 0) floorMats.push(mat);
     if (role === 1) wallMats.push(mat);
@@ -371,8 +376,15 @@ function applyMix() {
     u.uWall.value.copy(MIX.wall);
     u.uFloor.value.copy(MIX.floor);
   }
-  for (const m of wallMats) m.color.copy(MIX.wall);
-  for (const m of floorMats) m.color.copy(MIX.floor);
+  for (const m of wallMats) {
+    m.color.copy(MIX.wall);
+    if (m.roughness < 0.86) m.roughness = 0.9;
+    m.envMapIntensity = 0.2;
+  }
+  for (const m of floorMats) {
+    m.color.copy(MIX.floor);
+    m.envMapIntensity = 0.75;
+  }
 }
 const wallInput = document.getElementById('wall-color');
 const floorInput = document.getElementById('floor-tone');
@@ -409,6 +421,11 @@ Object.keys(presets).forEach(id => {
   };
   if (presetBox) presetBox.appendChild(b);
 });
+if (wallInput && params.get('wall')) wallInput.value = params.get('wall');
+if (floorInput && params.get('floor')) floorInput.value = params.get('floor');
+if (sunInput && params.get('sun')) sunInput.value = params.get('sun');
+if (skyInput && params.get('sky')) skyInput.value = params.get('sky');
+if (spotInput && params.get('spots')) spotInput.value = params.get('spots');
 readMix();
 
 const walkState = { tracing: false, photo: null };

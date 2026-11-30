@@ -123,7 +123,7 @@ document.getElementById('files').onchange = (ev) => {
   const files = Array.from(ev.target.files || []);
   const map = {};
   files.forEach(f => { map[f.name] = URL.createObjectURL(f); });
-  const need = ['room.glb', 'scene.json', 'lm_floor.hdr', 'lm_shell.hdr', 'lm_props.hdr'];
+  const need = ['room.glb', 'scene.json'];
   const missing = need.filter(n => !map[n]);
   const msg = document.getElementById('pick-msg');
   if (missing.length) {
