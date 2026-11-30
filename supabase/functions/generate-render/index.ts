@@ -86,11 +86,11 @@ function buildDefaultPrompt(
   const imagesIntro = single_view
     ? 'מצורפת תמונת ייחוס אחת מהזווית הנוכחית בתוכנת התכנון.'
     : hasOpenImage
-      ? 'מצורפות תמונות ייחוס של אותו ארון (סדר חשוב):\n1) חזית ישרה — פרופורציות מדויקות\n2) זווית 2 עם דלתות סגורות — זווית הפלט הראשית\n3) אותה זווית 2 בלי דלתות — מבנה פנימי' +
-        (hasRightImage ? '\n4) זווית משלימה מימין' : '')
+      ? 'מצורפות תמונות ייחוס של אותו ארון (סדר חשוב):\n1) חזית בלי דלתות — פרופורציות + מבנה פנימי\n2) זווית 2 עם דלתות סגורות — זווית הפלט הראשית' +
+        (hasRightImage ? '\n3) זווית משלימה מימין' : '')
       : hasRightImage
-        ? 'מצורפות 3 תמונות ייחוס של אותו ארון (סדר חשוב):\n1) חזית ישרה — פרופורציות מדויקות\n2) זווית 2 — זווית הפלט הראשית\n3) זווית תלת-ממד מימין'
-        : 'מצורפות 2 תמונות ייחוס:\n1) חזית ישרה\n2) זווית תלת-ממד — זווית הפלט';
+        ? 'מצורפות 3 תמונות ייחוס של אותו ארון (סדר חשוב):\n1) חזית — פרופורציות מדויקות\n2) זווית 2 — זווית הפלט הראשית\n3) זווית תלת-ממד מימין'
+        : 'מצורפות 2 תמונות ייחוס:\n1) חזית\n2) זווית תלת-ממד — זווית הפלט';
 
   const dims = [
     spec.widthCm ? `רוחב ${spec.widthCm} ס"מ` : '',
@@ -119,7 +119,7 @@ function buildDefaultPrompt(
   const mission = hasOpenImage
     ? 'משימה: צור שתי תמונות פוטוריאליסטיות נפרדות של אותו ארון בחדר אמיתי:\n' +
       '1) תמונה ראשונה — דלתות סגורות, מזווית מצלמה זהה לייחוס (2).\n' +
-      '2) תמונה שנייה — אותה זווית מצלמה בדיוק, בלי דלתות, מציגה את המבנה הפנימי כמו בייחוס (3).\n' +
+      '2) תמונה שנייה — אותה זווית מצלמה כמו (2), בלי דלתות; המבנה הפנימי לפי ייחוס החזית הפתוחה (1) — לא לפי זווית צד.\n' +
       'אותה סביבה ותאורה בשתי התמונות.'
     : 'משימה: צור תמונה פוטוריאליסטית אחת (צילום אדריכלי פנים) של אותו ארון בדיוק, מותקן בסביבה אמיתית, מזווית מצלמה זהה לייחוס (2).';
 
@@ -141,8 +141,9 @@ function buildDefaultPrompt(
 function openInteriorPrompt(baseInstructions: string): string {
   return baseInstructions +
     '\n\n---\nמשימה ממוקדת לתמונה זו בלבד:\n' +
-    '- צור תמונה פוטוריאליסטית אחת מזווית מצלמה זהה לייחוס זווית 2.\n' +
-    '- בלי דלתות/חזיתות — הצג את המבנה הפנימי (מדפים, תאים, מגירות פנים) כפי שמופיע בייחוס הפתוח.\n' +
+    '- צור תמונה פוטוריאליסטית אחת מזווית מצלמה זהה לייחוס זווית 2 (תמונה 2).\n' +
+    '- בלי דלתות/חזיתות — הצג את המבנה הפנימי (מדפים, תאים, מגירות פנים) כפי שמופיע בייחוס החזית הפתוחה (תמונה 1).\n' +
+    '- אל תשתמש בזווית צד כבסיס למבנה הפנימי.\n' +
     '- אותה סביבה ותאורה כמו בתמונת החוץ; רק מצב הדלתות שונה.';
 }
 
@@ -192,7 +193,7 @@ serve(async (req) => {
     }
 
     // ── 3. Parse body ────────────────────────────────────────────────────────
-    const { image_front, image_3d, image_3d_right, image_3d_open, extra_images, hex_color, project_id, preset_id, cabinet_spec, custom_prompt, single_view, model_tier, edit_image_url, edit_instruction } = await req.json();
+    const { image_front, image_3d, image_3d_right, image_3d_open, open_interior, extra_images, hex_color, project_id, preset_id, cabinet_spec, custom_prompt, single_view, model_tier, edit_image_url, edit_instruction } = await req.json();
     const CLOUD_NAME = Deno.env.get('CLOUDINARY_CLOUD_NAME')!;
     const isEdit = !!edit_image_url;
     if (isEdit) {
@@ -208,7 +209,8 @@ serve(async (req) => {
     const geminiModel = GEMINI_MODELS[tier];
     const spec = (cabinet_spec || {}) as Record<string, unknown>;
     const hasRightImage = !!image_3d_right;
-    const hasOpenImage = !!image_3d_open && !single_view && !isEdit;
+    // open_interior: second output uses front-without-doors (already in image_front) — no separate angle-open shot
+    const hasOpenImage = !single_view && !isEdit && (!!open_interior || !!image_3d_open);
 
     const instructions = isEdit
       ? editPrompt(String(edit_instruction).trim())
@@ -229,7 +231,11 @@ serve(async (req) => {
         return parts;
       }
       const cleanFront = image_front.replace(/^data:image\/\w+;base64,/, '');
-      parts.push({ text: 'תמונת ייחוס 1 — חזית ישרה (פרופורציות מדויקות):' });
+      parts.push({
+        text: hasOpenImage
+          ? 'תמונת ייחוס 1 — חזית בלי דלתות (פרופורציות + מבנה פנימי לתמונה השנייה):'
+          : 'תמונת ייחוס 1 — חזית (פרופורציות מדויקות):',
+      });
       parts.push({ inlineData: { mimeType: 'image/jpeg', data: cleanFront } });
 
       const mime3d = (image_3d || '').startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
@@ -237,18 +243,18 @@ serve(async (req) => {
       parts.push({ text: '\nתמונת ייחוס 2 — זווית 2 עם דלתות (זווית הפלט הראשית):' });
       parts.push({ inlineData: { mimeType: mime3d, data: clean3d } });
 
-      if (image_3d_open) {
+      // Legacy: only attach a separate open shot when it is a distinct base64 (not equal to front)
+      if (image_3d_open && image_3d_open !== image_front) {
         const mimeOpen = image_3d_open.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
         const cleanOpen = image_3d_open.replace(/^data:image\/\w+;base64,/, '');
-        parts.push({ text: '\nתמונת ייחוס 3 — אותה זווית 2 בלי דלתות (מבנה פנימי לתמונה השנייה):' });
+        parts.push({ text: '\nתמונת ייחוס נוספת — מבנה פנימי בלי דלתות:' });
         parts.push({ inlineData: { mimeType: mimeOpen, data: cleanOpen } });
       }
 
       if (image_3d_right) {
         const mime3dR = image_3d_right.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
         const clean3dR = image_3d_right.replace(/^data:image\/\w+;base64,/, '');
-        const n = image_3d_open ? 4 : 3;
-        parts.push({ text: `\nתמונת ייחוס ${n} — זווית משלימה מימין:` });
+        parts.push({ text: '\nתמונת ייחוס — זווית משלימה מימין:' });
         parts.push({ inlineData: { mimeType: mime3dR, data: clean3dR } });
       }
       return parts;

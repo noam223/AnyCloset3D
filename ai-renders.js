@@ -83,7 +83,7 @@ function _injectCamCaptureTool() {
                 '<i class="fa-solid fa-xmark"></i>' +
             '</button>' +
         '</div>' +
-        '<p class="cam-capture-help">מקמו את המצלמה, לחצו «צלם» לכל אחת מ־3 הזוויות. בהדמיה: הפלט מתבסס על זווית 2, ונוצר גם צילום אוטומטי של זווית 2 בלי דלתות לתמונת הפנים. בסיום העתיקו JSON ושלחו בצ׳אט.</p>' +
+        '<p class="cam-capture-help">מקמו את המצלמה, לחצו «צלם» לכל אחת מ־3 הזוויות. בהדמיה: חזית מצולמת אוטומטית בלי דלתות; הפלט הראשי מזווית 2; תמונת הפנים לפי החזית הפתוחה. בסיום העתיקו JSON ושלחו בצ׳אט.</p>' +
         '<div id="cam-capture-slots" class="cam-capture-slots"></div>' +
         '<textarea id="cam-capture-json" class="cam-capture-json" readonly rows="8" placeholder="הזוויות יופיעו כאן אחרי הצילום..."></textarea>' +
         '<div class="cam-capture-actions">' +
@@ -541,13 +541,12 @@ window._generateRender = async function(isPro) {
 
     var cabinetH = (typeof state !== 'undefined' && (state.globalHeight || state.height)) ? (state.globalHeight || state.height) : 240;
 
-    // Ensure doors ON for exterior reference shots
-    if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(true);
-
     var poseFront = _aiResolvePose('front', cabinetH);
     var poseLeft  = _aiResolvePose('left', cabinetH);
     var poseRight = _aiResolvePose('right', cabinetH);
 
+    // Front = junction/elevation pose WITHOUT doors (proportions + interior for 2nd output)
+    if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(false);
     _aiApplyPose(poseFront);
     var imageFront = await _aiCaptureJpeg('front');
     if (!imageFront) {
@@ -556,17 +555,13 @@ window._generateRender = async function(isPro) {
         await _updateQuota();
         return;
     }
+    // Same front-open shot is the interior reference for output image #2 (not a side angle)
+    var image3dOpen = imageFront;
 
     _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם זווית 2 (עם דלתות)...');
+    if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(true);
     _aiApplyPose(poseLeft);
     var image3dLeft = await _aiCaptureJpeg('left') || imageFront;
-
-    // Same angle, doors hidden — interior structure reference for output image #2
-    _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם זווית 2 (בלי דלתות)...');
-    if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(false);
-    _aiApplyPose(poseLeft);
-    var image3dOpen = await _aiCaptureJpeg('left-open') || image3dLeft;
-    if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(true);
 
     _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם זווית ימין...');
     _aiApplyPose(poseRight);
@@ -623,13 +618,6 @@ function _openPromptDialog(imageFront, image3dLeft, image3dRight, hexColor, cabi
         return '<button type="button" class="ai-scene-chip' + (s.id === scene ? ' active' : '') + '" data-scene="' + s.id + '" onclick="window._aiSelectScene(\'' + s.id + '\')"><i class="fa-solid ' + s.icon + '"></i> ' + s.label + '</button>';
     }).join('');
 
-    var openThumb = image3dOpen
-        ? ('<div style="position:relative;">' +
-            '<img src="'+image3dOpen+'" style="width:120px;height:90px;object-fit:cover;border-radius:8px;border:2px solid #7dd3fc;">' +
-            '<span style="position:absolute;bottom:4px;right:4px;background:rgba(2,132,199,0.85);color:white;font-size:0.65rem;padding:2px 6px;border-radius:4px;">זווית 2 · פנים</span>' +
-          '</div>')
-        : '';
-
     var dlg = document.createElement('div');
     dlg.id = 'ai-prompt-dialog';
     dlg.style.cssText = 'position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;padding:16px;';
@@ -641,17 +629,16 @@ function _openPromptDialog(imageFront, image3dLeft, image3dRight, hexColor, cabi
             '</div>' +
             // Images row
             '<div style="padding:16px 22px 0;">' +
-                '<div style="font-size:0.8rem;font-weight:700;color:#64748b;margin-bottom:8px;">תמונות ייחוס <span style="font-weight:400;color:#94a3b8;">(הפלט מתבסס על זווית 2)</span></div>' +
+                '<div style="font-size:0.8rem;font-weight:700;color:#64748b;margin-bottom:8px;">תמונות ייחוס <span style="font-weight:400;color:#94a3b8;">(הפלט מתבסס על זווית 2 · תמונה 2 לפי חזית פתוחה)</span></div>' +
                 '<div id="ai-prompt-images" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;">' +
                     '<div style="position:relative;">' +
-                        '<img src="'+imageFront+'" style="width:120px;height:90px;object-fit:cover;border-radius:8px;border:2px solid #e2e8f0;">' +
-                        '<span style="position:absolute;bottom:4px;right:4px;background:rgba(0,0,0,0.55);color:white;font-size:0.65rem;padding:2px 6px;border-radius:4px;">חזית</span>' +
+                        '<img src="'+imageFront+'" style="width:120px;height:90px;object-fit:cover;border-radius:8px;border:2px solid #7dd3fc;">' +
+                        '<span style="position:absolute;bottom:4px;right:4px;background:rgba(2,132,199,0.85);color:white;font-size:0.65rem;padding:2px 6px;border-radius:4px;">חזית · בלי דלתות</span>' +
                     '</div>' +
                     '<div style="position:relative;">' +
                         '<img src="'+image3dLeft+'" style="width:120px;height:90px;object-fit:cover;border-radius:8px;border:2px solid #a855f7;">' +
                         '<span style="position:absolute;bottom:4px;right:4px;background:rgba(124,58,237,0.9);color:white;font-size:0.65rem;padding:2px 6px;border-radius:4px;">זווית 2 · דלתות</span>' +
                     '</div>' +
-                    openThumb +
                     '<div style="position:relative;">' +
                         '<img src="'+image3dRight+'" style="width:120px;height:90px;object-fit:cover;border-radius:8px;border:2px solid #e2e8f0;">' +
                         '<span style="position:absolute;bottom:4px;right:4px;background:rgba(0,0,0,0.55);color:white;font-size:0.65rem;padding:2px 6px;border-radius:4px;">זווית ימין</span>' +
@@ -768,7 +755,8 @@ window._submitRender = async function() {
                     image_front:     imageFront,
                     image_3d:        singleView ? undefined : image3dLeft,
                     image_3d_right:  singleView ? undefined : image3dRight,
-                    image_3d_open:   singleView ? undefined : (image3dOpen || undefined),
+                    // Front is already doors-off; flag dual open output without re-sending the same image
+                    open_interior:   singleView ? undefined : !!(image3dOpen || imageFront),
                     single_view:     singleView || undefined,
                     extra_images:    extras.length ? extras : undefined,
                     hex_color:     hexColor,
@@ -1111,16 +1099,16 @@ function _buildAiRenderPrompt(spec, opts) {
         ? 'תמונת הייחוס המצורפת היא מודל תלת-ממד של ' + (isKitchen ? 'ארונות המטבח התחתונים' : 'הארון') + ' מתוכנת התכנון.'
         : 'תמונות הייחוס המצורפות הן מודל תלת-ממד של ' + (isKitchen ? 'אותה שורת ארונות מטבח תחתונים' : 'אותו ארון') + ' מתוכנת התכנון: ' +
           (hasOpen
-            ? '(1) חזית ישרה, (2) זווית 2 עם דלתות סגורות — זו זווית הפלט הראשית, (3) אותה זווית 2 בלי דלתות — מבנה פנימי, ' + (hasRight ? '(4) זווית משלימה מימין.' : '.')
-            : (hasRight ? '(1) חזית ישרה, (2) זווית 2 משמאל — זווית הפלט הראשית, (3) זווית מימין.' : '(1) חזית ישרה, (2) זווית תלת-ממד — זווית הפלט.')) +
-          ' תמונת החזית קובעת את החלוקה והפרופורציות; זווית 2 קובעת את זווית המצלמה של התוצאה. אם יש סתירה במבנה — החזית קובעת.');
+            ? '(1) חזית בלי דלתות — פרופורציות + מבנה פנימי, (2) זווית 2 עם דלתות סגורות — זווית הפלט הראשית, ' + (hasRight ? '(3) זווית משלימה מימין.' : '.')
+            : (hasRight ? '(1) חזית, (2) זווית 2 משמאל — זווית הפלט הראשית, (3) זווית מימין.' : '(1) חזית, (2) זווית תלת-ממד — זווית הפלט.')) +
+          ' תמונת החזית קובעת את החלוקה, הפרופורציות והמבנה הפנימי; זווית 2 קובעת את זווית המצלמה של התוצאה. אם יש סתירה במבנה — החזית קובעת.');
     L.push('');
     if (hasOpen) {
         L.push(isKitchen
             ? 'משימה: צור שתי תמונות פוטוריאליסטיות נפרדות של אותה יחידת מטבח תחתונה, מותקנת במטבח אמיתי:'
             : 'משימה: צור שתי תמונות פוטוריאליסטיות נפרדות של אותו ארון, מותקן בחדר אמיתי:');
         L.push('1) תמונה ראשונה — דלתות/חזיתות סגורות, מזווית המצלמה של ייחוס (2) בדיוק.');
-        L.push('2) תמונה שנייה — אותה זווית מצלמה בדיוק, אבל בלי דלתות/חזיתות, כך שרואים את המבנה הפנימי (מדפים, תאים, מגירות פנים) כמו בייחוס (3).');
+        L.push('2) תמונה שנייה — אותה זווית מצלמה כמו (2), אבל בלי דלתות/חזיתות; המבנה הפנימי (מדפים, תאים, מגירות פנים) לפי ייחוס החזית הפתוחה (1) — לא לפי זווית צד.');
         L.push('שתי התמונות באותה סביבה, תאורה וקומפוזיציה; רק מצב הדלתות (סגור / פתוח-פנימי) משתנה.');
     } else {
         L.push(isKitchen
@@ -1186,7 +1174,7 @@ function _buildAiRenderPrompt(spec, opts) {
     line('מספר העמודות, הדלתות, המגירות והתאים הפתוחים, וסדרם משמאל לימין — זהים לתמונת החזית.');
     line('כל דלת נשארת בסוג שלה (חלקה / מסגרת / זכוכית / מראה). ידיות רק היכן שמצוין, ובסוג ובגוון שמצוין; בחזית טאצ\' — אין ידית כלל.');
     if (hasOpen) {
-        line('בתמונה הראשונה: כל הדלתות והמגירות סגורות. בתמונה השנייה: בלי דלתות — מבנה פנימי גלוי כמו בייחוס הפתוח.');
+        line('בתמונה הראשונה: כל הדלתות והמגירות סגורות (זווית 2). בתמונה השנייה: בלי דלתות — מבנה פנימי כמו בייחוס החזית הפתוחה (1).');
         line('אל תוסיף דלתות לתאים שפתוחים בייחוס החזית, ואל תשנה את חלוקת העמודות.');
     } else {
         line('כל הדלתות והמגירות סגורות. אל תוסיף דלתות לתאים פתוחים ואל תסגור תאים פתוחים.');
