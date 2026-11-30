@@ -4393,10 +4393,9 @@ window._syncFormexPalette = function(palette) {
 
 const textureNames = ['2020', '2024', 'H1367', 'H1307', 'H1227', 'A427', '2025', '2040', '2041', '2044', '2047', '2049', '2062', '5600', '7180', '456', '462', '463', '464', '480'];
 
-const _stockTexVer = { '2020': '20261130up1' };
+const _stockTexVer = '20261130upAll';
 textureNames.forEach(name => {
-    const ver = _stockTexVer[name] || '20260914fix';
-    const tex = textureLoader.load(`textures/${name}.jpg?v=${ver}`);
+    const tex = textureLoader.load(`textures/${name}.jpg?v=${_stockTexVer}`);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1, 1);
