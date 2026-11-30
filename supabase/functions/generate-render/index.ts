@@ -117,10 +117,10 @@ function buildDefaultPrompt(
   ].filter(Boolean);
 
   const mission = hasOpenImage
-    ? 'משימה: צור שתי תמונות פוטוריאליסטיות נפרדות של אותו ארון בחדר אמיתי:\n' +
+    ? 'משימה: באותה תשובה החזר שתי תמונות פוטוריאליסטיות נפרדות של אותו ארון בחדר אמיתי:\n' +
       '1) תמונה ראשונה — דלתות סגורות, מזווית מצלמה זהה לייחוס (3).\n' +
       '2) תמונה שנייה — אותה זווית מצלמה כמו (3), בלי דלתות; המבנה הפנימי לפי ייחוס החזית הפתוחה (2) — לא לפי זווית צד.\n' +
-      'אותה סביבה ותאורה בשתי התמונות.'
+      'אותה סביבה ותאורה בשתי התמונות. שתי תמונות נפרדות — לא קולאז׳.'
     : 'משימה: צור תמונה פוטוריאליסטית אחת (צילום אדריכלי פנים) של אותו ארון בדיוק, מותקן בסביבה אמיתית, מזווית מצלמה זהה לייחוס (2).';
 
   return imagesIntro + '\n\n' +
@@ -284,15 +284,15 @@ serve(async (req) => {
       ? '\n\nמצב PRO (Nano Banana Pro): איכות מקסימלית, פרטים מיקרו-ריאליסטיים בתאורה, טקסטורות ורקע — תוך שמירה מוחלטת על זהות הארון מתמונות הייחוס.'
       : '';
 
-    // Closed-doors / primary output — ask for ONE image from angle 2
-    const primaryInstructions = hasOpenImage
-      ? (instructions + '\n\n---\nמשימה ממוקדת לתמונה זו בלבד:\n' +
-        '- צור תמונה פוטוריאליסטית אחת מזווית מצלמה זהה לייחוס זווית 2.\n' +
-        '- דלתות/חזיתות סגורות כמו בייחוס זווית 2.\n' +
-        '- אל תיצור את תמונת הפנים הפתוחה כאן.')
+    // Prefer ONE Gemini call for closed + open (saves latency/cost). Fall back to 2nd call if needed.
+    const dualInstructions = hasOpenImage
+      ? (instructions + '\n\n---\nחובה: החזר בדיוק שתי תמונות נפרדות באותה תשובה (שני חלקי image), בסדר הזה:\n' +
+        '1) תמונה ראשונה — דלתות/חזיתות סגורות, מזווית מצלמה זהה לייחוס זווית 2.\n' +
+        '2) תמונה שנייה — אותה זווית מצלמה בדיוק, בלי דלתות; מבנה פנימי לפי ייחוס החזית הפתוחה.\n' +
+        'אותה סביבה ותאורה בשתי התמונות. אל תמזג לשתי סצנות בתוך תמונה אחת.')
       : instructions;
 
-    parts.push({ text: '\n\n' + primaryInstructions + proNote });
+    parts.push({ text: '\n\n' + dualInstructions + proNote });
 
     const GEMINI_KEY = Deno.env.get('GEMINI_API_KEY')!;
     const geminiUrl = (model: string) =>
@@ -314,7 +314,14 @@ serve(async (req) => {
       }),
     });
 
-    const runGeminiForImage = async (requestParts: GeminiPart[]) => {
+    const extractImages = (geminiData: { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> } }> }) => {
+      const partsOut = geminiData?.candidates?.[0]?.content?.parts || [];
+      return partsOut
+        .filter((p) => p.inlineData?.mimeType?.startsWith('image/') && p.inlineData?.data)
+        .map((p) => `data:${p.inlineData!.mimeType};base64,${p.inlineData!.data}`);
+    };
+
+    const runGeminiForImages = async (requestParts: GeminiPart[]) => {
       let geminiRes = await callGemini(geminiModel, requestParts);
       if (!geminiRes.ok && tier === 'standard' && (geminiRes.status === 404 || geminiRes.status === 400)) {
         console.warn(`${geminiModel} unavailable (${geminiRes.status}): ${await geminiRes.text()} — falling back to ${GEMINI_STANDARD_FALLBACK}`);
@@ -323,22 +330,36 @@ serve(async (req) => {
       if (!geminiRes.ok) {
         const errText = await geminiRes.text();
         console.error('Gemini error:', errText);
-        return { error: errText as string };
+        return { error: errText as string, images: [] as string[] };
       }
       const geminiData = await geminiRes.json();
-      const imagePart = geminiData?.candidates?.[0]?.content?.parts?.find(
-        (p: { inlineData?: { mimeType?: string } }) => p.inlineData?.mimeType?.startsWith('image/')
-      );
-      if (!imagePart) {
+      const images = extractImages(geminiData);
+      if (!images.length) {
         console.error('No image part in Gemini response:', JSON.stringify(geminiData));
-        return { error: 'No image returned', details: geminiData };
+        return { error: 'No image returned', details: geminiData, images: [] as string[] };
       }
-      return { base64: `data:${imagePart.inlineData.mimeType};base64,${imagePart.inlineData.data}` };
+      return { images };
     };
 
-    const primary = await runGeminiForImage(parts);
-    if (!primary.base64) {
-      return json({ error: 'Gemini API error', details: primary.error || primary.details }, 502);
+    const primaryBatch = await runGeminiForImages(parts);
+    if (!primaryBatch.images.length) {
+      return json({ error: 'Gemini API error', details: primaryBatch.error || primaryBatch.details }, 502);
+    }
+
+    let primaryBase64 = primaryBatch.images[0];
+    let openBase64: string | null = hasOpenImage && primaryBatch.images.length >= 2
+      ? primaryBatch.images[1]
+      : null;
+
+    // Fallback: model returned only one image — second dedicated call for open interior
+    if (hasOpenImage && !openBase64) {
+      console.warn('[generate-render] dual call returned 1 image — falling back to open-interior call');
+      const openParts = buildBaseParts();
+      appendExtras(openParts);
+      openParts.push({ text: '\n\n' + openInteriorPrompt(instructions) + proNote });
+      const openResult = await runGeminiForImages(openParts);
+      if (openResult.images[0]) openBase64 = openResult.images[0];
+      else console.warn('[generate-render] open-interior image failed:', openResult.error);
     }
 
     // ── 5. Upload to Cloudinary ──────────────────────────────────────────────
@@ -362,21 +383,12 @@ serve(async (req) => {
       return isTrial ? String(uploadedUrl).replace('/upload/', TRIAL_WATERMARK) : uploadedUrl;
     };
 
-    const secure_url = await uploadBase64(primary.base64);
+    const secure_url = await uploadBase64(primaryBase64);
     if (!secure_url) return json({ error: 'Cloudinary upload failed' }, 502);
 
-    // Optional second image: same angle, open interior (doors hidden reference)
     let openUrl: string | null = null;
-    if (hasOpenImage) {
-      const openParts = buildBaseParts();
-      appendExtras(openParts);
-      openParts.push({ text: '\n\n' + openInteriorPrompt(instructions) + proNote });
-      const openResult = await runGeminiForImage(openParts);
-      if (openResult.base64) {
-        openUrl = await uploadBase64(openResult.base64);
-      } else {
-        console.warn('[generate-render] open-interior image failed:', openResult.error);
-      }
+    if (openBase64) {
+      openUrl = await uploadBase64(openBase64);
     }
 
     // ── 6. Save to DB ────────────────────────────────────────────────────────

@@ -773,8 +773,8 @@ window._submitRender = async function() {
     _setRenderButtonsDisabled(true);
     var dual = !!(image3dOpen && !singleView);
     var waitMsg = isPro
-        ? (dual ? 'שולח ל-Nano Banana PRO... שתי תמונות (60–120 שניות)' : 'שולח ל-Nano Banana PRO... (45–90 שניות)')
-        : (dual ? 'שולח ל-AI... שתי תמונות (30–60 שניות)' : 'שולח ל-AI... (15–30 שניות)');
+        ? (dual ? 'שולח ל-Nano Banana PRO... שתי תמונות בקריאה אחת (45–90 שניות)' : 'שולח ל-Nano Banana PRO... (45–90 שניות)')
+        : (dual ? 'שולח ל-AI... שתי תמונות בקריאה אחת (20–40 שניות)' : 'שולח ל-AI... (15–30 שניות)');
     if (_panelOpen) {
         _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> ' + waitMsg);
     } else if (typeof window._showToast === 'function') {
