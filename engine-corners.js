@@ -739,14 +739,27 @@ function buildFullCornerUnit(side, wingData) {
         return shape;
     };
 
+    // ExtrudeGeometry cap UVs are in shape cm — scale to the same 100cm wood tile as createBoard
+    const _fixLBoardUVs = (geo, mat) => {
+        if (!mat || !mat.map || !geo.attributes.uv) return;
+        const textureSize = 100;
+        const uv = geo.attributes.uv;
+        for (let i = 0; i < uv.count; i++) {
+            uv.setXY(i, uv.getX(i) / textureSize, uv.getY(i) / textureSize);
+        }
+        uv.needsUpdate = true;
+    };
+
     // addLBoard: yTop = world Y of the board's top face; thick = board thickness (default t)
     const addLBoard = (yTop, mat, frontInset = 0, backInset = 0, thick = t) => {
+        const useMat = (mat || matBody).clone ? (mat || matBody).clone() : (mat || matBody);
         const geo = new THREE.ExtrudeGeometry(makeLShape(frontInset, backInset), { depth: thick, bevelEnabled: false });
         // rotateX(+PI/2): shape XY → XZ plane, extrude goes in -Y direction
         geo.rotateX(Math.PI / 2);
         // After rotation: board occupies Y from yTop down to yTop-thick
         geo.translate(0, yTop, 0);
-        const mesh = new THREE.Mesh(geo, (mat || matBody).clone ? (mat || matBody).clone() : (mat || matBody));
+        _fixLBoardUVs(geo, useMat);
+        const mesh = new THREE.Mesh(geo, useMat);
         mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeM));
         fcGroup.add(mesh);
         return mesh;
@@ -777,10 +790,12 @@ function buildFullCornerUnit(side, wingData) {
 
     // Plinth (L-shaped, top face at plinthH)
     if (plinthH > 0) {
+        const plinthMat = matBody.clone ? matBody.clone() : matBody;
         const plinthGeo = new THREE.ExtrudeGeometry(makeLShape(), { depth: plinthH, bevelEnabled: false });
         plinthGeo.rotateX(Math.PI / 2);
         plinthGeo.translate(0, plinthH, 0);
-        const plinthMesh = new THREE.Mesh(plinthGeo, matBody.clone ? matBody.clone() : matBody);
+        _fixLBoardUVs(plinthGeo, plinthMat);
+        const plinthMesh = new THREE.Mesh(plinthGeo, plinthMat);
         plinthMesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(plinthGeo), edgeM));
         fcGroup.add(plinthMesh);
     }
