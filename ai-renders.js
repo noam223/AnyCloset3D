@@ -83,7 +83,7 @@ function _injectCamCaptureTool() {
                 '<i class="fa-solid fa-xmark"></i>' +
             '</button>' +
         '</div>' +
-        '<p class="cam-capture-help">מקמו את המצלמה בזווית הרצויה, לחצו «צלם», עברו לזווית הבאה. בסיום העתיקו את ה-JSON ושלחו בצ׳אט.</p>' +
+        '<p class="cam-capture-help">מקמו את המצלמה, לחצו «צלם» לכל אחת מ־3 הזוויות. בהדמיה: הפלט מתבסס על זווית 2, ונוצר גם צילום אוטומטי של זווית 2 בלי דלתות לתמונת הפנים. בסיום העתיקו JSON ושלחו בצ׳אט.</p>' +
         '<div id="cam-capture-slots" class="cam-capture-slots"></div>' +
         '<textarea id="cam-capture-json" class="cam-capture-json" readonly rows="8" placeholder="הזוויות יופיעו כאן אחרי הצילום..."></textarea>' +
         '<div class="cam-capture-actions">' +
@@ -418,6 +418,53 @@ window._generateRenderPro = function() {
     return window._generateRender(true);
 };
 
+function _aiDefaultPose(key, cabinetH) {
+    var h = cabinetH || 240;
+    if (key === 'front') {
+        return { camPos: [0, h / 2, h * 2.5], camTarget: [0, h / 2, 0] };
+    }
+    if (key === 'left') {
+        return { camPos: [-291, 185, 511], camTarget: [0, h / 2, 0] };
+    }
+    return { camPos: [344, 178, 368], camTarget: [0, h / 2, 0] };
+}
+
+function _aiResolvePose(key, cabinetH) {
+    var saved = _camCapturePoses && _camCapturePoses[key];
+    if (saved && saved.camPos && saved.camTarget) {
+        return { camPos: saved.camPos.slice(), camTarget: saved.camTarget.slice(), fov: saved.fov };
+    }
+    return _aiDefaultPose(key, cabinetH);
+}
+
+function _aiApplyPose(pose) {
+    if (!pose || !window.camera || !window.controls) return;
+    window.camera.position.set(pose.camPos[0], pose.camPos[1], pose.camPos[2]);
+    window.controls.target.set(pose.camTarget[0], pose.camTarget[1], pose.camTarget[2]);
+    if (pose.fov != null && isFinite(pose.fov)) {
+        window.camera.fov = pose.fov;
+        window.camera.updateProjectionMatrix();
+    }
+    window.controls.update();
+    window.camera.updateMatrixWorld(true);
+}
+
+async function _aiCaptureJpeg(label) {
+    if (window.renderer && window.scene && window.camera) {
+        window.renderer.render(window.scene, window.camera);
+    }
+    await new Promise(function(r) { setTimeout(r, 80); });
+    if (window.renderer && window.scene && window.camera) {
+        window.renderer.render(window.scene, window.camera);
+    }
+    try {
+        return window.renderer.domElement.toDataURL('image/jpeg', 0.85);
+    } catch (e) {
+        console.warn('[ai-renders] capture failed', label, e);
+        return null;
+    }
+}
+
 window._generateRender = async function(isPro) {
     var tier = isPro ? 'pro' : 'standard';
     var btn = document.getElementById(tier === 'pro' ? 'btn-generate-render-pro' : 'btn-generate-render');
@@ -427,74 +474,62 @@ window._generateRender = async function(isPro) {
     _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם חזית...');
     _setRenderButtonsDisabled(true);
 
-    // Save current camera state
     var _savedPos    = window.camera ? window.camera.position.clone() : null;
     var _savedTarget = window.controls ? window.controls.target.clone() : null;
+    var _savedFov    = window.camera ? window.camera.fov : null;
+    var _savedDoors  = window._doorsVisible !== false;
 
-    var cabinetW = (typeof state !== 'undefined' && state.globalWidth)  ? state.globalWidth  : 160;
-    var cabinetH = (typeof state !== 'undefined' && state.globalHeight) ? state.globalHeight : 240;
+    var cabinetH = (typeof state !== 'undefined' && (state.globalHeight || state.height)) ? (state.globalHeight || state.height) : 240;
 
-    // Screenshot 1: front view — straight on, centered on cabinet
-    var imageFront;
-    if (window.camera && window.controls && window.renderer && window.scene) {
-        var targetCenterY = cabinetH / 2;
-        var distFront = cabinetH * 2.5;
-        window.camera.position.set(0, targetCenterY, distFront);
-        window.controls.target.set(0, targetCenterY, 0);
-        window.controls.update();
-        window.camera.updateMatrixWorld(true);
-        window.renderer.render(window.scene, window.camera);
-        console.log('[Front shot]', window.camera.position.x.toFixed(0), window.camera.position.y.toFixed(0), window.camera.position.z.toFixed(0));
+    // Ensure doors ON for exterior reference shots
+    if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(true);
+
+    var poseFront = _aiResolvePose('front', cabinetH);
+    var poseLeft  = _aiResolvePose('left', cabinetH);
+    var poseRight = _aiResolvePose('right', cabinetH);
+
+    _aiApplyPose(poseFront);
+    var imageFront = await _aiCaptureJpeg('front');
+    if (!imageFront) {
+        _showStatus('error', 'שגיאה בצילום חזית');
+        _setRenderButtonsDisabled(false);
+        await _updateQuota();
+        return;
     }
-    await new Promise(function(r) { setTimeout(r, 100); });
-    try { imageFront = window.renderer.domElement.toDataURL('image/jpeg', 0.85); }
-    catch(e) { _showStatus('error', 'שגיאה בצילום חזית'); _setRenderButtonsDisabled(false); await _updateQuota(); return; }
 
-    // Screenshot 2: 3D angle left (-291, 185, 511)
-    _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם זווית שמאל...');
-    var image3dLeft;
-    try {
-        if (window.camera && window.controls && window.renderer && window.scene) {
-            window.camera.position.set(-291, 185, 511);
-            window.controls.target.set(0, cabinetH / 2, 0);
-            window.controls.update();
-            window.camera.updateMatrixWorld(true);
-            window.renderer.render(window.scene, window.camera);
-        }
-        await new Promise(function(r) { setTimeout(r, 100); });
-        image3dLeft = window.renderer.domElement.toDataURL('image/jpeg', 0.85);
-    } catch(e) { image3dLeft = imageFront; }
+    _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם זווית 2 (עם דלתות)...');
+    _aiApplyPose(poseLeft);
+    var image3dLeft = await _aiCaptureJpeg('left') || imageFront;
 
-    // Screenshot 3: 3D angle right (344, 178, 368)
+    // Same angle, doors hidden — interior structure reference for output image #2
+    _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם זווית 2 (בלי דלתות)...');
+    if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(false);
+    _aiApplyPose(poseLeft);
+    var image3dOpen = await _aiCaptureJpeg('left-open') || image3dLeft;
+    if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(true);
+
     _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם זווית ימין...');
-    var image3dRight;
-    try {
-        if (window.camera && window.controls && window.renderer && window.scene) {
-            window.camera.position.set(344, 178, 368);
-            window.controls.target.set(0, cabinetH / 2, 0);
-            window.controls.update();
-            window.camera.updateMatrixWorld(true);
-            window.renderer.render(window.scene, window.camera);
-        }
-        await new Promise(function(r) { setTimeout(r, 100); });
-        image3dRight = window.renderer.domElement.toDataURL('image/jpeg', 0.85);
-    } catch(e) { image3dRight = imageFront; }
+    _aiApplyPose(poseRight);
+    var image3dRight = await _aiCaptureJpeg('right') || imageFront;
 
-    // Restore original camera
+    // Restore camera + doors
+    if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(_savedDoors);
     if (_savedPos && window.camera && window.controls) {
         window.camera.position.copy(_savedPos);
         window.controls.target.copy(_savedTarget);
+        if (_savedFov != null) {
+            window.camera.fov = _savedFov;
+            window.camera.updateProjectionMatrix();
+        }
         window.controls.update();
         window.renderer.render(window.scene, window.camera);
     }
-
-    var image3d = image3dLeft; // keep backward compat
 
     _hideStatus();
     _setRenderButtonsDisabled(false);
     await _updateQuota();
 
-    _openPromptDialog(imageFront, image3dLeft, image3dRight, _getDominantColor(), _getCabinetSpec(), tier);
+    _openPromptDialog(imageFront, image3dLeft, image3dRight, _getDominantColor(), _getCabinetSpec(), tier, image3dOpen);
 };
 
 function _aiDialogSubmitBtnHtml(isPro) {
@@ -507,7 +542,7 @@ function _aiDialogSubmitBtnHtml(isPro) {
 // ── Prompt dialog ─────────────────────────────────────────────────────────────
 var _extraImages = []; // extra user-uploaded images
 
-function _openPromptDialog(imageFront, image3dLeft, image3dRight, hexColor, cabinetSpec, renderTier) {
+function _openPromptDialog(imageFront, image3dLeft, image3dRight, hexColor, cabinetSpec, renderTier, image3dOpen) {
     renderTier = renderTier || 'standard';
     var isPro = renderTier === 'pro';
     var existing = document.getElementById('ai-prompt-dialog');
@@ -520,12 +555,20 @@ function _openPromptDialog(imageFront, image3dLeft, image3dRight, hexColor, cabi
     var defaultPrompt = _buildAiRenderPrompt(spec, {
         singleView: false,
         hasRightImage: !!image3dRight,
+        hasOpenImage: !!image3dOpen,
         hexColor: hexColor,
         scene: scene
     });
     var sceneChips = _AI_SCENES.map(function(s) {
         return '<button type="button" class="ai-scene-chip' + (s.id === scene ? ' active' : '') + '" data-scene="' + s.id + '" onclick="window._aiSelectScene(\'' + s.id + '\')"><i class="fa-solid ' + s.icon + '"></i> ' + s.label + '</button>';
     }).join('');
+
+    var openThumb = image3dOpen
+        ? ('<div style="position:relative;">' +
+            '<img src="'+image3dOpen+'" style="width:120px;height:90px;object-fit:cover;border-radius:8px;border:2px solid #7dd3fc;">' +
+            '<span style="position:absolute;bottom:4px;right:4px;background:rgba(2,132,199,0.85);color:white;font-size:0.65rem;padding:2px 6px;border-radius:4px;">זווית 2 · פנים</span>' +
+          '</div>')
+        : '';
 
     var dlg = document.createElement('div');
     dlg.id = 'ai-prompt-dialog';
@@ -538,16 +581,17 @@ function _openPromptDialog(imageFront, image3dLeft, image3dRight, hexColor, cabi
             '</div>' +
             // Images row
             '<div style="padding:16px 22px 0;">' +
-                '<div style="font-size:0.8rem;font-weight:700;color:#64748b;margin-bottom:8px;">תמונות ייחוס <span style="font-weight:400;color:#94a3b8;">(ניתן לגרור/להוסיף נוספות)</span></div>' +
+                '<div style="font-size:0.8rem;font-weight:700;color:#64748b;margin-bottom:8px;">תמונות ייחוס <span style="font-weight:400;color:#94a3b8;">(הפלט מתבסס על זווית 2)</span></div>' +
                 '<div id="ai-prompt-images" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;">' +
                     '<div style="position:relative;">' +
                         '<img src="'+imageFront+'" style="width:120px;height:90px;object-fit:cover;border-radius:8px;border:2px solid #e2e8f0;">' +
                         '<span style="position:absolute;bottom:4px;right:4px;background:rgba(0,0,0,0.55);color:white;font-size:0.65rem;padding:2px 6px;border-radius:4px;">חזית</span>' +
                     '</div>' +
                     '<div style="position:relative;">' +
-                        '<img src="'+image3dLeft+'" style="width:120px;height:90px;object-fit:cover;border-radius:8px;border:2px solid #e2e8f0;">' +
-                        '<span style="position:absolute;bottom:4px;right:4px;background:rgba(0,0,0,0.55);color:white;font-size:0.65rem;padding:2px 6px;border-radius:4px;">זווית שמאל</span>' +
+                        '<img src="'+image3dLeft+'" style="width:120px;height:90px;object-fit:cover;border-radius:8px;border:2px solid #a855f7;">' +
+                        '<span style="position:absolute;bottom:4px;right:4px;background:rgba(124,58,237,0.9);color:white;font-size:0.65rem;padding:2px 6px;border-radius:4px;">זווית 2 · דלתות</span>' +
                     '</div>' +
+                    openThumb +
                     '<div style="position:relative;">' +
                         '<img src="'+image3dRight+'" style="width:120px;height:90px;object-fit:cover;border-radius:8px;border:2px solid #e2e8f0;">' +
                         '<span style="position:absolute;bottom:4px;right:4px;background:rgba(0,0,0,0.55);color:white;font-size:0.65rem;padding:2px 6px;border-radius:4px;">זווית ימין</span>' +
@@ -580,6 +624,7 @@ function _openPromptDialog(imageFront, image3dLeft, image3dRight, hexColor, cabi
     dlg._imageFront   = imageFront;
     dlg._image3dLeft  = image3dLeft;
     dlg._image3dRight = image3dRight;
+    dlg._image3dOpen  = image3dOpen || null;
     dlg._hexColor     = hexColor;
     dlg._cabinetSpec  = cabinetSpec;
     dlg._renderTier   = renderTier;
@@ -620,6 +665,7 @@ window._submitRender = async function() {
     var imageFront   = dlg._imageFront;
     var image3dLeft  = dlg._image3dLeft;
     var image3dRight = dlg._image3dRight;
+    var image3dOpen  = dlg._image3dOpen || null;
     var singleView   = !!dlg._singleView;
     var hexColor     = dlg._hexColor;
     var cabinetSpec  = dlg._cabinetSpec;
@@ -636,7 +682,10 @@ window._submitRender = async function() {
     dlg.remove();
 
     _setRenderButtonsDisabled(true);
-    var waitMsg = isPro ? 'שולח ל-Nano Banana PRO... (45–90 שניות)' : 'שולח ל-AI... (15–30 שניות)';
+    var dual = !!(image3dOpen && !singleView);
+    var waitMsg = isPro
+        ? (dual ? 'שולח ל-Nano Banana PRO... שתי תמונות (60–120 שניות)' : 'שולח ל-Nano Banana PRO... (45–90 שניות)')
+        : (dual ? 'שולח ל-AI... שתי תמונות (30–60 שניות)' : 'שולח ל-AI... (15–30 שניות)');
     if (_panelOpen) {
         _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> ' + waitMsg);
     } else if (typeof window._showToast === 'function') {
@@ -659,6 +708,7 @@ window._submitRender = async function() {
                     image_front:     imageFront,
                     image_3d:        singleView ? undefined : image3dLeft,
                     image_3d_right:  singleView ? undefined : image3dRight,
+                    image_3d_open:   singleView ? undefined : (image3dOpen || undefined),
                     single_view:     singleView || undefined,
                     extra_images:    extras.length ? extras : undefined,
                     hex_color:     hexColor,
@@ -701,6 +751,10 @@ window._submitRender = async function() {
             window._showToast('ההדמיה נוצרה בהצלחה!', 3000);
         }
 
+        // Primary (closed) first, then optional open-interior second image
+        if (data.image_url_open) {
+            _projectRenders.unshift({ id: data.id_open || (data.id + '-open'), image_url: data.image_url_open, created_at: data.created_at });
+        }
         _projectRenders.unshift({ id: data.id, image_url: data.image_url, created_at: data.created_at });
         _renderGrid();
         await _updateQuota();
@@ -992,15 +1046,27 @@ function _buildAiRenderPrompt(spec, opts) {
     var L = [];
     var line = function(t) { if (t) L.push('- ' + t); };
 
+    var hasOpen = !!opts.hasOpenImage;
     L.push(single
         ? 'תמונת הייחוס המצורפת היא מודל תלת-ממד של ' + (isKitchen ? 'ארונות המטבח התחתונים' : 'הארון') + ' מתוכנת התכנון.'
         : 'תמונות הייחוס המצורפות הן מודל תלת-ממד של ' + (isKitchen ? 'אותה שורת ארונות מטבח תחתונים' : 'אותו ארון') + ' מתוכנת התכנון: ' +
-          (hasRight ? '(1) חזית ישרה, (2) זווית משמאל, (3) זווית מימין.' : '(1) חזית ישרה, (2) זווית תלת-ממד.') +
-          ' תמונת החזית קובעת את החלוקה והפרופורציות; הזוויות מראות עומק ונפח. אם יש סתירה — החזית קובעת.');
+          (hasOpen
+            ? '(1) חזית ישרה, (2) זווית 2 עם דלתות סגורות — זו זווית הפלט הראשית, (3) אותה זווית 2 בלי דלתות — מבנה פנימי, ' + (hasRight ? '(4) זווית משלימה מימין.' : '.')
+            : (hasRight ? '(1) חזית ישרה, (2) זווית 2 משמאל — זווית הפלט הראשית, (3) זווית מימין.' : '(1) חזית ישרה, (2) זווית תלת-ממד — זווית הפלט.')) +
+          ' תמונת החזית קובעת את החלוקה והפרופורציות; זווית 2 קובעת את זווית המצלמה של התוצאה. אם יש סתירה במבנה — החזית קובעת.');
     L.push('');
-    L.push(isKitchen
-        ? 'משימה: צילום פנים פוטוריאליסטי אחד של שורת ארונות מטבח תחתונים זו בדיוק, מותקנת במטבח אמיתי. זה לא עיצוב מחדש ולא ארון בגדים — זו העתקה מדויקת ליחידת מטבח תחתונה עם משטח עבודה.'
-        : 'משימה: צילום פנים פוטוריאליסטי אחד של הארון הזה בדיוק, מותקן בחדר אמיתי. זה לא עיצוב מחדש — זו העתקה מדויקת של הארון לצילום מציאותי.');
+    if (hasOpen) {
+        L.push(isKitchen
+            ? 'משימה: צור שתי תמונות פוטוריאליסטיות נפרדות של אותה יחידת מטבח תחתונה, מותקנת במטבח אמיתי:'
+            : 'משימה: צור שתי תמונות פוטוריאליסטיות נפרדות של אותו ארון, מותקן בחדר אמיתי:');
+        L.push('1) תמונה ראשונה — דלתות/חזיתות סגורות, מזווית המצלמה של ייחוס (2) בדיוק.');
+        L.push('2) תמונה שנייה — אותה זווית מצלמה בדיוק, אבל בלי דלתות/חזיתות, כך שרואים את המבנה הפנימי (מדפים, תאים, מגירות פנים) כמו בייחוס (3).');
+        L.push('שתי התמונות באותה סביבה, תאורה וקומפוזיציה; רק מצב הדלתות (סגור / פתוח-פנימי) משתנה.');
+    } else {
+        L.push(isKitchen
+            ? 'משימה: צילום פנים פוטוריאליסטי אחד של שורת ארונות מטבח תחתונים זו בדיוק, מותקנת במטבח אמיתי. זה לא עיצוב מחדש ולא ארון בגדים — זו העתקה מדויקת ליחידת מטבח תחתונה עם משטח עבודה. זווית המצלמה = ייחוס (2).'
+            : 'משימה: צילום פנים פוטוריאליסטי אחד של הארון הזה בדיוק, מותקן בחדר אמיתי. זה לא עיצוב מחדש — זו העתקה מדויקת של הארון לצילום מציאותי. זווית המצלמה = ייחוס (2).');
+    }
 
     L.push('');
     L.push(isKitchen ? 'מבנה יחידת המטבח:' : 'מבנה הארון:');
@@ -1059,7 +1125,12 @@ function _buildAiRenderPrompt(spec, opts) {
     L.push('כללי דיוק — חובה:');
     line('מספר העמודות, הדלתות, המגירות והתאים הפתוחים, וסדרם משמאל לימין — זהים לתמונת החזית.');
     line('כל דלת נשארת בסוג שלה (חלקה / מסגרת / זכוכית / מראה). ידיות רק היכן שמצוין, ובסוג ובגוון שמצוין; בחזית טאצ\' — אין ידית כלל.');
-    line('כל הדלתות והמגירות סגורות. אל תוסיף דלתות לתאים פתוחים ואל תסגור תאים פתוחים.');
+    if (hasOpen) {
+        line('בתמונה הראשונה: כל הדלתות והמגירות סגורות. בתמונה השנייה: בלי דלתות — מבנה פנימי גלוי כמו בייחוס הפתוח.');
+        line('אל תוסיף דלתות לתאים שפתוחים בייחוס החזית, ואל תשנה את חלוקת העמודות.');
+    } else {
+        line('כל הדלתות והמגירות סגורות. אל תוסיף דלתות לתאים פתוחים ואל תסגור תאים פתוחים.');
+    }
     line(_aiClosureCeilingNote().replace(/^- /, ''));
     line('ללא טקסט, מידות, לוגו, אייקונים או סימני מים בתמונה.');
 
@@ -1070,11 +1141,13 @@ function _buildAiRenderPrompt(spec, opts) {
         line(subject + ' צמודה לקיר ואף רהיט או חפץ לא מסתיר אותה. כל השורה בתוך הפריים — מהרצפה ועד מעל משטח העבודה.');
         line('אל תצייר מיטה, כסא משרדי, ארון בגדים גבוה או חדר שינה.');
         line('אור יום רך מחלון בצד, צללים טבעיים ומגע עדין של הארונות ברצפה. ללא פלאש קשה.');
-        line('מצלמה בגובה מותניים/חזה (מתאים לארונות תחתונים), זווית 3/4 קדמית קלה, עדשה בתחושת 35mm, קווים אנכיים ישרים.');
+        line('זווית מצלמה זהה לייחוס (2) — אל תשנה לזווית חזית ישרה או לזווית אחרת.');
+        line('עדשה בתחושת 35mm, קווים אנכיים ישרים.');
     } else {
         line('הארון צמוד לקיר ואף רהיט או חפץ לא מסתיר אותו. הארון כולו בתוך הפריים, מהרצפה ועד מעל קצהו העליון.');
         line('אור יום רך מחלון בצד, צללים טבעיים ומגע עדין של הארון ברצפה. ללא פלאש קשה.');
-        line('מצלמה בגובה עיניים, זווית 3/4 קדמית קלה, עדשה בתחושת 35mm, קווים אנכיים ישרים.');
+        line('זווית מצלמה זהה לייחוס (2) — אל תשנה לזווית חזית ישרה או לזווית אחרת.');
+        line('עדשה בתחושת 35mm, קווים אנכיים ישרים.');
     }
     return L.join('\n');
 }

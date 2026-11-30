@@ -81,12 +81,16 @@ function buildDefaultPrompt(
   hex_color: string | undefined,
   single_view: boolean,
   hasRightImage: boolean,
+  hasOpenImage = false,
 ): string {
   const imagesIntro = single_view
     ? 'מצורפת תמונת ייחוס אחת מהזווית הנוכחית בתוכנת התכנון.'
-    : hasRightImage
-      ? 'מצורפות 3 תמונות ייחוס של אותו ארון (סדר חשוב):\n1) חזית ישרה — פרופורציות מדויקות\n2) זווית תלת-ממד משמאל\n3) זווית תלת-ממד מימין'
-      : 'מצורפות 2 תמונות ייחוס:\n1) חזית ישרה\n2) זווית תלת-ממד';
+    : hasOpenImage
+      ? 'מצורפות תמונות ייחוס של אותו ארון (סדר חשוב):\n1) חזית ישרה — פרופורציות מדויקות\n2) זווית 2 עם דלתות סגורות — זווית הפלט הראשית\n3) אותה זווית 2 בלי דלתות — מבנה פנימי' +
+        (hasRightImage ? '\n4) זווית משלימה מימין' : '')
+      : hasRightImage
+        ? 'מצורפות 3 תמונות ייחוס של אותו ארון (סדר חשוב):\n1) חזית ישרה — פרופורציות מדויקות\n2) זווית 2 — זווית הפלט הראשית\n3) זווית תלת-ממד מימין'
+        : 'מצורפות 2 תמונות ייחוס:\n1) חזית ישרה\n2) זווית תלת-ממד — זווית הפלט';
 
   const dims = [
     spec.widthCm ? `רוחב ${spec.widthCm} ס"מ` : '',
@@ -112,8 +116,15 @@ function buildDefaultPrompt(
     closureCeilingNote(),
   ].filter(Boolean);
 
+  const mission = hasOpenImage
+    ? 'משימה: צור שתי תמונות פוטוריאליסטיות נפרדות של אותו ארון בחדר אמיתי:\n' +
+      '1) תמונה ראשונה — דלתות סגורות, מזווית מצלמה זהה לייחוס (2).\n' +
+      '2) תמונה שנייה — אותה זווית מצלמה בדיוק, בלי דלתות, מציגה את המבנה הפנימי כמו בייחוס (3).\n' +
+      'אותה סביבה ותאורה בשתי התמונות.'
+    : 'משימה: צור תמונה פוטוריאליסטית אחת (צילום אדריכלי פנים) של אותו ארון בדיוק, מותקן בסביבה אמיתית, מזווית מצלמה זהה לייחוס (2).';
+
   return imagesIntro + '\n\n' +
-    'משימה: צור תמונה פוטוריאליסטית אחת (צילום אדריכלי פנים) של אותו ארון בדיוק, מותקן בסביבה אמיתית.\n\n' +
+    mission + '\n\n' +
     'דיוק מוחלט (אל תסטה מהייחוס):\n' +
     '- שמור זהות מלאה של הארון: צורה, חלוקה, ידיות, צבעים, עומק וגובה.\n' +
     '- אל תוסיף דלתות לתאים פתוחים ואל תסגור תאים שפתוחים בייחוס.\n' +
@@ -123,8 +134,16 @@ function buildDefaultPrompt(
     `- ${roomContext(spec.presetId as string)}\n` +
     '- הארון צמוד לקיר, לא חוסם אותו ריהוט אחר.\n' +
     '- תאורה: אור יום רך מחלון בצד, צללים טבעיים, ללא פלאש קשה.\n' +
-    '- זווית מצלמה: 3/4 קדמית קלה, גובה עיניים, תחושת עדשת 35mm.\n' +
+    '- זווית מצלמה: זהה לייחוס (2) — לא חזית ישרה ולא זווית אחרת. תחושת עדשת 35mm.\n' +
     '- טקסטורות מלמינה/עץ מציאותיות, ללא מראה "רינדור מחשב" או פלסטיקי.';
+}
+
+function openInteriorPrompt(baseInstructions: string): string {
+  return baseInstructions +
+    '\n\n---\nמשימה ממוקדת לתמונה זו בלבד:\n' +
+    '- צור תמונה פוטוריאליסטית אחת מזווית מצלמה זהה לייחוס זווית 2.\n' +
+    '- בלי דלתות/חזיתות — הצג את המבנה הפנימי (מדפים, תאים, מגירות פנים) כפי שמופיע בייחוס הפתוח.\n' +
+    '- אותה סביבה ותאורה כמו בתמונת החוץ; רק מצב הדלתות שונה.';
 }
 
 serve(async (req) => {
@@ -173,7 +192,7 @@ serve(async (req) => {
     }
 
     // ── 3. Parse body ────────────────────────────────────────────────────────
-    const { image_front, image_3d, image_3d_right, extra_images, hex_color, project_id, preset_id, cabinet_spec, custom_prompt, single_view, model_tier, edit_image_url, edit_instruction } = await req.json();
+    const { image_front, image_3d, image_3d_right, image_3d_open, extra_images, hex_color, project_id, preset_id, cabinet_spec, custom_prompt, single_view, model_tier, edit_image_url, edit_instruction } = await req.json();
     const CLOUD_NAME = Deno.env.get('CLOUDINARY_CLOUD_NAME')!;
     const isEdit = !!edit_image_url;
     if (isEdit) {
@@ -189,46 +208,54 @@ serve(async (req) => {
     const geminiModel = GEMINI_MODELS[tier];
     const spec = (cabinet_spec || {}) as Record<string, unknown>;
     const hasRightImage = !!image_3d_right;
+    const hasOpenImage = !!image_3d_open && !single_view && !isEdit;
 
     const instructions = isEdit
       ? editPrompt(String(edit_instruction).trim())
       : custom_prompt?.trim()
         ? custom_prompt.trim() + fidelityAppendix()
-        : buildDefaultPrompt(spec, hex_color, !!single_view, hasRightImage);
+        : buildDefaultPrompt(spec, hex_color, !!single_view, hasRightImage, hasOpenImage);
+
+    type GeminiPart = { text?: string; inlineData?: { mimeType: string; data: string } };
 
     // ── 4. Build Gemini parts (interleaved image labels) ─────────────────────
-    const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [];
-
-    if (isEdit) {
-      const srcUrl = String(edit_image_url).replace(TRIAL_WATERMARK, '/upload/');
-      const srcRes = await fetch(srcUrl);
-      if (!srcRes.ok) return json({ error: 'Could not load image to edit' }, 400);
-      const srcMime = srcRes.headers.get('content-type') || 'image/jpeg';
-      parts.push({ text: 'התמונה לעריכה:' });
-      parts.push({ inlineData: { mimeType: srcMime, data: encodeBase64(new Uint8Array(await srcRes.arrayBuffer())) } });
-    } else if (single_view) {
-      const cleanFront = image_front.replace(/^data:image\/\w+;base64,/, '');
-      parts.push({ text: 'תמונת ייחוס — מבט מהזווית הנוכחית:' });
-      parts.push({ inlineData: { mimeType: 'image/jpeg', data: cleanFront } });
-    } else {
+    const buildBaseParts = (): GeminiPart[] => {
+      const parts: GeminiPart[] = [];
+      if (isEdit) return parts; // filled below
+      if (single_view) {
+        const cleanFront = image_front.replace(/^data:image\/\w+;base64,/, '');
+        parts.push({ text: 'תמונת ייחוס — מבט מהזווית הנוכחית:' });
+        parts.push({ inlineData: { mimeType: 'image/jpeg', data: cleanFront } });
+        return parts;
+      }
       const cleanFront = image_front.replace(/^data:image\/\w+;base64,/, '');
       parts.push({ text: 'תמונת ייחוס 1 — חזית ישרה (פרופורציות מדויקות):' });
       parts.push({ inlineData: { mimeType: 'image/jpeg', data: cleanFront } });
 
       const mime3d = (image_3d || '').startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
       const clean3d = (image_3d || image_front).replace(/^data:image\/\w+;base64,/, '');
-      parts.push({ text: '\nתמונת ייחוס 2 — זווית תלת-ממד משמאל:' });
+      parts.push({ text: '\nתמונת ייחוס 2 — זווית 2 עם דלתות (זווית הפלט הראשית):' });
       parts.push({ inlineData: { mimeType: mime3d, data: clean3d } });
+
+      if (image_3d_open) {
+        const mimeOpen = image_3d_open.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
+        const cleanOpen = image_3d_open.replace(/^data:image\/\w+;base64,/, '');
+        parts.push({ text: '\nתמונת ייחוס 3 — אותה זווית 2 בלי דלתות (מבנה פנימי לתמונה השנייה):' });
+        parts.push({ inlineData: { mimeType: mimeOpen, data: cleanOpen } });
+      }
 
       if (image_3d_right) {
         const mime3dR = image_3d_right.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
         const clean3dR = image_3d_right.replace(/^data:image\/\w+;base64,/, '');
-        parts.push({ text: '\nתמונת ייחוס 3 — זווית תלת-ממד מימין:' });
+        const n = image_3d_open ? 4 : 3;
+        parts.push({ text: `\nתמונת ייחוס ${n} — זווית משלימה מימין:` });
         parts.push({ inlineData: { mimeType: mime3dR, data: clean3dR } });
       }
-    }
+      return parts;
+    };
 
-    if (extra_images && Array.isArray(extra_images)) {
+    const appendExtras = (parts: GeminiPart[]) => {
+      if (!extra_images || !Array.isArray(extra_images)) return;
       extra_images.forEach((img: string, i: number) => {
         if (!img) return;
         const extraMime = img.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
@@ -236,11 +263,34 @@ serve(async (req) => {
         parts.push({ text: isEdit ? `\nתמונת עזר ${i + 1} (לשימוש לפי ההוראה):` : `\nתמונת ייחוס נוספת ${i + 1}:` });
         parts.push({ inlineData: { mimeType: extraMime, data: extraData } });
       });
-    }
+    };
 
-    parts.push({ text: '\n\n' + instructions + (tier === 'pro'
+    const parts: GeminiPart[] = [];
+    if (isEdit) {
+      const srcUrl = String(edit_image_url).replace(TRIAL_WATERMARK, '/upload/');
+      const srcRes = await fetch(srcUrl);
+      if (!srcRes.ok) return json({ error: 'Could not load image to edit' }, 400);
+      const srcMime = srcRes.headers.get('content-type') || 'image/jpeg';
+      parts.push({ text: 'התמונה לעריכה:' });
+      parts.push({ inlineData: { mimeType: srcMime, data: encodeBase64(new Uint8Array(await srcRes.arrayBuffer())) } });
+    } else {
+      parts.push(...buildBaseParts());
+    }
+    appendExtras(parts);
+
+    const proNote = tier === 'pro'
       ? '\n\nמצב PRO (Nano Banana Pro): איכות מקסימלית, פרטים מיקרו-ריאליסטיים בתאורה, טקסטורות ורקע — תוך שמירה מוחלטת על זהות הארון מתמונות הייחוס.'
-      : '') });
+      : '';
+
+    // Closed-doors / primary output — ask for ONE image from angle 2
+    const primaryInstructions = hasOpenImage
+      ? (instructions + '\n\n---\nמשימה ממוקדת לתמונה זו בלבד:\n' +
+        '- צור תמונה פוטוריאליסטית אחת מזווית מצלמה זהה לייחוס (2).\n' +
+        '- דלתות/חזיתות סגורות כמו בייחוס (2).\n' +
+        '- אל תיצור את תמונת הפנים הפתוחה כאן.')
+      : instructions;
+
+    parts.push({ text: '\n\n' + primaryInstructions + proNote });
 
     const GEMINI_KEY = Deno.env.get('GEMINI_API_KEY')!;
     const geminiUrl = (model: string) =>
@@ -253,58 +303,79 @@ serve(async (req) => {
       generationConfig.imageConfig = { imageSize: '2K' };
     }
 
-    const callGemini = (model: string) => fetch(geminiUrl(model), {
+    const callGemini = (model: string, requestParts: GeminiPart[]) => fetch(geminiUrl(model), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
+        contents: [{ role: 'user', parts: requestParts }],
         generationConfig,
       }),
     });
 
-    let geminiRes = await callGemini(geminiModel);
-    if (!geminiRes.ok && tier === 'standard' && (geminiRes.status === 404 || geminiRes.status === 400)) {
-      console.warn(`${geminiModel} unavailable (${geminiRes.status}): ${await geminiRes.text()} — falling back to ${GEMINI_STANDARD_FALLBACK}`);
-      geminiRes = await callGemini(GEMINI_STANDARD_FALLBACK);
-    }
+    const runGeminiForImage = async (requestParts: GeminiPart[]) => {
+      let geminiRes = await callGemini(geminiModel, requestParts);
+      if (!geminiRes.ok && tier === 'standard' && (geminiRes.status === 404 || geminiRes.status === 400)) {
+        console.warn(`${geminiModel} unavailable (${geminiRes.status}): ${await geminiRes.text()} — falling back to ${GEMINI_STANDARD_FALLBACK}`);
+        geminiRes = await callGemini(GEMINI_STANDARD_FALLBACK, requestParts);
+      }
+      if (!geminiRes.ok) {
+        const errText = await geminiRes.text();
+        console.error('Gemini error:', errText);
+        return { error: errText as string };
+      }
+      const geminiData = await geminiRes.json();
+      const imagePart = geminiData?.candidates?.[0]?.content?.parts?.find(
+        (p: { inlineData?: { mimeType?: string } }) => p.inlineData?.mimeType?.startsWith('image/')
+      );
+      if (!imagePart) {
+        console.error('No image part in Gemini response:', JSON.stringify(geminiData));
+        return { error: 'No image returned', details: geminiData };
+      }
+      return { base64: `data:${imagePart.inlineData.mimeType};base64,${imagePart.inlineData.data}` };
+    };
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
-      console.error('Gemini error:', errText);
-      return json({ error: 'Gemini API error', details: errText }, 502);
+    const primary = await runGeminiForImage(parts);
+    if (!primary.base64) {
+      return json({ error: 'Gemini API error', details: primary.error || primary.details }, 502);
     }
-
-    const geminiData = await geminiRes.json();
-    const imagePart = geminiData?.candidates?.[0]?.content?.parts?.find(
-      (p: { inlineData?: { mimeType?: string } }) => p.inlineData?.mimeType?.startsWith('image/')
-    );
-    if (!imagePart) {
-      console.error('No image part in Gemini response:', JSON.stringify(geminiData));
-      return json({ error: 'No image returned from Gemini', details: geminiData }, 502);
-    }
-
-    const resultBase64 = `data:${imagePart.inlineData.mimeType};base64,${imagePart.inlineData.data}`;
 
     // ── 5. Upload to Cloudinary ──────────────────────────────────────────────
     const UPLOAD_PRESET = Deno.env.get('CLOUDINARY_UPLOAD_PRESET') ?? 'ai_renders';
 
-    const formData = new FormData();
-    formData.append('file', resultBase64);
-    formData.append('upload_preset', UPLOAD_PRESET);
-    formData.append('folder', 'ai_renders');
+    const uploadBase64 = async (dataUrl: string) => {
+      const formData = new FormData();
+      formData.append('file', dataUrl);
+      formData.append('upload_preset', UPLOAD_PRESET);
+      formData.append('folder', 'ai_renders');
+      const cloudRes = await fetch(
+        `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`,
+        { method: 'POST', body: formData }
+      );
+      if (!cloudRes.ok) {
+        const errText = await cloudRes.text();
+        console.error('Cloudinary error:', errText);
+        return null;
+      }
+      const { secure_url: uploadedUrl } = await cloudRes.json();
+      return isTrial ? String(uploadedUrl).replace('/upload/', TRIAL_WATERMARK) : uploadedUrl;
+    };
 
-    const cloudRes = await fetch(
-      `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`,
-      { method: 'POST', body: formData }
-    );
-    if (!cloudRes.ok) {
-      const errText = await cloudRes.text();
-      console.error('Cloudinary error:', errText);
-      return json({ error: 'Cloudinary upload failed', details: errText }, 502);
+    const secure_url = await uploadBase64(primary.base64);
+    if (!secure_url) return json({ error: 'Cloudinary upload failed' }, 502);
+
+    // Optional second image: same angle, open interior (doors hidden reference)
+    let openUrl: string | null = null;
+    if (hasOpenImage) {
+      const openParts = buildBaseParts();
+      appendExtras(openParts);
+      openParts.push({ text: '\n\n' + openInteriorPrompt(instructions) + proNote });
+      const openResult = await runGeminiForImage(openParts);
+      if (openResult.base64) {
+        openUrl = await uploadBase64(openResult.base64);
+      } else {
+        console.warn('[generate-render] open-interior image failed:', openResult.error);
+      }
     }
-
-    const { secure_url: uploadedUrl } = await cloudRes.json();
-    const secure_url = isTrial ? String(uploadedUrl).replace('/upload/', TRIAL_WATERMARK) : uploadedUrl;
 
     // ── 6. Save to DB ────────────────────────────────────────────────────────
     const { data: inserted, error: insertErr } = await sb
@@ -325,10 +396,30 @@ serve(async (req) => {
       return json({ error: 'DB insert failed' }, 500);
     }
 
+    let insertedOpen: { id: string; created_at: string } | null = null;
+    if (openUrl) {
+      const { data: openRow, error: openInsErr } = await sb
+        .from('ai_renders')
+        .insert({
+          user_id:      user.id,
+          project_id:   project_id ?? null,
+          image_url:    openUrl,
+          hex_color:    hex_color ?? null,
+          preset_id:    preset_id ?? null,
+          cabinet_spec: cabinet_spec ?? null,
+        })
+        .select('id, created_at')
+        .single();
+      if (openInsErr) console.error('DB insert open image error:', openInsErr);
+      else insertedOpen = openRow;
+    }
+
     return json({
       success: true,
       id:        inserted.id,
       image_url: secure_url,
+      id_open:   insertedOpen?.id ?? null,
+      image_url_open: openUrl,
       used:      usedCount + 1,
       limit:     QUOTA,
       model_tier: tier,
