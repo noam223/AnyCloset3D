@@ -4289,10 +4289,11 @@ window._applyWoodBoardUVs = function(geometry, w, h, d, seedX, seedY, seedZ) {
         }
     }
 
-    // Grain along the longer edge; flip/rotate variants for variety between boards
-    const topRot = (w >= d) ? (r0 < 0.5 ? 0 : 2) : (r0 < 0.5 ? 1 : 3);
-    const sideRot = (h >= d) ? (r1 < 0.5 ? 0 : 2) : (r1 < 0.5 ? 1 : 3);
-    const frontRot = (w >= h) ? (r2 < 0.5 ? 0 : 2) : (r2 < 0.5 ? 1 : 3);
+    // Stock wood albedos have grain along V (vertical in the image).
+    // Rotate so V follows the longer edge — on thin faces that is along the קנט.
+    const topRot = (w >= d) ? (r0 < 0.5 ? 1 : 3) : (r0 < 0.5 ? 0 : 2);
+    const sideRot = (d >= h) ? (r1 < 0.5 ? 1 : 3) : (r1 < 0.5 ? 0 : 2);
+    const frontRot = (w >= h) ? (r2 < 0.5 ? 1 : 3) : (r2 < 0.5 ? 0 : 2);
     face(0, 8, d, h, sideRot, r0, r1);
     face(8, 16, w, d, topRot, r1, r2);
     face(16, 24, w, h, frontRot, r2, r0);
@@ -4301,21 +4302,34 @@ window._applyWoodBoardUVs = function(geometry, w, h, d, seedX, seedY, seedZ) {
 
 /**
  * Glass/framed melamine door profiles: scale BoxGeometry UVs to the wood sheet
- * so grain size matches boards (default 0..1 stretch looks huge on thin rails).
+ * so grain size matches boards, and rotate so vertical grain runs along each rail.
  */
 window._applyWoodProfileUVs = function(geometry, w, h, d) {
     const sheet = window._WOOD_SHEET_CM || 250;
     const uv = geometry && geometry.attributes && geometry.attributes.uv;
     if (!uv) return;
-    for (let i = 0; i < 8; i++) {
-        uv.setXY(i, uv.getX(i) * (d / sheet), uv.getY(i) * (h / sheet));
+    function face(i0, i1, fu, fv) {
+        // Grain along V in albedo → put longer edge on V
+        const rot = (fu >= fv) ? 1 : 0;
+        let su = Math.max(fu, 0.01) / sheet;
+        let sv = Math.max(fv, 0.01) / sheet;
+        if (rot === 1) { const t = su; su = sv; sv = t; }
+        if (su > 1 || sv > 1) {
+            const s = Math.max(su, sv);
+            su /= s;
+            sv /= s;
+        }
+        const ou = (1 - su) * 0.5;
+        const ov = (1 - sv) * 0.5;
+        for (let i = i0; i < i1; i++) {
+            let u0 = uv.getX(i), v0 = uv.getY(i);
+            if (rot === 1) { const t = u0; u0 = v0; v0 = 1 - t; }
+            uv.setXY(i, ou + u0 * su, ov + v0 * sv);
+        }
     }
-    for (let i = 8; i < 16; i++) {
-        uv.setXY(i, uv.getX(i) * (w / sheet), uv.getY(i) * (d / sheet));
-    }
-    for (let i = 16; i < 24; i++) {
-        uv.setXY(i, uv.getX(i) * (w / sheet), uv.getY(i) * (h / sheet));
-    }
+    face(0, 8, d, h);
+    face(8, 16, w, d);
+    face(16, 24, w, h);
     uv.needsUpdate = true;
 };
 
@@ -8096,12 +8110,14 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
 
     // Shelf top/bottom: same orientation on every shelf, texture rotated 90° CW
     // (grain/image landscape along shelf depth→U, width→V). Random crop offset only.
+    // Front/side קנטים: grain along the strip length (width / depth).
     function _applyShelfUV(mesh, boardW, boardD, shelfIdx) {
         if (!mesh || !mesh.geometry || !mesh.material || !mesh.material.map) return;
         const sheet = window._WOOD_SHEET_CM || 250;
         const uv = mesh.geometry.attributes.uv;
         const r0 = window._boardUvRand(shelfIdx, boardW, boardD, 11, 22, 33);
         const r1 = window._boardUvRand(shelfIdx, boardW, boardD, 44, 55, 66);
+        const boardT = (mesh.geometry.parameters && mesh.geometry.parameters.height) || 1.8;
         // After 90° CW: U spans depth, V spans width
         let su = Math.max(boardD, 0.01) / sheet;
         let sv = Math.max(boardW, 0.01) / sheet;
@@ -8122,6 +8138,28 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
             const rv = 1 - u0;
             uv.setXY(i, ou + ru * su, ov + rv * sv);
         }
+        // Front/back קנט (±Z): grain along width
+        let suF = Math.min(Math.max(boardT, 0.01) / sheet, 1);
+        let svF = Math.min(Math.max(boardW, 0.01) / sheet, 1);
+        const ouF = (1 - suF) * r0;
+        const ovF = (1 - svF) * r1;
+        for (let i = 16; i < 24; i++) {
+            const u0 = rawU[i - 16];
+            const v0 = rawV[i - 16];
+            // rot 1: default u→width,v→thickness → grain (V) along width
+            uv.setXY(i, ouF + v0 * suF, ovF + (1 - u0) * svF);
+        }
+        // Side קנטים (±X): grain along depth
+        let suS = Math.min(Math.max(boardT, 0.01) / sheet, 1);
+        let svS = Math.min(Math.max(boardD, 0.01) / sheet, 1);
+        const ouS = (1 - suS) * r1;
+        const ovS = (1 - svS) * r0;
+        for (let i = 0; i < 8; i++) {
+            const u0 = rawU[i];
+            const v0 = rawV[i];
+            // default u→depth,v→thickness → rot 1 so grain along depth
+            uv.setXY(i, ouS + v0 * suS, ovS + (1 - u0) * svS);
+        }
         uv.needsUpdate = true;
     }
 
@@ -8133,6 +8171,7 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
     function _applyVertWallUV(mesh, segBottomY, segH, totalH, wallD, wallT) {
         if (!mesh || !mesh.geometry || !mesh.material || !mesh.material.map) return;
         const uv = mesh.geometry.attributes.uv;
+        const sheet = window._WOOD_SHEET_CM || 250;
         // V: this segment occupies [segBottomY/totalH .. (segBottomY+segH)/totalH] of the full texture
         const vStart = segBottomY / totalH;
         const vEnd = (segBottomY + segH) / totalH;
@@ -8140,16 +8179,32 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         const rawU = [0,1,0,1, 0,1,0,1];
         const rawV = [0,0,1,1, 0,0,1,1];
 
-        // --- Front/back faces (indices 16-23): large visible side face ---
-        // U = 0→1 fills full face width; V = continuous slice of full height
-        for (let i = 16; i < 24; i++) {
-            uv.setXY(i, rawU[i - 16], vStart + rawV[i - 16] * (vEnd - vStart));
-        }
-
-        // --- Side faces (indices 0-7): thin front-facing edge ---
-        // U = 0→1 fills full face width; V = continuous slice of full height
+        // Wall board is thin in X (w=wallT): ±X = large inner/outer faces, ±Z = front/back קנטים.
+        // Large faces: U fills depth, V = continuous height (grain along V = vertical).
         for (let i = 0; i < 8; i++) {
             uv.setXY(i, rawU[i], vStart + rawV[i] * (vEnd - vStart));
+        }
+
+        // Front/back קנטים: grain along height (V), thin strip across thickness (U at sheet scale).
+        const suKant = Math.max(wallT, 0.01) / sheet;
+        const ouKant = (1 - Math.min(suKant, 1)) * 0.5;
+        for (let i = 16; i < 24; i++) {
+            uv.setXY(i, ouKant + rawU[i - 16] * Math.min(suKant, 1),
+                vStart + rawV[i - 16] * (vEnd - vStart));
+        }
+
+        // Top/bottom קנטים: grain along depth (longer edge). Texture V = vertical grain → map depth to V.
+        const suTop = Math.min(Math.max(wallT, 0.01) / sheet, 1);
+        const svTop = Math.min(Math.max(wallD, 0.01) / sheet, 1);
+        const ouTop = (1 - suTop) * 0.35;
+        const ovTop = (1 - svTop) * 0.35;
+        // Default top UV: u→X (thickness), v→Z (depth). Rot 1: grain (V) follows depth.
+        const topRawU = [0, 1, 0, 1, 0, 1, 0, 1];
+        const topRawV = [1, 1, 0, 0, 1, 1, 0, 0];
+        for (let i = 8; i < 16; i++) {
+            const u0 = topRawU[i - 8];
+            const v0 = topRawV[i - 8];
+            uv.setXY(i, ouTop + v0 * suTop, ovTop + (1 - u0) * svTop);
         }
 
         uv.needsUpdate = true;
@@ -10852,12 +10907,19 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         // U scaled proportionally (w/dH) to preserve aspect ratio — no tiling, no squish.
                         // Side/top/bottom edges use tiling at 100cm scale (barely visible).
                         if (matExternal.map) {
-                            const textureSize = 100;
+                            const sheet = window._WOOD_SHEET_CM || 250;
                             const uv = geometry.attributes.uv;
-                            // Side faces (left/right edges)
-                            for (let i = 0; i < 8; i++) { uv.setXY(i, uv.getX(i) * (t / textureSize), uv.getY(i) * (dH / textureSize)); }
-                            // Top/bottom faces
-                            for (let i = 8; i < 16; i++) { uv.setXY(i, uv.getX(i) * (w / textureSize), uv.getY(i) * (t / textureSize)); }
+                            // Door BoxGeometry(w, dH, t): ±X = vertical קנטים, ±Y = top/bottom קנטים.
+                            // Grain is vertical in the albedo (along V) — keep it along each kant's length.
+                            for (let i = 0; i < 8; i++) {
+                                uv.setXY(i, uv.getX(i) * (t / sheet), uv.getY(i) * (dH / sheet));
+                            }
+                            // Top/bottom: rotate 90° so grain runs along door width (not across thickness)
+                            for (let i = 8; i < 16; i++) {
+                                const u0 = uv.getX(i);
+                                const v0 = uv.getY(i);
+                                uv.setXY(i, v0 * (t / sheet), (1 - u0) * (w / sheet));
+                            }
                             // Front/back faces: full texture height (V: 0→1), U proportional to aspect ratio.
                             // For double doors: uvTotalW is the combined width so texture spans both panels.
                             const totalW = uvTotalW || w;
