@@ -21,7 +21,8 @@ window._initAiRenders = async function() {
     _injectStyles();
     _injectPanel();
     _injectToolbarBtn();
-    _injectCamCaptureTool();
+    // Camera-angle capture UI hidden for now — logic kept; call window._showCamCaptureTool() to restore
+    if (_CAM_CAPTURE_UI_ENABLED) _injectCamCaptureTool();
     _injectLightbox();
 };
 
@@ -43,6 +44,8 @@ function _injectToolbarBtn() {
 }
 
 // ── Camera-angle capture (3 slots → copy JSON for AI pose tuning) ───────────
+// UI gated off; poses/resolve/hardcoded defaults still used by AI render capture.
+var _CAM_CAPTURE_UI_ENABLED = false;
 var _camCapturePoses = { front: null, left: null, right: null };
 var _CAM_CAPTURE_SLOTS = [
     { key: 'front', label: 'חזית', hint: 'מבט חזית ישר לארון' },
@@ -51,6 +54,7 @@ var _CAM_CAPTURE_SLOTS = [
 ];
 
 function _injectCamCaptureTool() {
+    if (!_CAM_CAPTURE_UI_ENABLED) return;
     var toolbar = document.querySelector('.top-controls');
     if (!toolbar || document.getElementById('btn-cam-capture')) return;
 
@@ -230,6 +234,12 @@ function _camCaptureToast(msg, isErr) {
     clearTimeout(el._t);
     el._t = setTimeout(function() { el.style.display = 'none'; }, 2600);
 }
+
+/** Re-enable the hidden «זוויות» toolbar UI (kept for future reuse). */
+window._showCamCaptureTool = function() {
+    _CAM_CAPTURE_UI_ENABLED = true;
+    _injectCamCaptureTool();
+};
 
 // ── Side panel ────────────────────────────────────────────────────────────────
 function _injectPanel() {
