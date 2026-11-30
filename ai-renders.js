@@ -122,11 +122,7 @@ function _camCaptureJsonText() {
             left: _camCapturePoses.left,
             right: _camCapturePoses.right
         },
-        currentHardcoded: {
-            front: 'computed: (0, H/2, H*2.5) → (0, H/2, 0)',
-            left: { camPos: [-291, 185, 511], camTarget: 'H/2 on Y' },
-            right: { camPos: [344, 178, 368], camTarget: 'H/2 on Y' }
-        }
+        currentHardcoded: _aiHardcodedPosesSummary()
     };
     return JSON.stringify(out, null, 2);
 }
@@ -418,8 +414,72 @@ window._generateRenderPro = function() {
     return window._generateRender(true);
 };
 
+/** Captured 2026-11-30 — corner-right, junction front (~45°/45°), left/right from room into corner. */
+var _AI_POSES_CORNER_RIGHT = {
+    front: {
+        camPos: [-309.34, 214.19, 525.76],
+        camTarget: [122.93, 122.24, 82.93],
+        fov: 45
+    },
+    left: {
+        camPos: [-456.32, 193.76, 233.5],
+        camTarget: [153.63, 125.34, 112.25],
+        fov: 45
+    },
+    right: {
+        camPos: [-62.78, 236.52, 639.32],
+        camTarget: [77.96, 111.21, 42.74],
+        fov: 45
+    }
+};
+
+function _aiMirrorPoseX(pose) {
+    if (!pose) return null;
+    return {
+        camPos: [-pose.camPos[0], pose.camPos[1], pose.camPos[2]],
+        camTarget: [-pose.camTarget[0], pose.camTarget[1], pose.camTarget[2]],
+        fov: pose.fov
+    };
+}
+
+function _aiHardcodedPosesSummary() {
+    var pid = (typeof state !== 'undefined' && state.presetId) || '';
+    if (pid === 'corner-right' || pid === 'corner-left') {
+        return {
+            note: 'corner junction front + room-side left/right (captured 2026-11-30)',
+            front: _AI_POSES_CORNER_RIGHT.front,
+            left: _AI_POSES_CORNER_RIGHT.left,
+            right: _AI_POSES_CORNER_RIGHT.right,
+            mirroredFor: pid === 'corner-left' ? 'corner-left (X mirrored)' : null
+        };
+    }
+    return {
+        front: 'computed: (0, H/2, H*2.5) → (0, H/2, 0)',
+        left: { camPos: [-291, 185, 511], camTarget: 'H/2 on Y' },
+        right: { camPos: [344, 178, 368], camTarget: 'H/2 on Y' }
+    };
+}
+
 function _aiDefaultPose(key, cabinetH) {
     var h = cabinetH || 240;
+    var pid = (typeof state !== 'undefined' && state.presetId) || '';
+
+    if (pid === 'corner-right' || pid === 'corner-left') {
+        var srcKey = key;
+        // After mirroring across X, swap left↔right so labels stay viewer-relative
+        if (pid === 'corner-left') {
+            if (key === 'left') srcKey = 'right';
+            else if (key === 'right') srcKey = 'left';
+        }
+        var src = _AI_POSES_CORNER_RIGHT[srcKey] || _AI_POSES_CORNER_RIGHT.front;
+        var pose = {
+            camPos: src.camPos.slice(),
+            camTarget: src.camTarget.slice(),
+            fov: src.fov
+        };
+        return pid === 'corner-left' ? _aiMirrorPoseX(pose) : pose;
+    }
+
     if (key === 'front') {
         return { camPos: [0, h / 2, h * 2.5], camTarget: [0, h / 2, 0] };
     }
