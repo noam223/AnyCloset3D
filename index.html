@@ -402,10 +402,10 @@
             </div>
             <div class="section-title"><i class="fa-solid fa-vector-square"></i> מידות חדר</div>
             <div class="control-group" style="margin-bottom:10px;">
-                <div class="label-row"><span>רוחב חדר (ס"מ)</span><input type="number" id="inp-num-room-width" class="value-badge-input" value="500" min="200" max="2000" onchange="window._setRoomSize('width', parseInt(this.value))"></div>
+                <div class="label-row"><span>רוחב חדר (ס"מ)</span><input type="number" id="inp-num-room-width" class="value-badge-input" value="500" min="1" max="2000" onchange="window._setRoomSize('width', parseInt(this.value))"></div>
                 <div class="slider-row">
                     <button class="slider-btn" onclick="window._setRoomSize('width', (parseInt(document.getElementById('inp-num-room-width').value)||500)+10)"><i class="fa-solid fa-plus"></i></button>
-                    <input type="range" id="inp-room-width" min="200" max="2000" value="500" step="10" oninput="window._setRoomSize('width', parseInt(this.value))">
+                    <input type="range" id="inp-room-width" min="1" max="2000" value="500" step="10" oninput="window._setRoomSize('width', parseInt(this.value))">
                     <button class="slider-btn" onclick="window._setRoomSize('width', (parseInt(document.getElementById('inp-num-room-width').value)||500)-10)"><i class="fa-solid fa-minus"></i></button>
                 </div>
             </div>
@@ -3350,7 +3350,7 @@
 <script src="corner-unit-preset.js?v=20261124spaceApp1"></script>
 <script src="engine-appliances.js?v=20261127robotVacFloor1"></script>
 <script src="space-appliance-preset.js?v=20261124spaceProp1"></script>
-<script src="engine-core.js?v=20261130roomFurn1"></script>
+<script src="engine-core.js?v=20261130roomWFit1"></script>
 <script src="engine-corners.js?v=20261130fcRiding2"></script>
 <script src="kitchen-corner.js?v=20261117kitG3"></script>
 <script src="engine-blueprint.js?v=20261124sdDoors1"></script>
@@ -3359,7 +3359,7 @@
 <script src="bluran-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="formex-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="room-finishes.js?v=20261110gloss"></script>
-<script src="ui.js?v=20261130colToolsHit1"></script>
+<script src="ui.js?v=20261130roomWFit1"></script>
 <script src="mirror-cabinet.js?v=20261110doormirror"></script>
 <script src="mobile.js?v=20261122depth110"></script>
 <script src="part-paint.js?v=20261104egger"></script>

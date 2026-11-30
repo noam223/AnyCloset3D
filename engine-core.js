@@ -1937,6 +1937,34 @@ window._clampRoomHostPose = function(pose) {
     return out;
 };
 
+/** Footprint span of the open cabinet along room X (cm) — used as min room width. */
+window._cabinetRoomSpanX = function() {
+    const fp = _roomHostFootprint();
+    const rot = _rlNormRot((window._getRoomHostPose() || {}).rotation);
+    // 90° / 270°: depth faces the side walls
+    if (rot % 180 === 90) return Math.max(1, Math.ceil(fp.depth));
+    return Math.max(1, Math.ceil(fp.maxX - fp.minX));
+};
+
+/**
+ * After the room shrinks, push the open cabinet back inside (and keep flush sides flush).
+ * Quiet write — no camera jump on every slider tick.
+ */
+window._fitRoomHostAfterRoomResize = function() {
+    if (!window._roomVisible) return;
+    const cur = window._getRoomHostPose();
+    const next = window._clampRoomHostPose(cur);
+    if (Math.abs(next.x - cur.x) <= 0.05 && Math.abs(next.z - cur.z) <= 0.05) return;
+    const h = state.editingCartIndex;
+    if (typeof h !== 'number' || h < 0) {
+        window._roomLooseHostPose = next;
+        return;
+    }
+    let g = _rlGroupOf(h);
+    if (!g) { g = { poses: {} }; window._roomLinks.push(g); }
+    g.poses[String(h)] = next;
+};
+
 window._moveRoomHost = function(x, z) {
     const cur = window._getRoomHostPose();
     window._setRoomHostPose(window._clampRoomHostPose({ x: x, z: z, rotation: cur.rotation }));

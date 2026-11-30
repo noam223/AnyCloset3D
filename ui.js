@@ -9811,11 +9811,29 @@ window._roomWidth         = window._roomWidth         || 0;   // 0 = auto (based
 window._roomDepth         = window._roomDepth         || 0;   // 0 = auto
 window._roomHeight        = window._roomHeight        || 0;   // 0 = auto (275cm, raised to the tallest cabinet)
 
+/** Minimum room width (cm): at least the open cabinet's span along X. */
+window._minRoomWidthCm = function() {
+    if (typeof window._cabinetRoomSpanX === 'function') return Math.max(1, window._cabinetRoomSpanX());
+    var cw = (typeof state !== 'undefined' && state.wings && state.wings.center)
+        ? state.wings.center.width : ((typeof state !== 'undefined' && state.width) || 160);
+    return Math.max(1, Math.ceil(cw));
+};
+
+window._syncRoomWidthMinUI = function() {
+    var minW = window._minRoomWidthCm();
+    var numEl = document.getElementById('inp-num-room-width');
+    var slEl  = document.getElementById('inp-room-width');
+    if (numEl) numEl.min = minW;
+    if (slEl)  slEl.min  = minW;
+};
+
 /** Sync room size inputs from window._roomWidth/_roomDepth/_roomHeight (0 = leave HTML / auto display). */
 window._syncRoomSizeUI = function() {
+    if (typeof window._syncRoomWidthMinUI === 'function') window._syncRoomWidthMinUI();
     [['width', window._roomWidth, 500], ['depth', window._roomDepth, 500], ['height', window._roomHeight, 275]].forEach(function(row) {
         var dim = row[0], val = row[1], fallback = row[2];
         var show = (val > 0) ? val : fallback;
+        if (dim === 'width') show = Math.max(show, window._minRoomWidthCm());
         var numEl = document.getElementById('inp-num-room-' + dim);
         var slEl  = document.getElementById('inp-room-' + dim);
         if (numEl) numEl.value = show;
@@ -9912,10 +9930,19 @@ window._setClosureDepthWidth = function(val) {
 };
 
 window._setRoomSize = function(dim, val) {
-    const v = Math.max(200, parseInt(val) || 0);
-    if (dim === 'width')  window._roomWidth  = v;
-    if (dim === 'depth')  window._roomDepth  = v;
-    if (dim === 'height') window._roomHeight = v;
+    let v = Math.max(1, parseInt(val, 10) || 0);
+    if (dim === 'width') {
+        const minW = window._minRoomWidthCm();
+        v = Math.max(minW, Math.min(2000, v));
+        window._roomWidth = v;
+        window._syncRoomWidthMinUI();
+    } else if (dim === 'depth') {
+        v = Math.max(200, Math.min(2000, v));
+        window._roomDepth = v;
+    } else if (dim === 'height') {
+        v = Math.max(200, Math.min(500, v));
+        window._roomHeight = v;
+    }
 
     // Sync room inputs
     const numEl = document.getElementById('inp-num-room-' + dim);
@@ -9943,6 +9970,11 @@ window._setRoomSize = function(dim, val) {
         // Clamp current cabinet height if it exceeds new room height
         const _ch = state.globalHeight || 240;
         if (_ch > v && typeof updateDim === 'function') updateDim('height', 0, v);
+    }
+
+    // Keep flush / near-wall cabinets inside when the room shrinks
+    if ((dim === 'width' || dim === 'depth') && typeof window._fitRoomHostAfterRoomResize === 'function') {
+        window._fitRoomHostAfterRoomResize();
     }
 
     buildCabinet();
