@@ -4149,6 +4149,59 @@ const textureLoader = new THREE.TextureLoader();
 const _TEX_ENV_BASE = 0.16;
 const _TEX_ENV_ROOM = 0.24;
 
+/** Physical size (cm) one wood JPG represents — larger than a typical shelf so boards crop, not tile. */
+window._WOOD_SHEET_CM = 250;
+
+window._boardUvRand = function(a, b, c, d, e, f) {
+    const n = Math.sin((a || 0) * 12.9898 + (b || 0) * 78.233 + (c || 0) * 37.719
+        + (d || 0) * 4.141 + (e || 0) * 9.193 + (f || 0) * 2.718) * 43758.5453;
+    return n - Math.floor(n);
+};
+
+/**
+ * BoxGeometry face UVs: each board is a random crop of the sheet (optional 0/90/180/270).
+ * Spans are capped so a single face never wraps mid-board (no seam / repeat cut).
+ */
+window._applyWoodBoardUVs = function(geometry, w, h, d, seedX, seedY, seedZ) {
+    const sheet = window._WOOD_SHEET_CM || 250;
+    const uv = geometry && geometry.attributes && geometry.attributes.uv;
+    if (!uv) return;
+    const r0 = window._boardUvRand(seedX, seedY, seedZ, w, h, d);
+    const r1 = window._boardUvRand(seedX + 1.7, seedY + 2.3, seedZ + 3.1, w, h, d);
+    const r2 = window._boardUvRand(seedX + 4.9, seedY + 5.2, seedZ + 6.8, w, h, d);
+
+    function face(i0, i1, fu, fv, rot, ru, rv) {
+        let su = Math.max(fu, 0.01) / sheet;
+        let sv = Math.max(fv, 0.01) / sheet;
+        if (rot === 1 || rot === 3) {
+            const t = su; su = sv; sv = t;
+        }
+        if (su > 1 || sv > 1) {
+            const s = Math.max(su, sv);
+            su /= s;
+            sv /= s;
+        }
+        const ou = (1 - su) * ru;
+        const ov = (1 - sv) * rv;
+        for (let i = i0; i < i1; i++) {
+            let u0 = uv.getX(i), v0 = uv.getY(i);
+            if (rot === 1) { const t = u0; u0 = v0; v0 = 1 - t; }
+            else if (rot === 2) { u0 = 1 - u0; v0 = 1 - v0; }
+            else if (rot === 3) { const t = u0; u0 = 1 - v0; v0 = t; }
+            uv.setXY(i, ou + u0 * su, ov + v0 * sv);
+        }
+    }
+
+    // Grain along the longer edge; flip/rotate variants for variety between boards
+    const topRot = (w >= d) ? (r0 < 0.5 ? 0 : 2) : (r0 < 0.5 ? 1 : 3);
+    const sideRot = (h >= d) ? (r1 < 0.5 ? 0 : 2) : (r1 < 0.5 ? 1 : 3);
+    const frontRot = (w >= h) ? (r2 < 0.5 ? 0 : 2) : (r2 < 0.5 ? 1 : 3);
+    face(0, 8, d, h, sideRot, r0, r1);
+    face(8, 16, w, d, topRot, r1, r2);
+    face(16, 24, w, h, frontRot, r2, r0);
+    uv.needsUpdate = true;
+};
+
 /**
  * Soft sheen for albedo-only wood/melamine without rewriting the texture colors.
  * Finish-aware mats (bluran gloss etc.) keep their roughness when already < 0.62.
@@ -7788,25 +7841,9 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
             z = 0;
         } else {
             geometry = new THREE.BoxGeometry(w, h, d);
-            
-            // אלגוריתם לתיקון מתיחת טקסטורות (UV Mapping חכם)
-            if (specificMat.map) { // בודק אם לחומר הזה יש תמונת טקסטורה
-                const textureSize = 100; // התמונה המקורית תייצג שטח של 100x100 ס"מ (אפשר לשנות אם העץ גדול/קטן מדי)
-                const uv = geometry.attributes.uv;
-                
-                // פאות צד (ימין ושמאל) - רוחב הפאה הוא העומק (d), והגובה הוא (h)
-                for (let i = 0; i < 8; i++) {
-                    uv.setXY(i, uv.getX(i) * (d / textureSize), uv.getY(i) * (h / textureSize));
-                }
-                // פאות למעלה ולמטה (גג ורצפה) - הרוחב הוא (w), והגובה הוא העומק (d)
-                for (let i = 8; i < 16; i++) {
-                    uv.setXY(i, uv.getX(i) * (w / textureSize), uv.getY(i) * (d / textureSize));
-                }
-                // פאות חזית וגב (דלתות וגב ארון) - הרוחב הוא (w), והגובה הוא (h)
-                for (let i = 16; i < 24; i++) {
-                    uv.setXY(i, uv.getX(i) * (w / textureSize), uv.getY(i) * (h / textureSize));
-                }
-                uv.needsUpdate = true;
+            // Crop from a large sheet + rotate/offset — no mid-board texture repeat seams
+            if (specificMat.map && typeof window._applyWoodBoardUVs === 'function') {
+                window._applyWoodBoardUVs(geometry, w, h, d, x, y, z);
             }
         }
         
@@ -7891,30 +7928,34 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         uv.needsUpdate = true;
     }
 
-    // Helper: apply shelf UV — 90° CW rotation, natural size (1 tile per 100cm),
-    // per-shelf offset and alternating horizontal flip for variety.
-    // shelfIdx: div.idx (shelf index within column), boardW: shelf width, boardD: shelf depth
+    // Shelf top/bottom: crop from sheet (no mid-shelf tile), flip/rotate for variety per shelfIdx
     function _applyShelfUV(mesh, boardW, boardD, shelfIdx) {
         if (!mesh || !mesh.geometry || !mesh.material || !mesh.material.map) return;
-        const textureSize = 100;
+        const sheet = window._WOOD_SHEET_CM || 250;
         const uv = mesh.geometry.attributes.uv;
-        const spanW = boardW / textureSize;
-        const spanD = boardD / textureSize;
-        const uShift = (((shelfIdx * 0.37) % 1) + 1) % 1 * spanW;
+        const r0 = window._boardUvRand(shelfIdx, boardW, boardD, 11, 22, 33);
+        const r1 = window._boardUvRand(shelfIdx, boardW, boardD, 44, 55, 66);
         const flip = (shelfIdx % 2 === 1);
-        // BoxGeometry top/bottom raw UV corners (before any scaling):
-        // i=8:(0,1), i=9:(1,1), i=10:(0,0), i=11:(1,0) — top face
-        // i=12:(0,1), i=13:(1,1), i=14:(0,0), i=15:(1,0) — bottom face
+        // Alternate grain direction: along width vs along depth
+        const rot90 = (shelfIdx % 3 === 0);
+        let su = Math.max(boardW, 0.01) / sheet;
+        let sv = Math.max(boardD, 0.01) / sheet;
+        if (rot90) { const t = su; su = sv; sv = t; }
+        if (su > 1 || sv > 1) {
+            const s = Math.max(su, sv);
+            su /= s;
+            sv /= s;
+        }
+        const ou = (1 - su) * r0;
+        const ov = (1 - sv) * r1;
         const rawU = [0, 1, 0, 1, 0, 1, 0, 1];
         const rawV = [1, 1, 0, 0, 1, 1, 0, 0];
         for (let i = 8; i < 16; i++) {
-            const origU = rawU[i - 8];
-            const origV = rawV[i - 8];
-            // 90° CW: depth → U, width (reversed) → V — physical cm, not stretched to 0..1
-            const newU = origV * spanD;
-            const widthT = flip ? origU : (1 - origU);
-            const newV = widthT * spanW + uShift;
-            uv.setXY(i, newU, newV);
+            let u0 = rawU[i - 8];
+            let v0 = rawV[i - 8];
+            if (flip) u0 = 1 - u0;
+            if (rot90) { const t = u0; u0 = v0; v0 = 1 - t; }
+            uv.setXY(i, ou + u0 * su, ov + v0 * sv);
         }
         uv.needsUpdate = true;
     }

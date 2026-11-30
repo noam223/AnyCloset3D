@@ -739,13 +739,28 @@ function buildFullCornerUnit(side, wingData) {
         return shape;
     };
 
-    // ExtrudeGeometry cap UVs are in shape cm — scale to the same 100cm wood tile as createBoard
+    // ExtrudeGeometry cap UVs are in shape cm — crop from large sheet, never wrap mid-board
     const _fixLBoardUVs = (geo, mat) => {
         if (!mat || !mat.map || !geo.attributes.uv) return;
-        const textureSize = 100;
+        const sheet = window._WOOD_SHEET_CM || 250;
         const uv = geo.attributes.uv;
+        let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
         for (let i = 0; i < uv.count; i++) {
-            uv.setXY(i, uv.getX(i) / textureSize, uv.getY(i) / textureSize);
+            const u = uv.getX(i) / sheet, v = uv.getY(i) / sheet;
+            uv.setXY(i, u, v);
+            if (u < minU) minU = u; if (u > maxU) maxU = u;
+            if (v < minV) minV = v; if (v > maxV) maxV = v;
+        }
+        let spanU = Math.max(1e-6, maxU - minU);
+        let spanV = Math.max(1e-6, maxV - minV);
+        let scale = 1;
+        if (spanU > 1 || spanV > 1) scale = 1 / Math.max(spanU, spanV);
+        const r0 = (typeof window._boardUvRand === 'function') ? window._boardUvRand(minU, maxU, minV, maxV, spanU, spanV) : 0.2;
+        const r1 = (typeof window._boardUvRand === 'function') ? window._boardUvRand(maxU, minV, spanU, spanV, 7, 9) : 0.35;
+        const ou = (1 - spanU * scale) * r0;
+        const ov = (1 - spanV * scale) * r1;
+        for (let i = 0; i < uv.count; i++) {
+            uv.setXY(i, (uv.getX(i) - minU) * scale + ou, (uv.getY(i) - minV) * scale + ov);
         }
         uv.needsUpdate = true;
     };
