@@ -1239,19 +1239,22 @@ window.Projects = {
             return copy;
         };
 
+        // Avoid returning the full project_data row (can be multi‑MB) — that alone can blow the 8s API timeout
+        const _saveSelect = 'id, name, updated_at, share_token, order_status, thumbnail, cabinet_count, cart_count, customer_name, customer_order_num, delivery_estimate';
+
         if (projectId) {
             let { data, error } = await sb
                 .from('projects')
                 .update(payload)
                 .eq('id', projectId)
-                .select()
+                .select(_saveSelect)
                 .single();
             if (error && projectData != null) {
                 const res2 = await sb
                     .from('projects')
                     .update(_stripMetaFields(payload))
                     .eq('id', projectId)
-                    .select()
+                    .select(_saveSelect)
                     .single();
                 data = res2.data;
                 error = res2.error;
@@ -1262,13 +1265,13 @@ window.Projects = {
             let { data, error } = await sb
                 .from('projects')
                 .insert({ ...payload, user_id: user.id })
-                .select()
+                .select(_saveSelect)
                 .single();
             if (error && projectData != null) {
                 const res2 = await sb
                     .from('projects')
                     .insert({ ..._stripMetaFields(payload), user_id: user.id })
-                    .select()
+                    .select(_saveSelect)
                     .single();
                 data = res2.data;
                 error = res2.error;

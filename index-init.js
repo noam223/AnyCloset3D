@@ -556,6 +556,15 @@
         delete lightSpec.imgBlueprint;
         delete lightSpec.multiViewSVG;
         delete lightSpec.multiViewPages;
+        // Corner 45° shots are regenerated on demand — never persist multi‑MB base64 in project_data
+        if (lightSpec.cornerAngle && typeof lightSpec.cornerAngle === 'object') {
+            var ca = Object.assign({}, lightSpec.cornerAngle);
+            if (!ca.imgDoorsManual) delete ca.imgDoors;
+            if (!ca.imgOpenManual) delete ca.imgOpen;
+            delete ca.imgDoorsAuto;
+            delete ca.imgOpenAuto;
+            lightSpec.cornerAngle = (ca.imgDoors || ca.imgOpen) ? ca : null;
+        }
         if (Array.isArray(lightSpec.wingPreviews)) {
             lightSpec.wingPreviews = lightSpec.wingPreviews.map(function(w) {
                 if (!w) return w;
@@ -701,8 +710,18 @@
     window._lightCartSpecForSave = _lightCartSpecForSave;
     window._buildProjectSnap = _buildSnap;
 
+    var _saveInFlight = null;
+
     async function _doSave(label) {
         if (!window._currentProjectId) return;
+        // Coalesce overlapping LivePush/AutoSave while a large PATCH is still running
+        if (_saveInFlight) {
+            if (label === 'LivePush' || label === 'AutoSave') {
+                window._pendingSaveLabel = label;
+                return;
+            }
+            try { await _saveInFlight; } catch (e) { /* continue with forced save */ }
+        }
         var snap;
         try { snap = _buildSnap(); } catch(e) { console.error('[Save] Serialization error:', e); return; }
         var thumb = null;
@@ -710,14 +729,28 @@
             if (typeof window.captureProjectThumbnail === 'function') thumb = window.captureProjectThumbnail();
         } catch (e) { console.warn('[Save] Thumbnail capture failed:', e); }
         console.log('[' + label + '] Saving, size:', Math.round(JSON.stringify(snap).length/1024) + 'KB');
-        var result = await Projects.save(window._currentProjectId, window._currentProjectName, snap, thumb);
-        if (result && result.error) {
-            console.error('[' + label + '] Failed:', result.error);
-            if (typeof _showToast === 'function') _showToast('⚠️ שגיאה בשמירת הפרויקט: ' + result.error, 5000);
-        } else {
-            window._isDirty = false;
-            if (typeof window._persistUndoHistory === 'function') {
-                window._persistUndoHistory(window._currentProjectId, { force: label !== 'LivePush' });
+        var run = (async function() {
+            var result = await Projects.save(window._currentProjectId, window._currentProjectName, snap, thumb);
+            if (result && result.error) {
+                console.error('[' + label + '] Failed:', result.error);
+                if (typeof _showToast === 'function') _showToast('⚠️ שגיאה בשמירת הפרויקט: ' + result.error, 5000);
+            } else {
+                window._isDirty = false;
+                if (typeof window._persistUndoHistory === 'function') {
+                    window._persistUndoHistory(window._currentProjectId, { force: label !== 'LivePush' });
+                }
+            }
+            return result;
+        })();
+        _saveInFlight = run;
+        try {
+            await run;
+        } finally {
+            _saveInFlight = null;
+            if (window._pendingSaveLabel) {
+                var pending = window._pendingSaveLabel;
+                window._pendingSaveLabel = null;
+                _doSave(pending);
             }
         }
     }
