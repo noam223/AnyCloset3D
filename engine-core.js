@@ -4267,45 +4267,65 @@ window._boxFaceSize = function(geometry) {
 };
 
 /**
- * Slightly rounded box (adapted from three.js r128 RoundedBoxGeometry).
- * Keeps face groups in BoxGeometry order so wood UV helpers still work.
+ * Board / door / rail box with a subtle edge chamfer.
+ * Built by mutating a real BoxGeometry (Three r128+ uses ES6 classes — no .call inherit).
+ * Face groups stay in BoxGeometry order so wood UV helpers still work.
+ * Falls back to a sharp box on tiny parts or any construction error.
  */
-window._RoundedBoxGeometry = (function() {
-    const _tempNormal = new THREE.Vector3();
-    function getUv(faceDirVector, normal, uvAxis, projectionAxis, radius, sideLength) {
-        const totArcLength = 2 * Math.PI * radius / 4;
-        const centerLength = Math.max(sideLength - 2 * radius, 0);
-        const halfArc = Math.PI / 4;
-        _tempNormal.copy(normal);
-        _tempNormal[projectionAxis] = 0;
-        _tempNormal.normalize();
-        const arcUvRatio = 0.5 * totArcLength / (totArcLength + centerLength);
-        const arcAngleRatio = 1.0 - _tempNormal.angleTo(faceDirVector) / halfArc;
-        if (Math.sign(_tempNormal[uvAxis]) === 1) {
-            return arcAngleRatio * arcUvRatio;
-        }
-        const lenUv = centerLength / (totArcLength + centerLength);
-        return lenUv + arcUvRatio + arcUvRatio * (1.0 - arcAngleRatio);
-    }
-    function RoundedBoxGeometry(width, height, depth, segments, radius) {
-        segments = (segments || 1) * 2 + 1;
-        radius = Math.min(width / 2, height / 2, depth / 2, radius);
-        THREE.BoxGeometry.call(this, 1, 1, 1, segments, segments, segments);
-        if (segments === 1) return;
-        const geometry2 = this.toNonIndexed();
-        this.index = null;
-        this.attributes.position = geometry2.attributes.position;
-        this.attributes.normal = geometry2.attributes.normal;
-        this.attributes.uv = geometry2.attributes.uv;
+window._beveledBoxGeometry = function(w, h, d, bevelCm, segments) {
+    const ww = Math.max(w || 0.01, 0.01);
+    const hh = Math.max(h || 0.01, 0.01);
+    const dd = Math.max(d || 0.01, 0.01);
+    const sharp = function() {
+        const g = new THREE.BoxGeometry(ww, hh, dd);
+        g.parameters = { width: ww, height: hh, depth: dd };
+        g.userData.beveled = false;
+        return g;
+    };
+    const minSide = Math.min(ww, hh, dd);
+    let r = (bevelCm != null) ? bevelCm : (window._BOARD_BEVEL_CM || 0.2);
+    r = Math.min(r, minSide * 0.28, 0.35);
+    const segIn = (segments != null) ? segments : (window._BOARD_BEVEL_SEGMENTS || 1);
+    if (r < 0.05 || minSide < 0.85) return sharp();
+
+    try {
+        // Odd segment count so a flat center plane connects the rounded corners
+        const segments = segIn * 2 + 1;
+        const radius = Math.min(ww / 2, hh / 2, dd / 2, r);
+        const geo = new THREE.BoxGeometry(1, 1, 1, segments, segments, segments);
+        const geometry2 = geo.toNonIndexed();
+        geo.index = null;
+        geo.attributes.position = geometry2.attributes.position;
+        geo.attributes.normal = geometry2.attributes.normal;
+        geo.attributes.uv = geometry2.attributes.uv;
+
+        const _tempNormal = new THREE.Vector3();
         const position = new THREE.Vector3();
         const normal = new THREE.Vector3();
-        const box = new THREE.Vector3(width, height, depth).divideScalar(2).subScalar(radius);
-        const positions = this.attributes.position.array;
-        const normals = this.attributes.normal.array;
-        const uvs = this.attributes.uv.array;
-        const faceTris = positions.length / 6;
         const faceDirVector = new THREE.Vector3();
+        const box = new THREE.Vector3(ww, hh, dd).divideScalar(2).subScalar(radius);
+        const positions = geo.attributes.position.array;
+        const normals = geo.attributes.normal.array;
+        const uvs = geo.attributes.uv.array;
+        const faceTris = positions.length / 6;
         const halfSegmentSize = 0.5 / segments;
+
+        function getUv(faceDir, nrm, uvAxis, projectionAxis, rad, sideLength) {
+            const totArcLength = 2 * Math.PI * rad / 4;
+            const centerLength = Math.max(sideLength - 2 * rad, 0);
+            const halfArc = Math.PI / 4;
+            _tempNormal.copy(nrm);
+            _tempNormal[projectionAxis] = 0;
+            const len = _tempNormal.length();
+            if (len < 1e-8) return 0.5;
+            _tempNormal.multiplyScalar(1 / len);
+            const arcUvRatio = 0.5 * totArcLength / (totArcLength + centerLength || 1);
+            const arcAngleRatio = 1.0 - _tempNormal.angleTo(faceDir) / halfArc;
+            if (Math.sign(_tempNormal[uvAxis]) === 1) return arcAngleRatio * arcUvRatio;
+            const lenUv = centerLength / (totArcLength + centerLength || 1);
+            return lenUv + arcUvRatio + arcUvRatio * (1.0 - arcAngleRatio);
+        }
+
         for (let i = 0, j = 0; i < positions.length; i += 3, j += 2) {
             position.fromArray(positions, i);
             normal.copy(position);
@@ -4323,65 +4343,46 @@ window._RoundedBoxGeometry = (function() {
             switch (side) {
                 case 0:
                     faceDirVector.set(1, 0, 0);
-                    uvs[j] = getUv(faceDirVector, normal, 'z', 'y', radius, depth);
-                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'z', radius, height);
+                    uvs[j] = getUv(faceDirVector, normal, 'z', 'y', radius, dd);
+                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'z', radius, hh);
                     break;
                 case 1:
                     faceDirVector.set(-1, 0, 0);
-                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'z', 'y', radius, depth);
-                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'z', radius, height);
+                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'z', 'y', radius, dd);
+                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'z', radius, hh);
                     break;
                 case 2:
                     faceDirVector.set(0, 1, 0);
-                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'x', 'z', radius, width);
-                    uvs[j + 1] = getUv(faceDirVector, normal, 'z', 'x', radius, depth);
+                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'x', 'z', radius, ww);
+                    uvs[j + 1] = getUv(faceDirVector, normal, 'z', 'x', radius, dd);
                     break;
                 case 3:
                     faceDirVector.set(0, -1, 0);
-                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'x', 'z', radius, width);
-                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'z', 'x', radius, depth);
+                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'x', 'z', radius, ww);
+                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'z', 'x', radius, dd);
                     break;
                 case 4:
                     faceDirVector.set(0, 0, 1);
-                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'x', 'y', radius, width);
-                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'x', radius, height);
+                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'x', 'y', radius, ww);
+                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'x', radius, hh);
                     break;
                 case 5:
                     faceDirVector.set(0, 0, -1);
-                    uvs[j] = getUv(faceDirVector, normal, 'x', 'y', radius, width);
-                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'x', radius, height);
+                    uvs[j] = getUv(faceDirVector, normal, 'x', 'y', radius, ww);
+                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'x', radius, hh);
                     break;
             }
         }
-        this.parameters = { width: width, height: height, depth: depth, segments: segments, radius: radius };
+        geo.attributes.position.needsUpdate = true;
+        geo.attributes.normal.needsUpdate = true;
+        geo.attributes.uv.needsUpdate = true;
+        geo.parameters = { width: ww, height: hh, depth: dd, bevelRadius: radius, segments: segIn };
+        geo.userData.beveled = true;
+        return geo;
+    } catch (err) {
+        console.warn('[bevel] fallback to sharp box', err && err.message);
+        return sharp();
     }
-    RoundedBoxGeometry.prototype = Object.create(THREE.BoxGeometry.prototype);
-    RoundedBoxGeometry.prototype.constructor = RoundedBoxGeometry;
-    return RoundedBoxGeometry;
-})();
-
-/**
- * Board / door / rail box with a subtle edge chamfer. Falls back to sharp BoxGeometry
- * on tiny parts where a bevel would eat the solid.
- */
-window._beveledBoxGeometry = function(w, h, d, bevelCm, segments) {
-    const ww = Math.max(w || 0.01, 0.01);
-    const hh = Math.max(h || 0.01, 0.01);
-    const dd = Math.max(d || 0.01, 0.01);
-    const minSide = Math.min(ww, hh, dd);
-    let r = (bevelCm != null) ? bevelCm : (window._BOARD_BEVEL_CM || 0.2);
-    r = Math.min(r, minSide * 0.28, 0.35);
-    const seg = (segments != null) ? segments : (window._BOARD_BEVEL_SEGMENTS || 1);
-    if (r < 0.05 || minSide < 0.85 || typeof window._RoundedBoxGeometry !== 'function') {
-        const g = new THREE.BoxGeometry(ww, hh, dd);
-        g.parameters = { width: ww, height: hh, depth: dd };
-        g.userData.beveled = false;
-        return g;
-    }
-    const g = new window._RoundedBoxGeometry(ww, hh, dd, seg, r);
-    g.parameters = { width: ww, height: hh, depth: dd, bevelRadius: r, segments: seg };
-    g.userData.beveled = true;
-    return g;
 };
 
 /** Edge outline that ignores soft chamfer seams (keeps the board silhouette). */
