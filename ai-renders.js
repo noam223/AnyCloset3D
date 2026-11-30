@@ -525,6 +525,24 @@ async function _aiCaptureJpeg(label) {
     }
 }
 
+/** When «הצג חדר» is on, include the room backdrop in AI reference shots. */
+function _aiBeginRoomCapture() {
+    var wantRoom = !!window._roomVisible && !(typeof state !== 'undefined' && state.wingEditMode) &&
+        !(typeof state !== 'undefined' && state.presetId === 'kitchen');
+    window._captureShowRoom = wantRoom;
+    if (!wantRoom) return false;
+    if (typeof _buildRoom === 'function' && (!window._roomGroup || !window._roomGroup.children.length)) {
+        _buildRoom();
+    }
+    if (window._roomGroup) window._roomGroup.visible = true;
+    if (typeof window._syncRoomLighting === 'function') window._syncRoomLighting();
+    return true;
+}
+
+function _aiEndRoomCapture() {
+    window._captureShowRoom = false;
+}
+
 window._generateRender = async function(isPro) {
     var tier = isPro ? 'pro' : 'standard';
     var btn = document.getElementById(tier === 'pro' ? 'btn-generate-render-pro' : 'btn-generate-render');
@@ -545,27 +563,36 @@ window._generateRender = async function(isPro) {
     var poseLeft  = _aiResolvePose('left', cabinetH);
     var poseRight = _aiResolvePose('right', cabinetH);
 
-    // Front = junction/elevation pose WITHOUT doors (proportions + interior for 2nd output)
-    if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(false);
-    _aiApplyPose(poseFront);
-    var imageFront = await _aiCaptureJpeg('front');
-    if (!imageFront) {
-        _showStatus('error', 'שגיאה בצילום חזית');
-        _setRenderButtonsDisabled(false);
-        await _updateQuota();
-        return;
+    var withRoom = _aiBeginRoomCapture();
+    if (withRoom) {
+        _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם חזית (עם חדר)...');
     }
-    // Same front-open shot is the interior reference for output image #2 (not a side angle)
-    var image3dOpen = imageFront;
 
-    _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם זווית 2 (עם דלתות)...');
-    if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(true);
-    _aiApplyPose(poseLeft);
-    var image3dLeft = await _aiCaptureJpeg('left') || imageFront;
+    try {
+        // Front = junction/elevation pose WITHOUT doors (proportions + interior for 2nd output)
+        if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(false);
+        _aiApplyPose(poseFront);
+        var imageFront = await _aiCaptureJpeg('front');
+        if (!imageFront) {
+            _showStatus('error', 'שגיאה בצילום חזית');
+            _setRenderButtonsDisabled(false);
+            await _updateQuota();
+            return;
+        }
+        // Same front-open shot is the interior reference for output image #2 (not a side angle)
+        var image3dOpen = imageFront;
 
-    _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם זווית ימין...');
-    _aiApplyPose(poseRight);
-    var image3dRight = await _aiCaptureJpeg('right') || imageFront;
+        _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם זווית 2 (עם דלתות)...');
+        if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(true);
+        _aiApplyPose(poseLeft);
+        var image3dLeft = await _aiCaptureJpeg('left') || imageFront;
+
+        _showStatus('loading', '<i class="fa-solid fa-spinner fa-spin"></i> מצלם זווית ימין...');
+        _aiApplyPose(poseRight);
+        var image3dRight = await _aiCaptureJpeg('right') || imageFront;
+    } finally {
+        _aiEndRoomCapture();
+    }
 
     // Restore camera + doors
     if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(_savedDoors);

@@ -517,8 +517,8 @@ function _fitShadowFrustum() {
 
 const _roomBackdropDir = new THREE.Vector3();
 /**
- * Editor room backdrop: shown only on screen (captures stay room-free), in 3D and once the front
- * view is orbited away from straight-on, so the editing view keeps its clean background.
+ * Editor room backdrop: shown on screen in 3D / orbited front. Off-screen captures stay room-free
+ * unless `_captureShowRoom` is set (AI הדמיה when «הצג חדר» is on).
  */
 function _syncRoomBackdrop(cam) {
     const rg = window._roomGroup;
@@ -526,8 +526,8 @@ function _syncRoomBackdrop(cam) {
         if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
         return;
     }
-    let show = !!window._inMainRender && !state.wingEditMode;
-    if (show && state.viewMode === 'front') {
+    let show = (!!window._inMainRender || !!window._captureShowRoom) && !state.wingEditMode;
+    if (show && state.viewMode === 'front' && !window._captureShowRoom) {
         cam.getWorldDirection(_roomBackdropDir);
         show = _roomBackdropDir.z > -0.97;
     }
