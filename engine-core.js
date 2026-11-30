@@ -517,6 +517,36 @@ function _fitShadowFrustum() {
 
 const _roomBackdropDir = new THREE.Vector3();
 /**
+ * Hide door/window props on a wall when the camera is outside that wall.
+ * Walls use FrontSide (inward) so they auto-cull from behind; openings would otherwise float.
+ */
+const _roomOutsideTmp = new THREE.Vector3();
+const _roomOutsideN = new THREE.Vector3();
+const _roomOutsideCam = new THREE.Vector3();
+function _syncRoomOutsideOpenings(cam) {
+    const rg = window._roomGroup;
+    if (!rg || !rg.visible || !cam) return;
+    rg.updateWorldMatrix(true, false);
+    const lists = [window._roomWindowMeshes, window._roomDoorMeshes];
+    for (let li = 0; li < lists.length; li++) {
+        const arr = lists[li];
+        if (!arr || !arr.length) continue;
+        for (let i = 0; i < arr.length; i++) {
+            const g = arr[i];
+            if (!g) continue;
+            const wall = g.userData && g.userData.roomWall;
+            if (!wall) { g.visible = true; continue; }
+            const n = _roomWallNormal(wall);
+            _roomOutsideN.set(n.x, 0, n.z).transformDirection(rg.matrixWorld).normalize();
+            g.getWorldPosition(_roomOutsideTmp);
+            // Outside = camera is on the outward side of the inward wall normal
+            _roomOutsideCam.copy(cam.position).sub(_roomOutsideTmp);
+            g.visible = _roomOutsideCam.dot(_roomOutsideN) >= -2;
+        }
+    }
+}
+
+/**
  * Editor room backdrop: shown on screen in 3D / orbited front. Off-screen captures stay room-free
  * unless `_captureShowRoom` is set (AI הדמיה when «הצג חדר» is on).
  */
@@ -532,11 +562,16 @@ function _syncRoomBackdrop(cam) {
         show = _roomBackdropDir.z > -0.97;
     }
     rg.visible = show;
+    if (show) _syncRoomOutsideOpenings(cam);
     if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
 }
 
 scene.onBeforeRender = function(r, s, cam) {
     _syncRoomBackdrop(cam);
+    // Also when room is the subject (תצוגת חדר / presentation), not only backdrop mode
+    if (window._roomGroup && window._roomGroup.visible && !window._roomIsBackdrop()) {
+        _syncRoomOutsideOpenings(cam);
+    }
     // Captures may toggle doors or views without a rebuild — always give them a fresh shadow map
     if (!window._inMainRender) renderer.shadowMap.needsUpdate = true;
     if (window._shadowFlagsDirty) {
@@ -2863,8 +2898,12 @@ function _buildRoomDoorMesh(rg, pose) {
     }
 
     _placeOnRoomWall(group, pose.wall, pose.cx, pose.cz);
+    group.userData.roomWall = pose.wall;
     group.traverse(function(child) {
-        if (child.isMesh) child.userData.roomProp = propId;
+        if (child.isMesh) {
+            child.userData.roomProp = propId;
+            child.userData.roomWall = pose.wall;
+        }
     });
     rg.add(group);
     return group;
@@ -2916,8 +2955,12 @@ function _buildRoomWindowMeshes(rg) {
         }
 
         _placeOnRoomWall(group, p.wall, p.cx, p.cz);
+        group.userData.roomWall = p.wall;
         group.traverse(function(child) {
-            if (child.isMesh) child.userData.roomProp = p.id;
+            if (child.isMesh) {
+                child.userData.roomProp = p.id;
+                child.userData.roomWall = p.wall;
+            }
         });
         rg.add(group);
         window._roomWindowMeshes.push(group);
