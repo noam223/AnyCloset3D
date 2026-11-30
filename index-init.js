@@ -386,6 +386,52 @@
                     } else {
                         window._roomExtraCabinets = [];
                     }
+                    // Room furniture visibility + poses (bed/chair/desk/custom)
+                    var rf = snap.roomFurniture || {};
+                    window._bedVisible = rf.bedVisible !== false;
+                    window._chairVisible = rf.chairVisible !== false;
+                    window._nightstandVisible = !!rf.nightstandVisible;
+                    window._roomDeskVisible = !!rf.roomDeskVisible;
+                    if (rf.bedPos && typeof rf.bedPos.x === 'number' && typeof rf.bedPos.z === 'number') {
+                        window._bedPos = { x: rf.bedPos.x, z: rf.bedPos.z };
+                    }
+                    if (typeof rf.bedRotation === 'number') window._bedRotation = rf.bedRotation;
+                    if (typeof rf.bedWidthCm === 'number' && rf.bedWidthCm > 0) window._bedWidthCm = rf.bedWidthCm;
+                    if (rf.chairPosOverride && typeof rf.chairPosOverride.x === 'number') {
+                        window._chairPosOverride = {
+                            x: rf.chairPosOverride.x,
+                            z: rf.chairPosOverride.z,
+                            rotation: Number(rf.chairPosOverride.rotation) || 0
+                        };
+                    } else if (Object.prototype.hasOwnProperty.call(rf, 'chairPosOverride') && rf.chairPosOverride === null) {
+                        window._chairPosOverride = null;
+                    }
+                    if (typeof rf.chairVariantIdx === 'number' && rf.chairVariantIdx >= 0) {
+                        window._chairVariantIdx = rf.chairVariantIdx;
+                    }
+                    if (rf.nightstandPos && typeof rf.nightstandPos.x === 'number') {
+                        window._nightstandPos = { x: rf.nightstandPos.x, z: rf.nightstandPos.z };
+                    }
+                    if (typeof rf.nightstandRotation === 'number') window._nightstandRotation = rf.nightstandRotation;
+                    if (rf.roomDeskPos && typeof rf.roomDeskPos.x === 'number') {
+                        window._roomDeskPos = { x: rf.roomDeskPos.x, z: rf.roomDeskPos.z };
+                    }
+                    if (typeof rf.roomDeskRotation === 'number') window._roomDeskRotation = rf.roomDeskRotation;
+                    if (Array.isArray(rf.customRoomItems)) {
+                        window._customRoomItems = rf.customRoomItems.filter(function(it) { return it && it.id; }).map(function(it) {
+                            return {
+                                id: String(it.id), name: String(it.name || 'פריט'),
+                                w: Number(it.w) || 80, d: Number(it.d) || 40, h: Number(it.h) || 50,
+                                x: Number(it.x) || 0, z: Number(it.z) || 0,
+                                rotation: Number(it.rotation) || 0, color: it.color
+                            };
+                        });
+                        window._customRoomItemSeq = window._customRoomItems.reduce(function(mx, it) {
+                            var m = String(it.id).match(/^custom-(\d+)$/);
+                            return m ? Math.max(mx, parseInt(m[1], 10) || 0) : mx;
+                        }, 0);
+                    }
+                    if (typeof window._updateRoomPropsUI === 'function') window._updateRoomPropsUI();
                     // Restore closure panel settings
                     window._closureEnabled    = true;
                     window._closureWidth      = snap.closureWidth      || 1.8;
@@ -541,6 +587,17 @@
     var _autoSaveTimer  = null;
     var _livePushTimer  = null;
 
+    // Debounced project save without touching undo history (room furniture toggles, etc.)
+    window._scheduleProjectSave = function() {
+        if (!window._currentProjectId) return;
+        clearTimeout(_autoSaveTimer);
+        _autoSaveTimer = setTimeout(function() { _doSave('AutoSave'); }, 1200);
+        if (window._currentShareToken) {
+            clearTimeout(_livePushTimer);
+            _livePushTimer = setTimeout(function() { _doSave('LivePush'); }, 800);
+        }
+    };
+
     // Helper: build a lightweight snapshot of current state
     function _lightCartSpecForSave(spec) {
         if (!spec) return spec;
@@ -683,6 +740,31 @@
                     rotation: p.rotation || 0
                 };
             }),
+            roomFurniture: {
+                bedVisible: window._bedVisible !== false,
+                chairVisible: window._chairVisible !== false,
+                nightstandVisible: !!window._nightstandVisible,
+                roomDeskVisible: !!window._roomDeskVisible,
+                bedPos: window._bedPos ? { x: Number(window._bedPos.x) || 0, z: Number(window._bedPos.z) || 0 } : null,
+                bedRotation: Number(window._bedRotation) || 0,
+                bedWidthCm: Number(window._bedWidthCm) || 160,
+                chairPosOverride: window._chairPosOverride
+                    ? { x: Number(window._chairPosOverride.x) || 0, z: Number(window._chairPosOverride.z) || 0, rotation: Number(window._chairPosOverride.rotation) || 0 }
+                    : null,
+                chairVariantIdx: Number(window._chairVariantIdx) || 0,
+                nightstandPos: window._nightstandPos ? { x: Number(window._nightstandPos.x) || 0, z: Number(window._nightstandPos.z) || 0 } : null,
+                nightstandRotation: Number(window._nightstandRotation) || 0,
+                roomDeskPos: window._roomDeskPos ? { x: Number(window._roomDeskPos.x) || 0, z: Number(window._roomDeskPos.z) || 0 } : null,
+                roomDeskRotation: Number(window._roomDeskRotation) || 0,
+                customRoomItems: Array.isArray(window._customRoomItems)
+                    ? window._customRoomItems.map(function(it) {
+                        return {
+                            id: it.id, name: it.name, w: it.w, d: it.d, h: it.h,
+                            x: it.x, z: it.z, rotation: it.rotation || 0, color: it.color
+                        };
+                    })
+                    : []
+            },
             closureEnabled:    (window._closureEnabled !== undefined) ? window._closureEnabled : true,
             closureWidth:      window._closureWidth      || 1.8,
             closureWidthRight: window._closureWidthRight || 1.8,

@@ -3448,8 +3448,14 @@ window._cycleBedWidth = function() {
     if (typeof window._updateBedHandles === 'function') window._updateBedHandles();
 };
 
+function _markRoomFurnitureDirty() {
+    window._isDirty = true;
+    if (typeof window._scheduleProjectSave === 'function') window._scheduleProjectSave();
+}
+
 window._toggleBedVisible = function() {
     window._bedVisible = !window._bedVisible;
+    _markRoomFurnitureDirty();
     if (typeof window._roomPlanFurnitureChanged === 'function') {
         window._roomPlanFurnitureChanged();
     } else {
@@ -3461,6 +3467,7 @@ window._toggleBedVisible = function() {
 
 window._toggleChairVisible = function() {
     window._chairVisible = !window._chairVisible;
+    _markRoomFurnitureDirty();
     if (typeof window._roomPlanFurnitureChanged === 'function') {
         window._roomPlanFurnitureChanged();
     } else {
@@ -3471,6 +3478,7 @@ window._toggleChairVisible = function() {
 
 window._toggleNightstandVisible = function() {
     window._nightstandVisible = !window._nightstandVisible;
+    _markRoomFurnitureDirty();
     if (typeof window._roomPlanFurnitureChanged === 'function') {
         window._roomPlanFurnitureChanged();
     } else if (typeof _buildRoom === 'function') {
@@ -3481,6 +3489,7 @@ window._toggleNightstandVisible = function() {
 
 window._toggleRoomDeskVisible = function() {
     window._roomDeskVisible = !window._roomDeskVisible;
+    _markRoomFurnitureDirty();
     if (typeof window._roomPlanFurnitureChanged === 'function') {
         window._roomPlanFurnitureChanged();
     } else if (typeof _buildRoom === 'function') {
