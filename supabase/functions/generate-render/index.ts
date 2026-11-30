@@ -76,6 +76,30 @@ function editPrompt(instruction: string): string {
     '- ללא טקסט, לוגו או סימני מים.';
 }
 
+/** Narrow/compact cabinets: side-by-side diptych. Wide cabinets: stack top/bottom to keep landscape panels. */
+function preferSideBySideDiptych(spec: Record<string, unknown>): boolean {
+  const w = Number(spec.widthCm) || 0;
+  const doors = Number(spec.doorCount) || 0;
+  const cols = Number(spec.columns) || 0;
+  if (w > 0 && w <= 240) return true;
+  if (doors > 0 && doors <= 4 && (w === 0 || w <= 280)) return true;
+  if (cols > 0 && cols <= 4 && (w === 0 || w <= 260)) return true;
+  return false;
+}
+
+function diptychMission(spec: Record<string, unknown>): string {
+  if (preferSideBySideDiptych(spec)) {
+    return 'משימה: צור תמונה פוטוריאליסטית אחת בלבד — דיפטיך אופקי (זה לצד זה) של אותו ארון בחדר אמיתי:\n' +
+      '- החצי השמאלי (50%): דלתות/חזיתות סגורות, מזווית מצלמה זהה לייחוס זווית 2.\n' +
+      '- החצי הימני (50%): אותה זווית מצלמה בדיוק, בלי דלתות; מבנה פנימי לפי ייחוס החזית הפתוחה — לא לפי זווית צד.\n' +
+      'שני החצאים באותה סביבה ותאורה. חלוקה אנכית מדויקת באמצע. הארון צר יחסית — סידור זה-ליד-זה מתאים. בלי מסגרת, בלי טקסט, בלי פס מפריד עבה.';
+  }
+  return 'משימה: צור תמונה פוטוריאליסטית אחת בלבד — דיפטיך אנכי (אחת מעל השנייה) של אותו ארון בחדר אמיתי, ביחס landscape רחב:\n' +
+    '- החצי העליון (50%): דלתות/חזיתות סגורות, מזווית מצלמה זהה לייחוס זווית 2.\n' +
+    '- החצי התחתון (50%): אותה זווית מצלמה בדיוק, בלי דלתות; מבנה פנימי לפי ייחוס החזית הפתוחה — לא לפי זווית צד.\n' +
+    'שני החצאים באותה סביבה, תאורה וזווית. חלוקה אופקית מדויקת באמצע הגובה. הארון רחב — אל תסדר זה ליד זה (כופה ריבוע). בלי מסגרת, בלי טקסט, בלי פס מפריד עבה.';
+}
+
 function buildDefaultPrompt(
   spec: Record<string, unknown>,
   hex_color: string | undefined,
@@ -118,10 +142,7 @@ function buildDefaultPrompt(
 
   const angleRef = hasOpenImage ? '3' : '2';
   const mission = hasOpenImage
-    ? 'משימה: צור תמונה פוטוריאליסטית אחת בלבד — דיפטיך אנכי (אחת מעל השנייה) של אותו ארון בחדר אמיתי, ביחס landscape רחב:\n' +
-      '- החצי העליון (50%): דלתות/חזיתות סגורות, מזווית מצלמה זהה לייחוס זווית 2.\n' +
-      '- החצי התחתון (50%): אותה זווית מצלמה בדיוק, בלי דלתות; מבנה פנימי לפי ייחוס החזית הפתוחה — לא לפי זווית צד.\n' +
-      'שני החצאים באותה סביבה, תאורה וזווית. חלוקה אופקית מדויקת באמצע הגובה. כל פאנל נשאר landscape — אל תסדר אותם זה ליד זה (זה כופה ריבוע). בלי מסגרת, בלי טקסט, בלי פס מפריד עבה.'
+    ? diptychMission(spec)
     : 'משימה: צור תמונה פוטוריאליסטית אחת (צילום אדריכלי פנים) של אותו ארון בדיוק, מותקן בסביבה אמיתית, מזווית מצלמה זהה לייחוס (2).';
 
   return imagesIntro + '\n\n' +
@@ -278,10 +299,13 @@ serve(async (req) => {
       : '';
 
     // One Gemini image: closed|open diptych when open refs exist (single generation = one quota)
+    const sideBySide = hasOpenImage && preferSideBySideDiptych(spec);
     const finalInstructions = hasOpenImage
-      ? (instructions + '\n\n---\nחובה: החזר תמונה אחת בלבד — דיפטיך אנכי (עליון/תחתון), landscape.\n' +
-        'למעלה = דלתות סגורות מזווית 2. למטה = אותה זווית בלי דלתות (מבנה פנימי לפי חזית פתוחה).\n' +
-        'אל תסדר זה ליד זה. אל תחזיר שני קבצי תמונה נפרדים.')
+      ? (instructions + '\n\n---\nחובה: החזר תמונה אחת בלבד — ' +
+        (sideBySide
+          ? 'דיפטיך אופקי (שמאל/ימין).\nשמאל = דלתות סגורות מזווית 2. ימין = אותה זווית בלי דלתות (מבנה פנימי לפי חזית פתוחה).\n'
+          : 'דיפטיך אנכי (עליון/תחתון), landscape.\nלמעלה = דלתות סגורות מזווית 2. למטה = אותה זווית בלי דלתות (מבנה פנימי לפי חזית פתוחה).\nאל תסדר זה ליד זה.\n') +
+        'אל תחזיר שני קבצי תמונה נפרדים.')
       : instructions;
 
     parts.push({ text: '\n\n' + finalInstructions + proNote });
