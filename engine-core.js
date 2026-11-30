@@ -219,6 +219,12 @@ window._applyLighting = function(name) {
 /** Called every drawn frame: follows the room being shown/hidden without touching each toggle path. */
 window._syncRoomLighting = function() {
     if (_roomLightingWanted() !== !!window._roomLightActive) window._applyLighting(window._lightPresetName || 'studio');
+    // Room on/off nudges wood sheen (env intensity) — only when the flag flips
+    const roomOn = !!window._roomVisible;
+    if (window._texEnvRoomBoost !== roomOn) {
+        window._texEnvRoomBoost = roomOn;
+        if (typeof window._syncTexturedMatEnvIntensity === 'function') window._syncTexturedMatEnvIntensity();
+    }
 };
 /** Spot positions in room coordinates → world (room group already placed). */
 function _placeRoomSpots(rg, pts) {
@@ -767,6 +773,7 @@ window._rebuildHdrEnvMap = function() {
     const envMap = window._hdrPmremGen.fromEquirectangular(rotated).texture;
     window._hdrEnvMap = envMap;
 
+    if (typeof window._polishAllTexturedMaterials === 'function') window._polishAllTexturedMaterials();
     if (typeof buildCabinet === 'function') buildCabinet();
 };
 
@@ -4136,6 +4143,121 @@ window._syncTambourPalette = function(palette) {
 
 const textureLoader = new THREE.TextureLoader();
 
+// ── Textured cabinet materials: env sheen + soft bump from albedo (no extra PBR files) ──
+const _TEX_ENV_BASE = 0.35;
+const _TEX_ENV_ROOM = 0.5;
+const _bumpFromAlbedoCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+
+function _bumpFromAlbedo(map) {
+    if (!map || !map.image || !(map.image.width > 0)) return null;
+    if (_bumpFromAlbedoCache && _bumpFromAlbedoCache.has(map)) return _bumpFromAlbedoCache.get(map);
+    try {
+        const img = map.image;
+        const w = Math.min(img.width || 256, 512);
+        const h = Math.min(img.height || 256, 512);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(img, 0, 0, w, h);
+        const data = ctx.getImageData(0, 0, w, h);
+        const d = data.data;
+        for (let i = 0; i < d.length; i += 4) {
+            const y = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0;
+            d[i] = d[i + 1] = d[i + 2] = y;
+        }
+        ctx.putImageData(data, 0, 0);
+        const bump = new THREE.CanvasTexture(canvas);
+        bump.wrapS = map.wrapS;
+        bump.wrapT = map.wrapT;
+        if (map.repeat) bump.repeat.copy(map.repeat);
+        bump.anisotropy = map.anisotropy || 1;
+        bump.needsUpdate = true;
+        if (_bumpFromAlbedoCache) _bumpFromAlbedoCache.set(map, bump);
+        return bump;
+    } catch (e) {
+        return null;
+    }
+}
+
+/**
+ * Soft lacquer look for albedo-only wood/melamine: env reflections + bump from the color map.
+ * Finish-aware mats (bluran gloss etc.) keep their roughness when already < 0.65.
+ */
+window._polishTexturedMaterial = function(mat, opts) {
+    if (!mat || !mat.map) return mat;
+    opts = opts || {};
+    const map = mat.map;
+    try {
+        const aniso = (typeof renderer !== 'undefined' && renderer.capabilities)
+            ? renderer.capabilities.getMaxAnisotropy() : 8;
+        map.anisotropy = Math.max(map.anisotropy || 1, aniso);
+        if (typeof THREE !== 'undefined' && THREE.sRGBEncoding !== undefined) {
+            map.encoding = THREE.sRGBEncoding;
+        }
+    } catch (e) { /* ignore */ }
+
+    const env = window._hdrEnvMap || window._studioEnvMap || null;
+    if (env) mat.envMap = env;
+    const roomOn = !!window._roomVisible;
+    mat.envMapIntensity = roomOn
+        ? (opts.envRoom != null ? opts.envRoom : _TEX_ENV_ROOM)
+        : (opts.envBase != null ? opts.envBase : _TEX_ENV_BASE);
+
+    if (opts.roughness != null) mat.roughness = opts.roughness;
+    else if (!(mat.roughness < 0.65)) mat.roughness = 0.55;
+    if (opts.metalness != null) mat.metalness = opts.metalness;
+    else if (!(mat.metalness > 0)) mat.metalness = 0.02;
+
+    const bumpScale = opts.bumpScale != null ? opts.bumpScale : 0.015;
+    const applyBump = function() {
+        const bump = _bumpFromAlbedo(map);
+        if (!bump) return;
+        mat.bumpMap = bump;
+        mat.bumpScale = bumpScale;
+        mat.needsUpdate = true;
+    };
+    if (map.image && map.image.width) {
+        applyBump();
+    } else {
+        let tries = 0;
+        const poll = function() {
+            if (map.image && map.image.width) { applyBump(); return; }
+            if (++tries < 50) setTimeout(poll, 100);
+        };
+        if (map.image && typeof map.image.addEventListener === 'function') {
+            map.image.addEventListener('load', applyBump, { once: true });
+        }
+        setTimeout(poll, 50);
+    }
+
+    if (!mat.userData) mat.userData = {};
+    mat.userData._texturedPolished = true;
+    mat.needsUpdate = true;
+    return mat;
+};
+
+window._polishAllTexturedMaterials = function() {
+    Object.keys(materials).forEach(function(k) {
+        const m = materials[k];
+        if (m && m.map) window._polishTexturedMaterial(m);
+    });
+};
+
+/** Room view: slightly stronger env sheen on polished textured mats. */
+window._syncTexturedMatEnvIntensity = function() {
+    const roomOn = !!window._roomVisible;
+    const inten = roomOn ? _TEX_ENV_ROOM : _TEX_ENV_BASE;
+    const env = window._hdrEnvMap || window._studioEnvMap || null;
+    Object.keys(materials).forEach(function(k) {
+        const m = materials[k];
+        if (!m || !m.map || !m.userData || !m.userData._texturedPolished) return;
+        if (env && m.envMap !== env) m.envMap = env;
+        m.envMapIntensity = inten;
+    });
+};
+
 window._bluranMatKey = function(colorId) {
     return 'bluran_' + String(colorId || '').replace(/[^a-zA-Z0-9]/g, '_');
 };
@@ -4169,6 +4291,7 @@ window._registerBluranMaterial = function(colorOrId, hexMaybe) {
                 roughness: props.roughness,
                 metalness: props.metalness
             });
+            window._polishTexturedMaterial(materials[key]);
         }
     } else {
         const threeColor = new THREE.Color(color.hex || '#cccccc');
@@ -4228,6 +4351,7 @@ window._registerFormexMaterial = function(colorOrId, hexMaybe) {
                 roughness: props.roughness,
                 metalness: props.metalness
             });
+            window._polishTexturedMaterial(materials[key]);
         }
     } else {
         const threeColor = new THREE.Color(color.hex || '#cccccc');
@@ -4267,17 +4391,19 @@ const textureNames = ['2020', '2024', 'H1367', 'H1307', 'H1227', 'A427', '2025',
 
 textureNames.forEach(name => {
     const tex = textureLoader.load(`textures/${name}.jpg?v=20260914fix`);
-    tex.wrapS = THREE.RepeatWrapping; 
+    tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(1, 1); 
-    materials[name] = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
+    tex.repeat.set(1, 1);
+    materials[name] = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.02 });
+    window._polishTexturedMaterial(materials[name], { roughness: 0.55, metalness: 0.02 });
 });
 (window.EGGER_EXTRA_COLORS || []).forEach(c => {
     const tex = textureLoader.load(c.img);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1, 1);
-    materials[c.key] = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
+    materials[c.key] = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.02 });
+    window._polishTexturedMaterial(materials[c.key], { roughness: 0.55, metalness: 0.02 });
 });
 
 const edgeMat = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.15 });
