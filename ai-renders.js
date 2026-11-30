@@ -21,6 +21,7 @@ window._initAiRenders = async function() {
     _injectStyles();
     _injectPanel();
     _injectToolbarBtn();
+    _injectCamCaptureTool();
     _injectLightbox();
 };
 
@@ -39,6 +40,199 @@ function _injectToolbarBtn() {
     var roomBtn = document.getElementById('btn-room-plan');
     if (roomBtn && roomBtn.parentNode === toolbar) toolbar.insertBefore(btn, roomBtn);
     else toolbar.appendChild(btn);
+}
+
+// ── Camera-angle capture (3 slots → copy JSON for AI pose tuning) ───────────
+var _camCapturePoses = { front: null, left: null, right: null };
+var _CAM_CAPTURE_SLOTS = [
+    { key: 'front', label: 'חזית', hint: 'מבט חזית ישר לארון' },
+    { key: 'left',  label: 'שמאל 3D', hint: 'זווית אלכסונית משמאל' },
+    { key: 'right', label: 'ימין 3D', hint: 'זווית אלכסונית מימין' }
+];
+
+function _injectCamCaptureTool() {
+    var toolbar = document.querySelector('.top-controls');
+    if (!toolbar || document.getElementById('btn-cam-capture')) return;
+
+    var btn = document.createElement('button');
+    btn.id = 'btn-cam-capture';
+    btn.className = 'view-btn';
+    btn.title = 'צלם 3 זוויות מצלמה להדמיה — העתק JSON';
+    btn.innerHTML = '<i class="fa-solid fa-camera"></i> <span style="font-size:0.82rem;">זוויות</span>';
+    btn.onclick = window._toggleCamCapturePanel;
+
+    var aiBtn = document.getElementById('btn-ai-render');
+    if (aiBtn && aiBtn.parentNode === toolbar) toolbar.insertBefore(btn, aiBtn);
+    else {
+        var roomBtn = document.getElementById('btn-room-plan');
+        if (roomBtn && roomBtn.parentNode === toolbar) toolbar.insertBefore(btn, roomBtn);
+        else toolbar.appendChild(btn);
+    }
+
+    if (document.getElementById('cam-capture-panel')) return;
+    var panel = document.createElement('div');
+    panel.id = 'cam-capture-panel';
+    panel.className = 'cam-capture-panel';
+    panel.innerHTML =
+        '<div class="cam-capture-header">' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+                '<i class="fa-solid fa-camera" style="color:#0ea5e9;"></i>' +
+                '<span style="font-weight:700;font-size:0.95rem;">צילום 3 זוויות להדמיה</span>' +
+            '</div>' +
+            '<button type="button" onclick="window._toggleCamCapturePanel(false)" style="background:none;border:none;cursor:pointer;color:#94a3b8;font-size:1.05rem;padding:4px;" title="סגור">' +
+                '<i class="fa-solid fa-xmark"></i>' +
+            '</button>' +
+        '</div>' +
+        '<p class="cam-capture-help">מקמו את המצלמה בזווית הרצויה, לחצו «צלם», עברו לזווית הבאה. בסיום העתיקו את ה-JSON ושלחו בצ׳אט.</p>' +
+        '<div id="cam-capture-slots" class="cam-capture-slots"></div>' +
+        '<textarea id="cam-capture-json" class="cam-capture-json" readonly rows="8" placeholder="הזוויות יופיעו כאן אחרי הצילום..."></textarea>' +
+        '<div class="cam-capture-actions">' +
+            '<button type="button" class="cam-capture-copy" onclick="window._copyCamCaptureJson()"><i class="fa-solid fa-copy"></i> העתק JSON</button>' +
+            '<button type="button" class="cam-capture-clear" onclick="window._clearCamCapturePoses()">נקה</button>' +
+        '</div>' +
+        '<div id="cam-capture-toast" class="cam-capture-toast" style="display:none;"></div>';
+    document.body.appendChild(panel);
+    _renderCamCaptureSlots();
+}
+
+function _snapshotLiveCameraPose() {
+    var cam = window.camera;
+    var ctrl = window.controls;
+    if (!cam || !ctrl) return null;
+    var round = function(n) { return Math.round(n * 100) / 100; };
+    return {
+        camPos: [round(cam.position.x), round(cam.position.y), round(cam.position.z)],
+        camTarget: [round(ctrl.target.x), round(ctrl.target.y), round(ctrl.target.z)],
+        fov: cam.fov != null ? round(cam.fov) : null
+    };
+}
+
+function _camCaptureJsonText() {
+    var out = {
+        note: 'AI הדמיה camera poses — paste back to the agent',
+        capturedAt: new Date().toISOString(),
+        cabinet: {
+            width: (typeof state !== 'undefined' && state.width) || null,
+            height: (typeof state !== 'undefined' && (state.globalHeight || state.height)) || null,
+            depth: (typeof state !== 'undefined' && state.depth) || null,
+            presetId: (typeof state !== 'undefined' && state.presetId) || null
+        },
+        poses: {
+            front: _camCapturePoses.front,
+            left: _camCapturePoses.left,
+            right: _camCapturePoses.right
+        },
+        currentHardcoded: {
+            front: 'computed: (0, H/2, H*2.5) → (0, H/2, 0)',
+            left: { camPos: [-291, 185, 511], camTarget: 'H/2 on Y' },
+            right: { camPos: [344, 178, 368], camTarget: 'H/2 on Y' }
+        }
+    };
+    return JSON.stringify(out, null, 2);
+}
+
+function _refreshCamCaptureJson() {
+    var ta = document.getElementById('cam-capture-json');
+    if (ta) ta.value = _camCaptureJsonText();
+    _renderCamCaptureSlots();
+}
+
+function _renderCamCaptureSlots() {
+    var host = document.getElementById('cam-capture-slots');
+    if (!host) return;
+    host.innerHTML = '';
+    _CAM_CAPTURE_SLOTS.forEach(function(slot) {
+        var pose = _camCapturePoses[slot.key];
+        var row = document.createElement('div');
+        row.className = 'cam-capture-slot' + (pose ? ' has-pose' : '');
+        var preview = pose
+            ? ('pos [' + pose.camPos.join(', ') + '] → [' + pose.camTarget.join(', ') + ']')
+            : 'עדיין לא צולם';
+        row.innerHTML =
+            '<div class="cam-capture-slot-main">' +
+                '<div class="cam-capture-slot-title">' +
+                    '<strong>' + slot.label + '</strong>' +
+                    '<span class="cam-capture-slot-hint">' + slot.hint + '</span>' +
+                '</div>' +
+                '<div class="cam-capture-slot-preview">' + preview + '</div>' +
+            '</div>' +
+            '<button type="button" class="cam-capture-shot" data-slot="' + slot.key + '" title="צלם את הזווית הנוכחית">' +
+                '<i class="fa-solid fa-camera"></i> צלם' +
+            '</button>';
+        host.appendChild(row);
+    });
+    host.querySelectorAll('.cam-capture-shot').forEach(function(b) {
+        b.addEventListener('click', function() {
+            window._captureCamSlot(b.getAttribute('data-slot'));
+        });
+    });
+}
+
+window._toggleCamCapturePanel = function(force) {
+    var panel = document.getElementById('cam-capture-panel');
+    var btn = document.getElementById('btn-cam-capture');
+    if (!panel) return;
+    var open = (force === true) ? true : (force === false) ? false : !panel.classList.contains('open');
+    panel.classList.toggle('open', open);
+    if (btn) btn.classList.toggle('active', open);
+    if (open) {
+        // Free orbit while framing reference shots for AI renders
+        window._orbitFree = true;
+        if (window.controls) window.controls.enableRotate = true;
+        if (typeof document !== 'undefined' && document.body) document.body.classList.add('orbit-free');
+        _refreshCamCaptureJson();
+    }
+};
+
+window._captureCamSlot = function(key) {
+    if (!_camCapturePoses.hasOwnProperty(key)) return;
+    var pose = _snapshotLiveCameraPose();
+    if (!pose) {
+        _camCaptureToast('אין מצלמה פעילה', true);
+        return;
+    }
+    // Free orbit so the user can frame freely before each shot
+    if (typeof window._orbitFree !== 'undefined') window._orbitFree = true;
+    if (window.controls) window.controls.enableRotate = true;
+    _camCapturePoses[key] = pose;
+    _refreshCamCaptureJson();
+    var label = (_CAM_CAPTURE_SLOTS.find(function(s) { return s.key === key; }) || {}).label || key;
+    _camCaptureToast('נשמרה זווית «' + label + '»');
+};
+
+window._clearCamCapturePoses = function() {
+    _camCapturePoses = { front: null, left: null, right: null };
+    _refreshCamCaptureJson();
+    _camCaptureToast('נוקו כל הזוויות');
+};
+
+window._copyCamCaptureJson = async function() {
+    var text = _camCaptureJsonText();
+    var ta = document.getElementById('cam-capture-json');
+    if (ta) ta.value = text;
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+        } else if (ta) {
+            ta.focus();
+            ta.select();
+            document.execCommand('copy');
+        }
+        _camCaptureToast('הועתק ללוח — אפשר להדביק בצ׳אט');
+    } catch (e) {
+        if (ta) { ta.focus(); ta.select(); }
+        _camCaptureToast('ההעתקה נכשלה — סמנו ידנית בתיבה והעתיקו', true);
+    }
+};
+
+function _camCaptureToast(msg, isErr) {
+    var el = document.getElementById('cam-capture-toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.display = 'block';
+    el.style.color = isErr ? '#dc2626' : '#0369a1';
+    clearTimeout(el._t);
+    el._t = setTimeout(function() { el.style.display = 'none'; }, 2600);
 }
 
 // ── Side panel ────────────────────────────────────────────────────────────────
@@ -1275,6 +1469,63 @@ function _injectStyles() {
             display: flex; align-items: center; gap: 5px;
         }
         #btn-ai-render:hover { background: linear-gradient(135deg,#f3e8ff,#ede9fe) !important; }
+
+        #btn-cam-capture {
+            background: linear-gradient(135deg,#f0f9ff,#e0f2fe) !important;
+            color: #0284c7 !important; border: 1.5px solid #bae6fd !important;
+            display: flex; align-items: center; gap: 5px;
+        }
+        #btn-cam-capture:hover, #btn-cam-capture.active {
+            background: linear-gradient(135deg,#e0f2fe,#bae6fd) !important;
+        }
+
+        .cam-capture-panel {
+            position: fixed; top: 64px; left: 16px; width: min(420px, calc(100vw - 32px));
+            z-index: 9200; display: none; flex-direction: column; gap: 10px;
+            background: rgba(255,255,255,0.98); border: 1px solid #e2e8f0; border-radius: 14px;
+            box-shadow: 0 12px 40px rgba(15,23,42,0.18); padding: 14px 14px 12px; direction: rtl;
+            font-family: inherit;
+        }
+        .cam-capture-panel.open { display: flex; }
+        .cam-capture-header { display: flex; align-items: center; justify-content: space-between; }
+        .cam-capture-help { margin: 0; font-size: 0.78rem; color: #64748b; line-height: 1.45; }
+        .cam-capture-slots { display: flex; flex-direction: column; gap: 8px; }
+        .cam-capture-slot {
+            display: flex; align-items: center; gap: 10px; padding: 10px;
+            border: 1.5px solid #e2e8f0; border-radius: 10px; background: #f8fafc;
+        }
+        .cam-capture-slot.has-pose { border-color: #7dd3fc; background: #f0f9ff; }
+        .cam-capture-slot-main { flex: 1; min-width: 0; }
+        .cam-capture-slot-title { display: flex; flex-direction: column; gap: 2px; }
+        .cam-capture-slot-title strong { font-size: 0.88rem; color: #0f172a; }
+        .cam-capture-slot-hint { font-size: 0.72rem; color: #94a3b8; }
+        .cam-capture-slot-preview {
+            margin-top: 4px; font-size: 0.7rem; color: #475569; font-family: ui-monospace, monospace;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; text-align: left;
+        }
+        .cam-capture-shot {
+            flex-shrink: 0; padding: 8px 12px; border-radius: 8px; border: none; cursor: pointer;
+            background: linear-gradient(135deg,#0ea5e9,#0284c7); color: #fff; font-weight: 700;
+            font-size: 0.8rem; font-family: inherit; display: flex; align-items: center; gap: 6px;
+        }
+        .cam-capture-shot:hover { filter: brightness(1.06); }
+        .cam-capture-json {
+            width: 100%; box-sizing: border-box; border: 1.5px solid #e2e8f0; border-radius: 10px;
+            padding: 8px 10px; font-size: 0.72rem; font-family: ui-monospace, monospace;
+            direction: ltr; text-align: left; resize: vertical; background: #0f172a; color: #e2e8f0;
+            min-height: 140px;
+        }
+        .cam-capture-actions { display: flex; gap: 8px; align-items: center; }
+        .cam-capture-copy {
+            flex: 1; padding: 9px 12px; border-radius: 9px; border: none; cursor: pointer;
+            background: linear-gradient(135deg,#0369a1,#0ea5e9); color: #fff; font-weight: 700;
+            font-size: 0.85rem; font-family: inherit; display: flex; align-items: center; justify-content: center; gap: 7px;
+        }
+        .cam-capture-clear {
+            padding: 9px 12px; border-radius: 9px; border: 1.5px solid #e2e8f0; background: #fff;
+            color: #64748b; font-family: inherit; cursor: pointer; font-size: 0.82rem;
+        }
+        .cam-capture-toast { font-size: 0.8rem; font-weight: 600; }
     `;
     document.head.appendChild(s);
 }
