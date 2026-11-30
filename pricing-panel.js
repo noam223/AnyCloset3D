@@ -1200,7 +1200,7 @@ var _SYSTEM_COLORS = [
     { key: 'c705', label: '705', hex: '#dbd6c6', brand: 'system', cat: 'solids' },
     { key: 'c3207', label: '3207', hex: '#F7ECD9', brand: 'system', cat: 'solids' },
     { key: 'black_matte', label: 'שחור מט', hex: '#2a2a2a', brand: 'system', cat: 'solids' },
-    { key: '2020', label: '2020', img: 'textures/2020.jpg', brand: 'system', cat: 'textures' },
+    { key: '2020', label: '2020', img: 'textures/2020.jpg?v=20261130up1', brand: 'system', cat: 'textures' },
     { key: '2024', label: '2024', img: 'textures/2024.jpg', brand: 'system', cat: 'textures' },
     { key: 'A427', label: 'A427', img: 'textures/A427.jpg?v=20260914fix', brand: 'system', cat: 'textures' },
     { key: '2025', label: '2025', img: 'textures/2025.jpg', brand: 'system', cat: 'textures' },

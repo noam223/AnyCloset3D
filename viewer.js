@@ -37,7 +37,7 @@ var MATERIAL_LIST = [
     { key: 'c3207',       bg: '#F7ECD9',  label: '3207' },
     { key: 'black_matte', bg: '#2a2a2a',  label: 'שחור מט' },
     // ── Textures ──
-    { key: '2020',  img: 'textures/2020.jpg',  label: '2020' },
+    { key: '2020',  img: 'textures/2020.jpg?v=20261130up1',  label: '2020' },
     { key: '2024',  img: 'textures/2024.jpg',  label: '2024' },
     { key: 'H1367', img: 'textures/H1367.jpg', label: 'H1367' },
     { key: 'H1307', img: 'textures/H1307.jpg', label: 'H1307' },
