@@ -116,11 +116,12 @@ function buildDefaultPrompt(
     closureCeilingNote(),
   ].filter(Boolean);
 
+  const angleRef = hasOpenImage ? '3' : '2';
   const mission = hasOpenImage
-    ? 'משימה: באותה תשובה החזר שתי תמונות פוטוריאליסטיות נפרדות של אותו ארון בחדר אמיתי:\n' +
-      '1) תמונה ראשונה — דלתות סגורות, מזווית מצלמה זהה לייחוס (3).\n' +
-      '2) תמונה שנייה — אותה זווית מצלמה כמו (3), בלי דלתות; המבנה הפנימי לפי ייחוס החזית הפתוחה (2) — לא לפי זווית צד.\n' +
-      'אותה סביבה ותאורה בשתי התמונות. שתי תמונות נפרדות — לא קולאז׳.'
+    ? 'משימה: צור תמונה פוטוריאליסטית אחת בלבד — דיפטיך אופקי (side-by-side) של אותו ארון בחדר אמיתי:\n' +
+      '- החצי השמאלי (50%): דלתות/חזיתות סגורות, מזווית מצלמה זהה לייחוס זווית 2.\n' +
+      '- החצי הימני (50%): אותה זווית מצלמה בדיוק, בלי דלתות; מבנה פנימי לפי ייחוס החזית הפתוחה — לא לפי זווית צד.\n' +
+      'שני החצאים באותה סביבה, תאורה וגובה מצלמה. חלוקה אנכית מדויקת באמצע, בלי מסגרת, בלי טקסט, בלי פס מפריד עבה.'
     : 'משימה: צור תמונה פוטוריאליסטית אחת (צילום אדריכלי פנים) של אותו ארון בדיוק, מותקן בסביבה אמיתית, מזווית מצלמה זהה לייחוס (2).';
 
   return imagesIntro + '\n\n' +
@@ -134,18 +135,10 @@ function buildDefaultPrompt(
     `- ${roomContext(spec.presetId as string)}\n` +
     '- הארון צמוד לקיר, לא חוסם אותו ריהוט אחר.\n' +
     '- תאורה: אור יום רך מחלון בצד, צללים טבעיים, ללא פלאש קשה.\n' +
-    '- זווית מצלמה: זהה לייחוס (2) — לא חזית ישרה ולא זווית אחרת. תחושת עדשת 35mm.\n' +
+    `- זווית מצלמה: זהה לייחוס (${angleRef}) — לא חזית ישרה ולא זווית אחרת. תחושת עדשת 35mm.\n` +
     '- טקסטורות מלמינה/עץ מציאותיות, ללא מראה "רינדור מחשב" או פלסטיקי.';
 }
 
-function openInteriorPrompt(baseInstructions: string): string {
-  return baseInstructions +
-    '\n\n---\nמשימה ממוקדת לתמונה זו בלבד:\n' +
-    '- צור תמונה פוטוריאליסטית אחת מזווית מצלמה זהה לייחוס זווית 2 (תמונה 3).\n' +
-    '- בלי דלתות/חזיתות — הצג את המבנה הפנימי (מדפים, תאים, מגירות פנים) כפי שמופיע בייחוס החזית הפתוחה (תמונה 2).\n' +
-    '- אל תשתמש בזווית צד כבסיס למבנה הפנימי.\n' +
-    '- אותה סביבה ותאורה כמו בתמונת החוץ; רק מצב הדלתות שונה.';
-}
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -284,15 +277,14 @@ serve(async (req) => {
       ? '\n\nמצב PRO (Nano Banana Pro): איכות מקסימלית, פרטים מיקרו-ריאליסטיים בתאורה, טקסטורות ורקע — תוך שמירה מוחלטת על זהות הארון מתמונות הייחוס.'
       : '';
 
-    // Prefer ONE Gemini call for closed + open (saves latency/cost). Fall back to 2nd call if needed.
-    const dualInstructions = hasOpenImage
-      ? (instructions + '\n\n---\nחובה: החזר בדיוק שתי תמונות נפרדות באותה תשובה (שני חלקי image), בסדר הזה:\n' +
-        '1) תמונה ראשונה — דלתות/חזיתות סגורות, מזווית מצלמה זהה לייחוס זווית 2.\n' +
-        '2) תמונה שנייה — אותה זווית מצלמה בדיוק, בלי דלתות; מבנה פנימי לפי ייחוס החזית הפתוחה.\n' +
-        'אותה סביבה ותאורה בשתי התמונות. אל תמזג לשתי סצנות בתוך תמונה אחת.')
+    // One Gemini image: closed|open diptych when open refs exist (single generation = one quota)
+    const finalInstructions = hasOpenImage
+      ? (instructions + '\n\n---\nחובה: החזר תמונה אחת בלבד — דיפטיך אופקי.\n' +
+        'שמאל = דלתות סגורות מזווית 2. ימין = אותה זווית בלי דלתות (מבנה פנימי לפי חזית פתוחה).\n' +
+        'אל תחזיר שתי קבצי תמונה נפרדים.')
       : instructions;
 
-    parts.push({ text: '\n\n' + dualInstructions + proNote });
+    parts.push({ text: '\n\n' + finalInstructions + proNote });
 
     const GEMINI_KEY = Deno.env.get('GEMINI_API_KEY')!;
     const geminiUrl = (model: string) =>
@@ -314,82 +306,48 @@ serve(async (req) => {
       }),
     });
 
-    const extractImages = (geminiData: { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> } }> }) => {
-      const partsOut = geminiData?.candidates?.[0]?.content?.parts || [];
-      return partsOut
-        .filter((p) => p.inlineData?.mimeType?.startsWith('image/') && p.inlineData?.data)
-        .map((p) => `data:${p.inlineData!.mimeType};base64,${p.inlineData!.data}`);
-    };
-
-    const runGeminiForImages = async (requestParts: GeminiPart[]) => {
-      let geminiRes = await callGemini(geminiModel, requestParts);
-      if (!geminiRes.ok && tier === 'standard' && (geminiRes.status === 404 || geminiRes.status === 400)) {
-        console.warn(`${geminiModel} unavailable (${geminiRes.status}): ${await geminiRes.text()} — falling back to ${GEMINI_STANDARD_FALLBACK}`);
-        geminiRes = await callGemini(GEMINI_STANDARD_FALLBACK, requestParts);
-      }
-      if (!geminiRes.ok) {
-        const errText = await geminiRes.text();
-        console.error('Gemini error:', errText);
-        return { error: errText as string, images: [] as string[] };
-      }
-      const geminiData = await geminiRes.json();
-      const images = extractImages(geminiData);
-      if (!images.length) {
-        console.error('No image part in Gemini response:', JSON.stringify(geminiData));
-        return { error: 'No image returned', details: geminiData, images: [] as string[] };
-      }
-      return { images };
-    };
-
-    const primaryBatch = await runGeminiForImages(parts);
-    if (!primaryBatch.images.length) {
-      return json({ error: 'Gemini API error', details: primaryBatch.error || primaryBatch.details }, 502);
+    let geminiRes = await callGemini(geminiModel, parts);
+    if (!geminiRes.ok && tier === 'standard' && (geminiRes.status === 404 || geminiRes.status === 400)) {
+      console.warn(`${geminiModel} unavailable (${geminiRes.status}): ${await geminiRes.text()} — falling back to ${GEMINI_STANDARD_FALLBACK}`);
+      geminiRes = await callGemini(GEMINI_STANDARD_FALLBACK, parts);
+    }
+    if (!geminiRes.ok) {
+      const errText = await geminiRes.text();
+      console.error('Gemini error:', errText);
+      return json({ error: 'Gemini API error', details: errText }, 502);
     }
 
-    let primaryBase64 = primaryBatch.images[0];
-    let openBase64: string | null = hasOpenImage && primaryBatch.images.length >= 2
-      ? primaryBatch.images[1]
-      : null;
-
-    // Fallback: model returned only one image — second dedicated call for open interior
-    if (hasOpenImage && !openBase64) {
-      console.warn('[generate-render] dual call returned 1 image — falling back to open-interior call');
-      const openParts = buildBaseParts();
-      appendExtras(openParts);
-      openParts.push({ text: '\n\n' + openInteriorPrompt(instructions) + proNote });
-      const openResult = await runGeminiForImages(openParts);
-      if (openResult.images[0]) openBase64 = openResult.images[0];
-      else console.warn('[generate-render] open-interior image failed:', openResult.error);
+    const geminiData = await geminiRes.json();
+    const imagePart = geminiData?.candidates?.[0]?.content?.parts?.find(
+      (p: { inlineData?: { mimeType?: string } }) => p.inlineData?.mimeType?.startsWith('image/')
+    );
+    if (!imagePart) {
+      console.error('No image part in Gemini response:', JSON.stringify(geminiData));
+      return json({ error: 'No image returned from Gemini', details: geminiData }, 502);
     }
+
+    const resultBase64 = `data:${imagePart.inlineData.mimeType};base64,${imagePart.inlineData.data}`;
 
     // ── 5. Upload to Cloudinary ──────────────────────────────────────────────
     const UPLOAD_PRESET = Deno.env.get('CLOUDINARY_UPLOAD_PRESET') ?? 'ai_renders';
 
-    const uploadBase64 = async (dataUrl: string) => {
-      const formData = new FormData();
-      formData.append('file', dataUrl);
-      formData.append('upload_preset', UPLOAD_PRESET);
-      formData.append('folder', 'ai_renders');
-      const cloudRes = await fetch(
-        `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`,
-        { method: 'POST', body: formData }
-      );
-      if (!cloudRes.ok) {
-        const errText = await cloudRes.text();
-        console.error('Cloudinary error:', errText);
-        return null;
-      }
-      const { secure_url: uploadedUrl } = await cloudRes.json();
-      return isTrial ? String(uploadedUrl).replace('/upload/', TRIAL_WATERMARK) : uploadedUrl;
-    };
+    const formData = new FormData();
+    formData.append('file', resultBase64);
+    formData.append('upload_preset', UPLOAD_PRESET);
+    formData.append('folder', 'ai_renders');
 
-    const secure_url = await uploadBase64(primaryBase64);
-    if (!secure_url) return json({ error: 'Cloudinary upload failed' }, 502);
-
-    let openUrl: string | null = null;
-    if (openBase64) {
-      openUrl = await uploadBase64(openBase64);
+    const cloudRes = await fetch(
+      `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`,
+      { method: 'POST', body: formData }
+    );
+    if (!cloudRes.ok) {
+      const errText = await cloudRes.text();
+      console.error('Cloudinary error:', errText);
+      return json({ error: 'Cloudinary upload failed', details: errText }, 502);
     }
+
+    const { secure_url: uploadedUrl } = await cloudRes.json();
+    const secure_url = isTrial ? String(uploadedUrl).replace('/upload/', TRIAL_WATERMARK) : uploadedUrl;
 
     // ── 6. Save to DB ────────────────────────────────────────────────────────
     const { data: inserted, error: insertErr } = await sb
@@ -410,30 +368,10 @@ serve(async (req) => {
       return json({ error: 'DB insert failed' }, 500);
     }
 
-    let insertedOpen: { id: string; created_at: string } | null = null;
-    if (openUrl) {
-      const { data: openRow, error: openInsErr } = await sb
-        .from('ai_renders')
-        .insert({
-          user_id:      user.id,
-          project_id:   project_id ?? null,
-          image_url:    openUrl,
-          hex_color:    hex_color ?? null,
-          preset_id:    preset_id ?? null,
-          cabinet_spec: cabinet_spec ?? null,
-        })
-        .select('id, created_at')
-        .single();
-      if (openInsErr) console.error('DB insert open image error:', openInsErr);
-      else insertedOpen = openRow;
-    }
-
     return json({
       success: true,
       id:        inserted.id,
       image_url: secure_url,
-      id_open:   insertedOpen?.id ?? null,
-      image_url_open: openUrl,
       used:      usedCount + 1,
       limit:     QUOTA,
       model_tier: tier,
