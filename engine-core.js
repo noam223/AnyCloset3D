@@ -8067,19 +8067,16 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         uv.needsUpdate = true;
     }
 
-    // Shelf top/bottom: crop from sheet (no mid-shelf tile), flip/rotate for variety per shelfIdx
+    // Shelf top/bottom: always landscape — U along width, V along depth (same orientation on every shelf).
+    // Random crop offset only (no 90° rotate / flip) so grain direction stays consistent.
     function _applyShelfUV(mesh, boardW, boardD, shelfIdx) {
         if (!mesh || !mesh.geometry || !mesh.material || !mesh.material.map) return;
         const sheet = window._WOOD_SHEET_CM || 250;
         const uv = mesh.geometry.attributes.uv;
         const r0 = window._boardUvRand(shelfIdx, boardW, boardD, 11, 22, 33);
         const r1 = window._boardUvRand(shelfIdx, boardW, boardD, 44, 55, 66);
-        const flip = (shelfIdx % 2 === 1);
-        // Alternate grain direction: along width vs along depth
-        const rot90 = (shelfIdx % 3 === 0);
         let su = Math.max(boardW, 0.01) / sheet;
         let sv = Math.max(boardD, 0.01) / sheet;
-        if (rot90) { const t = su; su = sv; sv = t; }
         if (su > 1 || sv > 1) {
             const s = Math.max(su, sv);
             su /= s;
@@ -8087,13 +8084,12 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         }
         const ou = (1 - su) * r0;
         const ov = (1 - sv) * r1;
+        // BoxGeometry top/bottom: u = width, v = depth
         const rawU = [0, 1, 0, 1, 0, 1, 0, 1];
         const rawV = [1, 1, 0, 0, 1, 1, 0, 0];
         for (let i = 8; i < 16; i++) {
-            let u0 = rawU[i - 8];
-            let v0 = rawV[i - 8];
-            if (flip) u0 = 1 - u0;
-            if (rot90) { const t = u0; u0 = v0; v0 = 1 - t; }
+            const u0 = rawU[i - 8];
+            const v0 = rawV[i - 8];
             uv.setXY(i, ou + u0 * su, ov + v0 * sv);
         }
         uv.needsUpdate = true;
