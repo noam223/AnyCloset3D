@@ -4146,11 +4146,108 @@ const textureLoader = new THREE.TextureLoader();
 // ── Textured cabinet materials: mild env sheen (keep albedo close to the source JPG) ──
 // Renderer outputs linear (r128 default). Albedo JPGs must stay LinearEncoding — same as oak
 // floor — or sRGB decode darkens midtones and the grain looks burnt / over-gamma.
+// Finishes:
+//   egger     — real wood relief (bump from albedo grain)
+//   matteWood — printed/matte melamine (fine shared grain, chalkier roughness)
 const _TEX_ENV_BASE = 0.16;
 const _TEX_ENV_ROOM = 0.24;
+const _TEX_ENV_EGGER_BASE = 0.22;
+const _TEX_ENV_EGGER_ROOM = 0.34;
+const _TEX_ENV_MATTE_BASE = 0.10;
+const _TEX_ENV_MATTE_ROOM = 0.16;
+const _bumpFromAlbedoCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
 
 /** Physical size (cm) one wood JPG represents — larger than a typical shelf so boards crop, not tile. */
 window._WOOD_SHEET_CM = 250;
+
+window._isEggerTexturedKey = function(key) {
+    if (!key) return false;
+    if (typeof window._isEggerColor === 'function' && window._isEggerColor(key)) {
+        // Only textured EGGER decors get wood bump (solids stay flat)
+        const m = materials[key];
+        if (m && m.map) return true;
+        if (/^eg_/i.test(String(key))) return true;
+        if (/^H\d+/i.test(String(key))) return true;
+    }
+    return /^(H1367|H1307|H1227)$/i.test(String(key)) || /^eg_/i.test(String(key));
+};
+
+function _bumpFromAlbedo(map) {
+    if (!map || !map.image || !(map.image.width > 0)) return null;
+    if (_bumpFromAlbedoCache && _bumpFromAlbedoCache.has(map)) return _bumpFromAlbedoCache.get(map);
+    try {
+        const img = map.image;
+        const w = Math.min(img.width || 256, 512);
+        const h = Math.min(img.height || 256, 512);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(img, 0, 0, w, h);
+        const data = ctx.getImageData(0, 0, w, h);
+        const d = data.data;
+        // Mild contrast stretch on luminance so pores/grain catch light without looking burnt
+        let minY = 255, maxY = 0;
+        const ys = new Uint8Array(d.length / 4);
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+            const y = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0;
+            ys[p] = y;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+        }
+        const span = Math.max(1, maxY - minY);
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+            const y = (((ys[p] - minY) / span) * 220 + 18) | 0;
+            d[i] = d[i + 1] = d[i + 2] = y;
+        }
+        ctx.putImageData(data, 0, 0);
+        const bump = new THREE.CanvasTexture(canvas);
+        bump.wrapS = map.wrapS;
+        bump.wrapT = map.wrapT;
+        if (map.repeat) bump.repeat.copy(map.repeat);
+        bump.anisotropy = map.anisotropy || 1;
+        bump.needsUpdate = true;
+        if (_bumpFromAlbedoCache) _bumpFromAlbedoCache.set(map, bump);
+        return bump;
+    } catch (e) {
+        return null;
+    }
+}
+
+/** Shared fine melamine pore/grain for non-EGGER printed woods (tiles independently of albedo UVs). */
+function _getMatteGrainBump() {
+    if (window._matteGrainBump) return window._matteGrainBump;
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const img = ctx.createImageData(size, size);
+    const d = img.data;
+    for (let y = 0; y < size; y++) {
+        // Slow vertical variation + fine horizontal pores → matte melamine feel
+        const rowBias = Math.sin(y * 0.11) * 8;
+        for (let x = 0; x < size; x++) {
+            const n = Math.sin(x * 2.3 + y * 0.17) * 10
+                + Math.sin(x * 7.1 + y * 0.4) * 6
+                + (Math.random() * 18 - 9)
+                + rowBias;
+            const v = Math.max(0, Math.min(255, 128 + n));
+            const i = (y * size + x) * 4;
+            d[i] = d[i + 1] = d[i + 2] = v;
+            d[i + 3] = 255;
+        }
+    }
+    ctx.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(canvas);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(6, 6);
+    t.needsUpdate = true;
+    window._matteGrainBump = t;
+    return t;
+}
 
 window._boardUvRand = function(a, b, c, d, e, f) {
     const n = Math.sin((a || 0) * 12.9898 + (b || 0) * 78.233 + (c || 0) * 37.719
@@ -4204,11 +4301,15 @@ window._applyWoodBoardUVs = function(geometry, w, h, d, seedX, seedY, seedZ) {
 
 /**
  * Soft sheen for albedo-only wood/melamine without rewriting the texture colors.
+ * finish: 'egger' (wood bump from albedo) | 'matteWood' (fine grain) | default generic.
  * Finish-aware mats (bluran gloss etc.) keep their roughness when already < 0.62.
  */
 window._polishTexturedMaterial = function(mat, opts) {
     if (!mat || !mat.map) return mat;
     opts = opts || {};
+    if (!mat.userData) mat.userData = {};
+    const finish = opts.finish || mat.userData._woodFinish || 'matteWood';
+    mat.userData._woodFinish = finish;
     const map = mat.map;
     try {
         const aniso = (typeof renderer !== 'undefined' && renderer.capabilities)
@@ -4223,20 +4324,51 @@ window._polishTexturedMaterial = function(mat, opts) {
     const env = window._hdrEnvMap || window._studioEnvMap || null;
     if (env) mat.envMap = env;
     const roomOn = !!window._roomVisible;
+    const envBase = finish === 'egger' ? _TEX_ENV_EGGER_BASE
+        : (finish === 'matteWood' ? _TEX_ENV_MATTE_BASE : _TEX_ENV_BASE);
+    const envRoom = finish === 'egger' ? _TEX_ENV_EGGER_ROOM
+        : (finish === 'matteWood' ? _TEX_ENV_MATTE_ROOM : _TEX_ENV_ROOM);
     mat.envMapIntensity = roomOn
-        ? (opts.envRoom != null ? opts.envRoom : _TEX_ENV_ROOM)
-        : (opts.envBase != null ? opts.envBase : _TEX_ENV_BASE);
+        ? (opts.envRoom != null ? opts.envRoom : envRoom)
+        : (opts.envBase != null ? opts.envBase : envBase);
 
     if (opts.roughness != null) mat.roughness = opts.roughness;
+    else if (finish === 'egger') mat.roughness = 0.58;
+    else if (finish === 'matteWood') mat.roughness = 0.82;
     else if (!(mat.roughness < 0.62)) mat.roughness = 0.68;
     if (opts.metalness != null) mat.metalness = opts.metalness;
     else if (!(mat.metalness > 0.05)) mat.metalness = 0.0;
 
-    // Drop any previous albedo-derived bump (it exaggerated grain contrast)
-    mat.bumpMap = null;
-    mat.bumpScale = 0;
+    if (finish === 'egger') {
+        const bumpScale = opts.bumpScale != null ? opts.bumpScale : 0.02;
+        const applyBump = function() {
+            const bump = _bumpFromAlbedo(map);
+            if (!bump) return;
+            mat.bumpMap = bump;
+            mat.bumpScale = bumpScale;
+            mat.needsUpdate = true;
+        };
+        if (map.image && map.image.width) applyBump();
+        else {
+            let tries = 0;
+            const poll = function() {
+                if (map.image && map.image.width) { applyBump(); return; }
+                if (++tries < 50) setTimeout(poll, 100);
+            };
+            if (map.image && typeof map.image.addEventListener === 'function') {
+                map.image.addEventListener('load', applyBump, { once: true });
+            }
+            setTimeout(poll, 50);
+        }
+    } else if (finish === 'matteWood') {
+        const grain = _getMatteGrainBump();
+        mat.bumpMap = grain || null;
+        mat.bumpScale = grain ? (opts.bumpScale != null ? opts.bumpScale : 0.005) : 0;
+    } else {
+        mat.bumpMap = null;
+        mat.bumpScale = 0;
+    }
 
-    if (!mat.userData) mat.userData = {};
     mat.userData._texturedPolished = true;
     mat.needsUpdate = true;
     return mat;
@@ -4245,20 +4377,25 @@ window._polishTexturedMaterial = function(mat, opts) {
 window._polishAllTexturedMaterials = function() {
     Object.keys(materials).forEach(function(k) {
         const m = materials[k];
-        if (m && m.map) window._polishTexturedMaterial(m);
+        if (!m || !m.map) return;
+        const finish = (m.userData && m.userData._woodFinish)
+            || (window._isEggerTexturedKey(k) ? 'egger' : 'matteWood');
+        window._polishTexturedMaterial(m, { finish: finish });
     });
 };
 
 /** Room view: slightly stronger env sheen on polished textured mats. */
 window._syncTexturedMatEnvIntensity = function() {
     const roomOn = !!window._roomVisible;
-    const inten = roomOn ? _TEX_ENV_ROOM : _TEX_ENV_BASE;
     const env = window._hdrEnvMap || window._studioEnvMap || null;
     Object.keys(materials).forEach(function(k) {
         const m = materials[k];
         if (!m || !m.map || !m.userData || !m.userData._texturedPolished) return;
         if (env && m.envMap !== env) m.envMap = env;
-        m.envMapIntensity = inten;
+        const finish = m.userData._woodFinish || 'matteWood';
+        m.envMapIntensity = roomOn
+            ? (finish === 'egger' ? _TEX_ENV_EGGER_ROOM : (finish === 'matteWood' ? _TEX_ENV_MATTE_ROOM : _TEX_ENV_ROOM))
+            : (finish === 'egger' ? _TEX_ENV_EGGER_BASE : (finish === 'matteWood' ? _TEX_ENV_MATTE_BASE : _TEX_ENV_BASE));
     });
 };
 
@@ -4399,16 +4536,19 @@ textureNames.forEach(name => {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1, 1);
-    materials[name] = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.68, metalness: 0.0 });
-    window._polishTexturedMaterial(materials[name], { roughness: 0.68, metalness: 0.0 });
+    const isEgger = window._isEggerTexturedKey(name);
+    const finish = isEgger ? 'egger' : 'matteWood';
+    const rough = isEgger ? 0.58 : 0.82;
+    materials[name] = new THREE.MeshStandardMaterial({ map: tex, roughness: rough, metalness: 0.0 });
+    window._polishTexturedMaterial(materials[name], { finish: finish, roughness: rough, metalness: 0.0 });
 });
 (window.EGGER_EXTRA_COLORS || []).forEach(c => {
     const tex = textureLoader.load(c.img);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1, 1);
-    materials[c.key] = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.68, metalness: 0.0 });
-    window._polishTexturedMaterial(materials[c.key], { roughness: 0.68, metalness: 0.0 });
+    materials[c.key] = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.58, metalness: 0.0 });
+    window._polishTexturedMaterial(materials[c.key], { finish: 'egger', roughness: 0.58, metalness: 0.0 });
 });
 
 const edgeMat = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.15 });
