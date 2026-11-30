@@ -4300,6 +4300,26 @@ window._applyWoodBoardUVs = function(geometry, w, h, d, seedX, seedY, seedZ) {
 };
 
 /**
+ * Glass/framed melamine door profiles: scale BoxGeometry UVs to the wood sheet
+ * so grain size matches boards (default 0..1 stretch looks huge on thin rails).
+ */
+window._applyWoodProfileUVs = function(geometry, w, h, d) {
+    const sheet = window._WOOD_SHEET_CM || 250;
+    const uv = geometry && geometry.attributes && geometry.attributes.uv;
+    if (!uv) return;
+    for (let i = 0; i < 8; i++) {
+        uv.setXY(i, uv.getX(i) * (d / sheet), uv.getY(i) * (h / sheet));
+    }
+    for (let i = 8; i < 16; i++) {
+        uv.setXY(i, uv.getX(i) * (w / sheet), uv.getY(i) * (d / sheet));
+    }
+    for (let i = 16; i < 24; i++) {
+        uv.setXY(i, uv.getX(i) * (w / sheet), uv.getY(i) * (h / sheet));
+    }
+    uv.needsUpdate = true;
+};
+
+/**
  * Soft sheen for albedo-only wood/melamine without rewriting the texture colors.
  * finish: 'egger' (wood bump from albedo) | 'matteWood' (fine grain) | default generic.
  * Finish-aware mats (bluran gloss etc.) keep their roughness when already < 0.62.
@@ -7000,17 +7020,24 @@ function _addFramedMelamineProfile(parent, panelW, panelH, panelT, panelMat) {
     const fd = 1.5;
     const fz = panelT / 2 + fd / 2;
     const frameMat = panelMat && panelMat.clone ? panelMat.clone() : new THREE.MeshStandardMaterial({ color: 0xd8cfc4 });
-    const top = new THREE.Mesh(new THREE.BoxGeometry(panelW, fw, fd), frameMat);
+    const mk = function(gw, gh, gd) {
+        const geo = new THREE.BoxGeometry(gw, gh, gd);
+        if (frameMat.map && typeof window._applyWoodProfileUVs === 'function') {
+            window._applyWoodProfileUVs(geo, gw, gh, gd);
+        }
+        return new THREE.Mesh(geo, frameMat);
+    };
+    const top = mk(panelW, fw, fd);
     top.position.set(0, panelH / 2 - fw / 2, fz);
     parent.add(top);
-    const bot = new THREE.Mesh(new THREE.BoxGeometry(panelW, fw, fd), frameMat);
+    const bot = mk(panelW, fw, fd);
     bot.position.set(0, -panelH / 2 + fw / 2, fz);
     parent.add(bot);
     const sideH = Math.max(0.5, panelH - fw * 2);
-    const left = new THREE.Mesh(new THREE.BoxGeometry(fw, sideH, fd), frameMat);
+    const left = mk(fw, sideH, fd);
     left.position.set(-panelW / 2 + fw / 2, 0, fz);
     parent.add(left);
-    const right = new THREE.Mesh(new THREE.BoxGeometry(fw, sideH, fd), frameMat);
+    const right = mk(fw, sideH, fd);
     right.position.set(panelW / 2 - fw / 2, 0, fz);
     parent.add(right);
 }
@@ -10931,15 +10958,22 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             doorGroup.add(frameMesh);
                             _ppRegisterMesh(frameMesh, partIdSuffix);
                         };
+                        const _uvFrame = function(geo, gw, gh, gd) {
+                            if (frameMat && frameMat.map && typeof window._applyWoodProfileUVs === 'function') {
+                                window._applyWoodProfileUVs(geo, gw, gh, gd);
+                            }
+                        };
 
                         // Top frame bar
                         const topGeo = new THREE.BoxGeometry(w, fw, fd);
+                        _uvFrame(topGeo, w, fw, fd);
                         const topMesh = new THREE.Mesh(topGeo, frameMat);
                         topMesh.position.set(doorLocalX, dH/2 - fw/2, fz);
                         _addFramePart(topMesh);
 
                         // Bottom frame bar
                         const botGeo = new THREE.BoxGeometry(w, fw, fd);
+                        _uvFrame(botGeo, w, fw, fd);
                         const botMesh = new THREE.Mesh(botGeo, frameMat);
                         botMesh.position.set(doorLocalX, -dH/2 + fw/2, fz);
                         _addFramePart(botMesh);
@@ -10947,12 +10981,14 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         // Left side bar (between top and bottom bars)
                         const sideH = dH - fw * 2;
                         const leftGeo = new THREE.BoxGeometry(fw, sideH, fd);
+                        _uvFrame(leftGeo, fw, sideH, fd);
                         const leftMesh = new THREE.Mesh(leftGeo, frameMat);
                         leftMesh.position.set(doorLocalX - w/2 + fw/2, 0, fz);
                         _addFramePart(leftMesh);
 
                         // Right side bar
                         const rightGeo = new THREE.BoxGeometry(fw, sideH, fd);
+                        _uvFrame(rightGeo, fw, sideH, fd);
                         const rightMesh = new THREE.Mesh(rightGeo, frameMat);
                         rightMesh.position.set(doorLocalX + w/2 - fw/2, 0, fz);
                         _addFramePart(rightMesh);
