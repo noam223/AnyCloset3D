@@ -4143,47 +4143,15 @@ window._syncTambourPalette = function(palette) {
 
 const textureLoader = new THREE.TextureLoader();
 
-// ── Textured cabinet materials: env sheen + soft bump from albedo (no extra PBR files) ──
-const _TEX_ENV_BASE = 0.35;
-const _TEX_ENV_ROOM = 0.5;
-const _bumpFromAlbedoCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-
-function _bumpFromAlbedo(map) {
-    if (!map || !map.image || !(map.image.width > 0)) return null;
-    if (_bumpFromAlbedoCache && _bumpFromAlbedoCache.has(map)) return _bumpFromAlbedoCache.get(map);
-    try {
-        const img = map.image;
-        const w = Math.min(img.width || 256, 512);
-        const h = Math.min(img.height || 256, 512);
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-        ctx.drawImage(img, 0, 0, w, h);
-        const data = ctx.getImageData(0, 0, w, h);
-        const d = data.data;
-        for (let i = 0; i < d.length; i += 4) {
-            const y = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0;
-            d[i] = d[i + 1] = d[i + 2] = y;
-        }
-        ctx.putImageData(data, 0, 0);
-        const bump = new THREE.CanvasTexture(canvas);
-        bump.wrapS = map.wrapS;
-        bump.wrapT = map.wrapT;
-        if (map.repeat) bump.repeat.copy(map.repeat);
-        bump.anisotropy = map.anisotropy || 1;
-        bump.needsUpdate = true;
-        if (_bumpFromAlbedoCache) _bumpFromAlbedoCache.set(map, bump);
-        return bump;
-    } catch (e) {
-        return null;
-    }
-}
+// ── Textured cabinet materials: mild env sheen (keep albedo close to the source JPG) ──
+// Renderer outputs linear (r128 default). Albedo JPGs must stay LinearEncoding — same as oak
+// floor — or sRGB decode darkens midtones and the grain looks burnt / over-gamma.
+const _TEX_ENV_BASE = 0.16;
+const _TEX_ENV_ROOM = 0.24;
 
 /**
- * Soft lacquer look for albedo-only wood/melamine: env reflections + bump from the color map.
- * Finish-aware mats (bluran gloss etc.) keep their roughness when already < 0.65.
+ * Soft sheen for albedo-only wood/melamine without rewriting the texture colors.
+ * Finish-aware mats (bluran gloss etc.) keep their roughness when already < 0.62.
  */
 window._polishTexturedMaterial = function(mat, opts) {
     if (!mat || !mat.map) return mat;
@@ -4193,8 +4161,9 @@ window._polishTexturedMaterial = function(mat, opts) {
         const aniso = (typeof renderer !== 'undefined' && renderer.capabilities)
             ? renderer.capabilities.getMaxAnisotropy() : 8;
         map.anisotropy = Math.max(map.anisotropy || 1, aniso);
-        if (typeof THREE !== 'undefined' && THREE.sRGBEncoding !== undefined) {
-            map.encoding = THREE.sRGBEncoding;
+        // Do NOT set sRGBEncoding — linear pipeline + JPG bytes ≈ source swatch colors
+        if (typeof THREE !== 'undefined' && THREE.LinearEncoding !== undefined) {
+            map.encoding = THREE.LinearEncoding;
         }
     } catch (e) { /* ignore */ }
 
@@ -4206,31 +4175,13 @@ window._polishTexturedMaterial = function(mat, opts) {
         : (opts.envBase != null ? opts.envBase : _TEX_ENV_BASE);
 
     if (opts.roughness != null) mat.roughness = opts.roughness;
-    else if (!(mat.roughness < 0.65)) mat.roughness = 0.55;
+    else if (!(mat.roughness < 0.62)) mat.roughness = 0.68;
     if (opts.metalness != null) mat.metalness = opts.metalness;
-    else if (!(mat.metalness > 0)) mat.metalness = 0.02;
+    else if (!(mat.metalness > 0.05)) mat.metalness = 0.0;
 
-    const bumpScale = opts.bumpScale != null ? opts.bumpScale : 0.015;
-    const applyBump = function() {
-        const bump = _bumpFromAlbedo(map);
-        if (!bump) return;
-        mat.bumpMap = bump;
-        mat.bumpScale = bumpScale;
-        mat.needsUpdate = true;
-    };
-    if (map.image && map.image.width) {
-        applyBump();
-    } else {
-        let tries = 0;
-        const poll = function() {
-            if (map.image && map.image.width) { applyBump(); return; }
-            if (++tries < 50) setTimeout(poll, 100);
-        };
-        if (map.image && typeof map.image.addEventListener === 'function') {
-            map.image.addEventListener('load', applyBump, { once: true });
-        }
-        setTimeout(poll, 50);
-    }
+    // Drop any previous albedo-derived bump (it exaggerated grain contrast)
+    mat.bumpMap = null;
+    mat.bumpScale = 0;
 
     if (!mat.userData) mat.userData = {};
     mat.userData._texturedPolished = true;
@@ -4394,16 +4345,16 @@ textureNames.forEach(name => {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1, 1);
-    materials[name] = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.02 });
-    window._polishTexturedMaterial(materials[name], { roughness: 0.55, metalness: 0.02 });
+    materials[name] = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.68, metalness: 0.0 });
+    window._polishTexturedMaterial(materials[name], { roughness: 0.68, metalness: 0.0 });
 });
 (window.EGGER_EXTRA_COLORS || []).forEach(c => {
     const tex = textureLoader.load(c.img);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1, 1);
-    materials[c.key] = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.02 });
-    window._polishTexturedMaterial(materials[c.key], { roughness: 0.55, metalness: 0.02 });
+    materials[c.key] = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.68, metalness: 0.0 });
+    window._polishTexturedMaterial(materials[c.key], { roughness: 0.68, metalness: 0.0 });
 });
 
 const edgeMat = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.15 });
