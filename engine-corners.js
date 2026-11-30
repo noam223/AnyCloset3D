@@ -155,7 +155,8 @@ function buildSlidingDoorCabinet(targetGroup) {
     // Helper: add a box mesh to a target group.
     // No castShadow: rails/frames sit centimetres in front of the panels and would stripe them with shadow bands.
     const addBoxTo = (group, w, h, d, x, y, z, mat) => {
-        const geo = new THREE.BoxGeometry(w, h, d);
+        const geo = (typeof window._beveledBoxGeometry === 'function')
+            ? window._beveledBoxGeometry(w, h, d) : new THREE.BoxGeometry(w, h, d);
         const mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(x, y, z);
         mesh.receiveShadow = true;
@@ -411,9 +412,15 @@ function buildCornerUnit() {
             const overrideKey = window._getPartColorOverride(_ppWingId, partIdSuffix);
             if (overrideKey && materials[overrideKey]) useMat = materials[overrideKey];
         }
-        const geo = new THREE.BoxGeometry(w, h, d);
+        const geo = (typeof window._beveledBoxGeometry === 'function')
+            ? window._beveledBoxGeometry(w, h, d) : new THREE.BoxGeometry(w, h, d);
+        if (useMat && useMat.map && typeof window._applyWoodBoardUVs === 'function') {
+            window._applyWoodBoardUVs(geo, w, h, d, x, y, z);
+        }
         const mesh = new THREE.Mesh(geo, useMat.clone ? useMat.clone() : useMat);
-        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeM));
+        mesh.add(typeof window._boardEdgeLines === 'function'
+            ? window._boardEdgeLines(geo, edgeM)
+            : new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeM));
         mesh.position.set(x, y, z);
         cuGroup.add(mesh);
         if (!isBP && partIdSuffix && typeof window._scopedPartColorId === 'function') {
@@ -692,9 +699,16 @@ function buildFullCornerUnit(side, wingData) {
     const edgeM = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.15 });
 
     const addBoard = (w, h, d, x, y, z, mat) => {
-        const geo = new THREE.BoxGeometry(w, h, d);
-        const mesh = new THREE.Mesh(geo, (mat || matBody).clone ? (mat || matBody).clone() : (mat || matBody));
-        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeM));
+        const geo = (typeof window._beveledBoxGeometry === 'function')
+            ? window._beveledBoxGeometry(w, h, d) : new THREE.BoxGeometry(w, h, d);
+        const useMat = mat || matBody;
+        if (useMat && useMat.map && typeof window._applyWoodBoardUVs === 'function') {
+            window._applyWoodBoardUVs(geo, w, h, d, x, y, z);
+        }
+        const mesh = new THREE.Mesh(geo, useMat.clone ? useMat.clone() : useMat);
+        mesh.add(typeof window._boardEdgeLines === 'function'
+            ? window._boardEdgeLines(geo, edgeM)
+            : new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeM));
         mesh.position.set(x, y, z);
         fcGroup.add(mesh);
         return mesh;
@@ -1043,12 +1057,20 @@ function buildFullCornerUnit(side, wingData) {
 
                 if (!isGlass) {
                     // Solid base panel
+                    const _mkBox = (gw, gh, gd) => (typeof window._beveledBoxGeometry === 'function')
+                        ? window._beveledBoxGeometry(gw, gh, gd) : new THREE.BoxGeometry(gw, gh, gd);
                     const geo = isVertical
-                        ? new THREE.BoxGeometry(t * 0.9, h, w)
-                        : new THREE.BoxGeometry(w, h, t * 0.9);
+                        ? _mkBox(t * 0.9, h, w)
+                        : _mkBox(w, h, t * 0.9);
                     const mat = matExt.clone ? matExt.clone() : matExt;
+                    if (mat && mat.map && typeof window._applyWoodBoardUVs === 'function') {
+                        if (isVertical) window._applyWoodBoardUVs(geo, t * 0.9, h, w, posX, midY, posZ);
+                        else window._applyWoodBoardUVs(geo, w, h, t * 0.9, posX, midY, posZ);
+                    }
                     const mesh = new THREE.Mesh(geo, mat);
-                    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeM));
+                    mesh.add(typeof window._boardEdgeLines === 'function'
+                        ? window._boardEdgeLines(geo, edgeM)
+                        : new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeM));
                     doorGroup.add(mesh);
                     // CNC export: hinge edge as seen from this door's front. 'corner' handle = hinged at the outer end,
                     // 'outer' handle = the free bi-fold leaf (hinged to the other leaf at the corner), none = outer end.
@@ -1084,32 +1106,36 @@ function buildFullCornerUnit(side, wingData) {
                             window._applyWoodProfileUVs(geo, gw, gh, gd);
                         }
                     };
+                    const _fcFrameGeo = function(gw, gh, gd) {
+                        return (typeof window._beveledBoxGeometry === 'function')
+                            ? window._beveledBoxGeometry(gw, gh, gd) : new THREE.BoxGeometry(gw, gh, gd);
+                    };
                     if (isVertical) {
                         // Door 2: thin in X, wide in Z
                         // Frame protrudes in -sign*X direction (outward from cabinet)
                         // fx = outward X offset of frame center = -(t*0.45 + fd/2) * sign
                         const fx = -sign * (t * 0.45 + fd / 2);
                         // Top bar: spans full Z width (w)
-                        const topGeo = new THREE.BoxGeometry(fd, fw, w);
+                        const topGeo = _fcFrameGeo(fd, fw, w);
                         _uvFcFrame(topGeo, fd, fw, w);
                         const topM = new THREE.Mesh(topGeo, frameMat);
                         topM.position.set(fx, h / 2 - fw / 2, 0);
                         doorGroup.add(topM);
                         // Bottom bar
-                        const botGeo = new THREE.BoxGeometry(fd, fw, w);
+                        const botGeo = _fcFrameGeo(fd, fw, w);
                         _uvFcFrame(botGeo, fd, fw, w);
                         const botM = new THREE.Mesh(botGeo, frameMat);
                         botM.position.set(fx, -h / 2 + fw / 2, 0);
                         doorGroup.add(botM);
                         // Front edge bar (Z = -w/2 + fw/2)
                         const sideH2 = h - fw * 2;
-                        const frontGeo = new THREE.BoxGeometry(fd, sideH2, fw);
+                        const frontGeo = _fcFrameGeo(fd, sideH2, fw);
                         _uvFcFrame(frontGeo, fd, sideH2, fw);
                         const frontM = new THREE.Mesh(frontGeo, frameMat);
                         frontM.position.set(fx, 0, -w / 2 + fw / 2);
                         doorGroup.add(frontM);
                         // Back edge bar (Z = w/2 - fw/2)
-                        const backGeo = new THREE.BoxGeometry(fd, sideH2, fw);
+                        const backGeo = _fcFrameGeo(fd, sideH2, fw);
                         _uvFcFrame(backGeo, fd, sideH2, fw);
                         const backM = new THREE.Mesh(backGeo, frameMat);
                         backM.position.set(fx, 0, w / 2 - fw / 2);
@@ -1132,23 +1158,23 @@ function buildFullCornerUnit(side, wingData) {
                     } else {
                         // Door 1 is wide in X, thin in Z — frame bars protrude in +Z
                         const fz1 = t * 0.45 + fd / 2; // Z offset of frame center relative to doorGroup
-                        const topGeo = new THREE.BoxGeometry(w, fw, fd);
+                        const topGeo = _fcFrameGeo(w, fw, fd);
                         _uvFcFrame(topGeo, w, fw, fd);
                         const topM = new THREE.Mesh(topGeo, frameMat);
                         topM.position.set(0, h / 2 - fw / 2, fz1);
                         doorGroup.add(topM);
-                        const botGeo = new THREE.BoxGeometry(w, fw, fd);
+                        const botGeo = _fcFrameGeo(w, fw, fd);
                         _uvFcFrame(botGeo, w, fw, fd);
                         const botM = new THREE.Mesh(botGeo, frameMat);
                         botM.position.set(0, -h / 2 + fw / 2, fz1);
                         doorGroup.add(botM);
                         const sideH2 = h - fw * 2;
-                        const leftGeo = new THREE.BoxGeometry(fw, sideH2, fd);
+                        const leftGeo = _fcFrameGeo(fw, sideH2, fd);
                         _uvFcFrame(leftGeo, fw, sideH2, fd);
                         const leftM = new THREE.Mesh(leftGeo, frameMat);
                         leftM.position.set(-w / 2 + fw / 2, 0, fz1);
                         doorGroup.add(leftM);
-                        const rightGeo = new THREE.BoxGeometry(fw, sideH2, fd);
+                        const rightGeo = _fcFrameGeo(fw, sideH2, fd);
                         _uvFcFrame(rightGeo, fw, sideH2, fd);
                         const rightM = new THREE.Mesh(rightGeo, frameMat);
                         rightM.position.set(w / 2 - fw / 2, 0, fz1);

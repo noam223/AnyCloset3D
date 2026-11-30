@@ -4255,14 +4255,149 @@ window._boardUvRand = function(a, b, c, d, e, f) {
     return n - Math.floor(n);
 };
 
+/** Soft edge radius (cm). ~2mm — catches light without looking soft/blobby. */
+window._BOARD_BEVEL_CM = 0.2;
+window._BOARD_BEVEL_SEGMENTS = 1;
+
+/** Face-group size for BoxGeometry (4) or RoundedBoxGeometry (many). Order: ±X, ±Y, ±Z. */
+window._boxFaceSize = function(geometry) {
+    const uv = geometry && geometry.attributes && geometry.attributes.uv;
+    if (!uv || !uv.count) return 4;
+    return Math.max(1, Math.floor(uv.count / 6));
+};
+
 /**
- * BoxGeometry face UVs: each board is a random crop of the sheet (optional 0/90/180/270).
+ * Slightly rounded box (adapted from three.js r128 RoundedBoxGeometry).
+ * Keeps face groups in BoxGeometry order so wood UV helpers still work.
+ */
+window._RoundedBoxGeometry = (function() {
+    const _tempNormal = new THREE.Vector3();
+    function getUv(faceDirVector, normal, uvAxis, projectionAxis, radius, sideLength) {
+        const totArcLength = 2 * Math.PI * radius / 4;
+        const centerLength = Math.max(sideLength - 2 * radius, 0);
+        const halfArc = Math.PI / 4;
+        _tempNormal.copy(normal);
+        _tempNormal[projectionAxis] = 0;
+        _tempNormal.normalize();
+        const arcUvRatio = 0.5 * totArcLength / (totArcLength + centerLength);
+        const arcAngleRatio = 1.0 - _tempNormal.angleTo(faceDirVector) / halfArc;
+        if (Math.sign(_tempNormal[uvAxis]) === 1) {
+            return arcAngleRatio * arcUvRatio;
+        }
+        const lenUv = centerLength / (totArcLength + centerLength);
+        return lenUv + arcUvRatio + arcUvRatio * (1.0 - arcAngleRatio);
+    }
+    function RoundedBoxGeometry(width, height, depth, segments, radius) {
+        segments = (segments || 1) * 2 + 1;
+        radius = Math.min(width / 2, height / 2, depth / 2, radius);
+        THREE.BoxGeometry.call(this, 1, 1, 1, segments, segments, segments);
+        if (segments === 1) return;
+        const geometry2 = this.toNonIndexed();
+        this.index = null;
+        this.attributes.position = geometry2.attributes.position;
+        this.attributes.normal = geometry2.attributes.normal;
+        this.attributes.uv = geometry2.attributes.uv;
+        const position = new THREE.Vector3();
+        const normal = new THREE.Vector3();
+        const box = new THREE.Vector3(width, height, depth).divideScalar(2).subScalar(radius);
+        const positions = this.attributes.position.array;
+        const normals = this.attributes.normal.array;
+        const uvs = this.attributes.uv.array;
+        const faceTris = positions.length / 6;
+        const faceDirVector = new THREE.Vector3();
+        const halfSegmentSize = 0.5 / segments;
+        for (let i = 0, j = 0; i < positions.length; i += 3, j += 2) {
+            position.fromArray(positions, i);
+            normal.copy(position);
+            normal.x -= Math.sign(normal.x) * halfSegmentSize;
+            normal.y -= Math.sign(normal.y) * halfSegmentSize;
+            normal.z -= Math.sign(normal.z) * halfSegmentSize;
+            normal.normalize();
+            positions[i] = box.x * Math.sign(position.x) + normal.x * radius;
+            positions[i + 1] = box.y * Math.sign(position.y) + normal.y * radius;
+            positions[i + 2] = box.z * Math.sign(position.z) + normal.z * radius;
+            normals[i] = normal.x;
+            normals[i + 1] = normal.y;
+            normals[i + 2] = normal.z;
+            const side = Math.floor(i / faceTris);
+            switch (side) {
+                case 0:
+                    faceDirVector.set(1, 0, 0);
+                    uvs[j] = getUv(faceDirVector, normal, 'z', 'y', radius, depth);
+                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'z', radius, height);
+                    break;
+                case 1:
+                    faceDirVector.set(-1, 0, 0);
+                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'z', 'y', radius, depth);
+                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'z', radius, height);
+                    break;
+                case 2:
+                    faceDirVector.set(0, 1, 0);
+                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'x', 'z', radius, width);
+                    uvs[j + 1] = getUv(faceDirVector, normal, 'z', 'x', radius, depth);
+                    break;
+                case 3:
+                    faceDirVector.set(0, -1, 0);
+                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'x', 'z', radius, width);
+                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'z', 'x', radius, depth);
+                    break;
+                case 4:
+                    faceDirVector.set(0, 0, 1);
+                    uvs[j] = 1.0 - getUv(faceDirVector, normal, 'x', 'y', radius, width);
+                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'x', radius, height);
+                    break;
+                case 5:
+                    faceDirVector.set(0, 0, -1);
+                    uvs[j] = getUv(faceDirVector, normal, 'x', 'y', radius, width);
+                    uvs[j + 1] = 1.0 - getUv(faceDirVector, normal, 'y', 'x', radius, height);
+                    break;
+            }
+        }
+        this.parameters = { width: width, height: height, depth: depth, segments: segments, radius: radius };
+    }
+    RoundedBoxGeometry.prototype = Object.create(THREE.BoxGeometry.prototype);
+    RoundedBoxGeometry.prototype.constructor = RoundedBoxGeometry;
+    return RoundedBoxGeometry;
+})();
+
+/**
+ * Board / door / rail box with a subtle edge chamfer. Falls back to sharp BoxGeometry
+ * on tiny parts where a bevel would eat the solid.
+ */
+window._beveledBoxGeometry = function(w, h, d, bevelCm, segments) {
+    const ww = Math.max(w || 0.01, 0.01);
+    const hh = Math.max(h || 0.01, 0.01);
+    const dd = Math.max(d || 0.01, 0.01);
+    const minSide = Math.min(ww, hh, dd);
+    let r = (bevelCm != null) ? bevelCm : (window._BOARD_BEVEL_CM || 0.2);
+    r = Math.min(r, minSide * 0.28, 0.35);
+    const seg = (segments != null) ? segments : (window._BOARD_BEVEL_SEGMENTS || 1);
+    if (r < 0.05 || minSide < 0.85 || typeof window._RoundedBoxGeometry !== 'function') {
+        const g = new THREE.BoxGeometry(ww, hh, dd);
+        g.parameters = { width: ww, height: hh, depth: dd };
+        g.userData.beveled = false;
+        return g;
+    }
+    const g = new window._RoundedBoxGeometry(ww, hh, dd, seg, r);
+    g.parameters = { width: ww, height: hh, depth: dd, bevelRadius: r, segments: seg };
+    g.userData.beveled = true;
+    return g;
+};
+
+/** Edge outline that ignores soft chamfer seams (keeps the board silhouette). */
+window._boardEdgeLines = function(geometry, material) {
+    return new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 26), material);
+};
+
+/**
+ * Box / rounded-box face UVs: each board is a random crop of the sheet (optional 0/90/180/270).
  * Spans are capped so a single face never wraps mid-board (no seam / repeat cut).
  */
 window._applyWoodBoardUVs = function(geometry, w, h, d, seedX, seedY, seedZ) {
     const sheet = window._WOOD_SHEET_CM || 250;
     const uv = geometry && geometry.attributes && geometry.attributes.uv;
     if (!uv) return;
+    const fs = window._boxFaceSize(geometry);
     const r0 = window._boardUvRand(seedX, seedY, seedZ, w, h, d);
     const r1 = window._boardUvRand(seedX + 1.7, seedY + 2.3, seedZ + 3.1, w, h, d);
     const r2 = window._boardUvRand(seedX + 4.9, seedY + 5.2, seedZ + 6.8, w, h, d);
@@ -4294,20 +4429,21 @@ window._applyWoodBoardUVs = function(geometry, w, h, d, seedX, seedY, seedZ) {
     const topRot = (w >= d) ? (r0 < 0.5 ? 1 : 3) : (r0 < 0.5 ? 0 : 2);
     const sideRot = (d >= h) ? (r1 < 0.5 ? 1 : 3) : (r1 < 0.5 ? 0 : 2);
     const frontRot = (w >= h) ? (r2 < 0.5 ? 1 : 3) : (r2 < 0.5 ? 0 : 2);
-    face(0, 8, d, h, sideRot, r0, r1);
-    face(8, 16, w, d, topRot, r1, r2);
-    face(16, 24, w, h, frontRot, r2, r0);
+    face(0, fs * 2, d, h, sideRot, r0, r1);
+    face(fs * 2, fs * 4, w, d, topRot, r1, r2);
+    face(fs * 4, fs * 6, w, h, frontRot, r2, r0);
     uv.needsUpdate = true;
 };
 
 /**
- * Glass/framed melamine door profiles: scale BoxGeometry UVs to the wood sheet
+ * Glass/framed melamine door profiles: scale UVs to the wood sheet
  * so grain size matches boards, and rotate so vertical grain runs along each rail.
  */
 window._applyWoodProfileUVs = function(geometry, w, h, d) {
     const sheet = window._WOOD_SHEET_CM || 250;
     const uv = geometry && geometry.attributes && geometry.attributes.uv;
     if (!uv) return;
+    const fs = window._boxFaceSize(geometry);
     function face(i0, i1, fu, fv) {
         // Grain along V in albedo → put longer edge on V
         const rot = (fu >= fv) ? 1 : 0;
@@ -4327,9 +4463,9 @@ window._applyWoodProfileUVs = function(geometry, w, h, d) {
             uv.setXY(i, ou + u0 * su, ov + v0 * sv);
         }
     }
-    face(0, 8, d, h);
-    face(8, 16, w, d);
-    face(16, 24, w, h);
+    face(0, fs * 2, d, h);
+    face(fs * 2, fs * 4, w, d);
+    face(fs * 4, fs * 6, w, h);
     uv.needsUpdate = true;
 };
 
@@ -7035,7 +7171,9 @@ function _addFramedMelamineProfile(parent, panelW, panelH, panelT, panelMat) {
     const fz = panelT / 2 + fd / 2;
     const frameMat = panelMat && panelMat.clone ? panelMat.clone() : new THREE.MeshStandardMaterial({ color: 0xd8cfc4 });
     const mk = function(gw, gh, gd) {
-        const geo = new THREE.BoxGeometry(gw, gh, gd);
+        const geo = (typeof window._beveledBoxGeometry === 'function')
+            ? window._beveledBoxGeometry(gw, gh, gd)
+            : new THREE.BoxGeometry(gw, gh, gd);
         if (frameMat.map && typeof window._applyWoodProfileUVs === 'function') {
             window._applyWoodProfileUVs(geo, gw, gh, gd);
         }
@@ -7776,12 +7914,14 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         _ppPartId = '';
         if (backMesh && mat && mat.map) {
             const uv = backMesh.geometry.attributes.uv;
+            const pos = backMesh.geometry.attributes.position;
+            const fs = window._boxFaceSize(backMesh.geometry);
             const uScale = col.width / h;
             const uOffset = (1 - uScale) / 2;
-            const rawU = [0, 1, 0, 1, 0, 1, 0, 1];
-            const rawV = [0, 0, 1, 1, 0, 0, 1, 1];
-            for (let i = 16; i < 24; i++) {
-                uv.setXY(i, uOffset + rawU[i - 16] * uScale, rawV[i - 16]);
+            for (let i = fs * 4; i < fs * 6; i++) {
+                const u0 = Math.max(0, Math.min(1, pos.getX(i) / col.width + 0.5));
+                const v0 = Math.max(0, Math.min(1, pos.getY(i) / h + 0.5));
+                uv.setXY(i, uOffset + u0 * uScale, v0);
             }
             uv.needsUpdate = true;
         }
@@ -8020,7 +8160,9 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
             geometry = new THREE.PlaneGeometry(w, h);
             z = 0;
         } else {
-            geometry = new THREE.BoxGeometry(w, h, d);
+            geometry = (typeof window._beveledBoxGeometry === 'function')
+                ? window._beveledBoxGeometry(w, h, d)
+                : new THREE.BoxGeometry(w, h, d);
             // Crop from a large sheet + rotate/offset — no mid-board texture repeat seams
             if (specificMat.map && typeof window._applyWoodBoardUVs === 'function') {
                 window._applyWoodBoardUVs(geometry, w, h, d, x, y, z);
@@ -8031,7 +8173,9 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         mesh.position.set(x, y, z);
         mesh.castShadow = false;       // cabinet boards don't cast shadows
         mesh.receiveShadow = !isBP;
-        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), activeEdgeMat));
+        mesh.add(typeof window._boardEdgeLines === 'function'
+            ? window._boardEdgeLines(geometry, activeEdgeMat)
+            : new THREE.LineSegments(new THREE.EdgesGeometry(geometry), activeEdgeMat));
         _buildGroup.add(mesh);
         // Tag mesh for part-paint mode
         if (!isBP && _ppPartId) {
@@ -8086,24 +8230,16 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
     function _applyHorizBoardUV(mesh, colLeftX, boardW, boardD, totalW) {
         if (!mesh || !mesh.geometry || !mesh.material || !mesh.material.map) return;
         const uv = mesh.geometry.attributes.uv;
-        // U axis = along width (continuous): uStart = colLeftX / totalW, uEnd = (colLeftX + boardW) / totalW
+        const pos = mesh.geometry.attributes.position;
+        const fs = window._boxFaceSize(mesh.geometry);
         const uStart = (colLeftX + totalW / 2) / totalW;
         const uEnd = uStart + boardW / totalW;
-        // V axis = along depth, aspect-ratio-preserved relative to totalW, centered
         const vScale = boardD / totalW;
         const vOffset = (1 - vScale) / 2;
-        // BoxGeometry top/bottom raw UV corners (before any scaling):
-        // i=8:(0,1), i=9:(1,1), i=10:(0,0), i=11:(1,0) — top face
-        // i=12:(0,1), i=13:(1,1), i=14:(0,0), i=15:(1,0) — bottom face
-        const rawU = [0,1,0,1, 0,1,0,1];
-        const rawV = [1,1,0,0, 1,1,0,0];
-        for (let i = 8; i < 16; i++) {
-            const origU = rawU[i - 8]; // 0 or 1 (left/right in width)
-            const origV = rawV[i - 8]; // 0 or 1 (front/back in depth)
-            // 90° CW: newU = origV (depth), newV = 1 - origU (width reversed)
-            const newU = vOffset + origV * vScale;
-            const newV = uStart + (1 - origU) * (uEnd - uStart);
-            uv.setXY(i, newU, newV);
+        for (let i = fs * 2; i < fs * 4; i++) {
+            const origU = Math.max(0, Math.min(1, pos.getX(i) / boardW + 0.5));
+            const origV = Math.max(0, Math.min(1, pos.getZ(i) / boardD + 0.5));
+            uv.setXY(i, vOffset + origV * vScale, uStart + (1 - origU) * (uEnd - uStart));
         }
         uv.needsUpdate = true;
     }
@@ -8115,10 +8251,11 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         if (!mesh || !mesh.geometry || !mesh.material || !mesh.material.map) return;
         const sheet = window._WOOD_SHEET_CM || 250;
         const uv = mesh.geometry.attributes.uv;
+        const pos = mesh.geometry.attributes.position;
+        const fs = window._boxFaceSize(mesh.geometry);
         const r0 = window._boardUvRand(shelfIdx, boardW, boardD, 11, 22, 33);
         const r1 = window._boardUvRand(shelfIdx, boardW, boardD, 44, 55, 66);
         const boardT = (mesh.geometry.parameters && mesh.geometry.parameters.height) || 1.8;
-        // After 90° CW: U spans depth, V spans width
         let su = Math.max(boardD, 0.01) / sheet;
         let sv = Math.max(boardW, 0.01) / sheet;
         if (su > 1 || sv > 1) {
@@ -8128,36 +8265,27 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         }
         const ou = (1 - su) * r0;
         const ov = (1 - sv) * r1;
-        // BoxGeometry top/bottom raw: u = width, v = depth → rotate 90° CW: (u,v)→(v, 1-u)
-        const rawU = [0, 1, 0, 1, 0, 1, 0, 1];
-        const rawV = [1, 1, 0, 0, 1, 1, 0, 0];
-        for (let i = 8; i < 16; i++) {
-            const u0 = rawU[i - 8];
-            const v0 = rawV[i - 8];
-            const ru = v0;
-            const rv = 1 - u0;
-            uv.setXY(i, ou + ru * su, ov + rv * sv);
+        for (let i = fs * 2; i < fs * 4; i++) {
+            const u0 = Math.max(0, Math.min(1, pos.getX(i) / boardW + 0.5));
+            const v0 = Math.max(0, Math.min(1, pos.getZ(i) / boardD + 0.5));
+            uv.setXY(i, ou + v0 * su, ov + (1 - u0) * sv);
         }
-        // Front/back קנט (±Z): grain along width
         let suF = Math.min(Math.max(boardT, 0.01) / sheet, 1);
         let svF = Math.min(Math.max(boardW, 0.01) / sheet, 1);
         const ouF = (1 - suF) * r0;
         const ovF = (1 - svF) * r1;
-        for (let i = 16; i < 24; i++) {
-            const u0 = rawU[i - 16];
-            const v0 = rawV[i - 16];
-            // rot 1: default u→width,v→thickness → grain (V) along width
+        for (let i = fs * 4; i < fs * 6; i++) {
+            const u0 = Math.max(0, Math.min(1, pos.getX(i) / boardW + 0.5));
+            const v0 = Math.max(0, Math.min(1, pos.getY(i) / boardT + 0.5));
             uv.setXY(i, ouF + v0 * suF, ovF + (1 - u0) * svF);
         }
-        // Side קנטים (±X): grain along depth
         let suS = Math.min(Math.max(boardT, 0.01) / sheet, 1);
         let svS = Math.min(Math.max(boardD, 0.01) / sheet, 1);
         const ouS = (1 - suS) * r1;
         const ovS = (1 - svS) * r0;
-        for (let i = 0; i < 8; i++) {
-            const u0 = rawU[i];
-            const v0 = rawV[i];
-            // default u→depth,v→thickness → rot 1 so grain along depth
+        for (let i = 0; i < fs * 2; i++) {
+            const u0 = Math.max(0, Math.min(1, pos.getZ(i) / boardD + 0.5));
+            const v0 = Math.max(0, Math.min(1, pos.getY(i) / boardT + 0.5));
             uv.setXY(i, ouS + v0 * suS, ovS + (1 - u0) * svS);
         }
         uv.needsUpdate = true;
@@ -8167,43 +8295,37 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
     // segBottomY: bottom Y of this segment; segH: height of this segment; totalH: full wall height
     // wallD: board depth (d = bodyD, the large visible dimension when viewed from the side)
     // wallT: board thickness (w = t, thin dimension)
-    // Texture fits to full height (V: 0→1 across totalH), U = 0→1 fills full face width.
     function _applyVertWallUV(mesh, segBottomY, segH, totalH, wallD, wallT) {
         if (!mesh || !mesh.geometry || !mesh.material || !mesh.material.map) return;
         const uv = mesh.geometry.attributes.uv;
+        const pos = mesh.geometry.attributes.position;
+        const fs = window._boxFaceSize(mesh.geometry);
         const sheet = window._WOOD_SHEET_CM || 250;
-        // V: this segment occupies [segBottomY/totalH .. (segBottomY+segH)/totalH] of the full texture
-        const vStart = segBottomY / totalH;
-        const vEnd = (segBottomY + segH) / totalH;
-        // Raw UV corners: (0,0),(1,0),(0,1),(1,1) per face
-        const rawU = [0,1,0,1, 0,1,0,1];
-        const rawV = [0,0,1,1, 0,0,1,1];
 
-        // Wall board is thin in X (w=wallT): ±X = large inner/outer faces, ±Z = front/back קנטים.
-        // Large faces: U fills depth, V = continuous height (grain along V = vertical).
-        for (let i = 0; i < 8; i++) {
-            uv.setXY(i, rawU[i], vStart + rawV[i] * (vEnd - vStart));
+        // ±X large faces: U along depth, V continuous over full wall height
+        for (let i = 0; i < fs * 2; i++) {
+            const u0 = Math.max(0, Math.min(1, pos.getZ(i) / wallD + 0.5));
+            const v0 = (segBottomY + pos.getY(i) + segH / 2) / totalH;
+            uv.setXY(i, u0, v0);
         }
 
-        // Front/back קנטים: grain along height (V), thin strip across thickness (U at sheet scale).
-        const suKant = Math.max(wallT, 0.01) / sheet;
-        const ouKant = (1 - Math.min(suKant, 1)) * 0.5;
-        for (let i = 16; i < 24; i++) {
-            uv.setXY(i, ouKant + rawU[i - 16] * Math.min(suKant, 1),
-                vStart + rawV[i - 16] * (vEnd - vStart));
+        // Front/back קנטים (±Z): grain along height, thin U across thickness
+        const suKant = Math.min(Math.max(wallT, 0.01) / sheet, 1);
+        const ouKant = (1 - suKant) * 0.5;
+        for (let i = fs * 4; i < fs * 6; i++) {
+            const u0 = Math.max(0, Math.min(1, pos.getX(i) / wallT + 0.5));
+            const v0 = (segBottomY + pos.getY(i) + segH / 2) / totalH;
+            uv.setXY(i, ouKant + u0 * suKant, v0);
         }
 
-        // Top/bottom קנטים: grain along depth (longer edge). Texture V = vertical grain → map depth to V.
+        // Top/bottom קנטים: grain along depth
         const suTop = Math.min(Math.max(wallT, 0.01) / sheet, 1);
         const svTop = Math.min(Math.max(wallD, 0.01) / sheet, 1);
         const ouTop = (1 - suTop) * 0.35;
         const ovTop = (1 - svTop) * 0.35;
-        // Default top UV: u→X (thickness), v→Z (depth). Rot 1: grain (V) follows depth.
-        const topRawU = [0, 1, 0, 1, 0, 1, 0, 1];
-        const topRawV = [1, 1, 0, 0, 1, 1, 0, 0];
-        for (let i = 8; i < 16; i++) {
-            const u0 = topRawU[i - 8];
-            const v0 = topRawV[i - 8];
+        for (let i = fs * 2; i < fs * 4; i++) {
+            const u0 = Math.max(0, Math.min(1, pos.getX(i) / wallT + 0.5));
+            const v0 = Math.max(0, Math.min(1, pos.getZ(i) / wallD + 0.5));
             uv.setXY(i, ouTop + v0 * suTop, ovTop + (1 - u0) * svTop);
         }
 
@@ -9924,13 +10046,18 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         if (cncHinge) mesh.userData.cncHinge = cncHinge;
                         if (!isBP && mesh.material && mesh.material.map) {
                             const uv = mesh.geometry.attributes.uv;
+                            const pos = mesh.geometry.attributes.position;
+                            const fs = window._boxFaceSize(mesh.geometry);
                             const totalW = uvTotalW || w;
                             const uScale = totalW / h;
                             const uOffset = (1 - uScale) / 2;
                             const uStart = uvTotalW ? (uvIsLeft ? uOffset : uOffset + uScale / 2) : uOffset;
                             const uSpan = uvTotalW ? uScale / 2 : uScale;
-                            const rawU = [0, 1, 0, 1], rawV = [1, 1, 0, 0];
-                            for (let i = 16; i < 24; i++) uv.setXY(i, uStart + rawU[(i - 16) % 4] * uSpan, rawV[(i - 16) % 4]);
+                            for (let i = fs * 4; i < fs * 6; i++) {
+                                const u0 = Math.max(0, Math.min(1, pos.getX(i) / w + 0.5));
+                                const v0 = Math.max(0, Math.min(1, pos.getY(i) / h + 0.5));
+                                uv.setXY(i, uStart + u0 * uSpan, v0);
+                            }
                             uv.needsUpdate = true;
                         }
                         if (doorStyle === 'framed_melamine') {
@@ -10886,10 +11013,13 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         });
                         const _mirrorMap = window._hdrEnvMapSharp || window._hdrEnvMap;
                         if (_mirrorMap) { mirrorMat.envMap = _mirrorMap; mirrorMat.needsUpdate = true; }
-                        const mirrorGeo = new THREE.BoxGeometry(w, dH, t);
+                        const mirrorGeo = (typeof window._beveledBoxGeometry === 'function')
+                            ? window._beveledBoxGeometry(w, dH, t) : new THREE.BoxGeometry(w, dH, t);
                         const mirrorMesh = new THREE.Mesh(mirrorGeo, mirrorMat);
                         mirrorMesh.position.set(doorLocalX, 0, 0);
-                        mirrorMesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mirrorGeo), edgeMat));
+                        mirrorMesh.add(typeof window._boardEdgeLines === 'function'
+                            ? window._boardEdgeLines(mirrorGeo, edgeMat)
+                            : new THREE.LineSegments(new THREE.EdgesGeometry(mirrorGeo), edgeMat));
                         doorGroup.add(mirrorMesh);
                         _ppRegisterMesh(mirrorMesh, partIdSuffix);
                         _registerDoorMesh(doorGroup);
@@ -10902,33 +11032,30 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                     
                     if (!isGlass) {
                         // Solid base door (used by solid + framed_melamine)
-                        let geometry = new THREE.BoxGeometry(w, dH, t);
+                        let geometry = (typeof window._beveledBoxGeometry === 'function')
+                            ? window._beveledBoxGeometry(w, dH, t) : new THREE.BoxGeometry(w, dH, t);
                         // UV mapping for door: front/back faces fill full texture height,
                         // U scaled proportionally (w/dH) to preserve aspect ratio — no tiling, no squish.
-                        // Side/top/bottom edges use tiling at 100cm scale (barely visible).
                         if (matExternal.map) {
                             const sheet = window._WOOD_SHEET_CM || 250;
                             const uv = geometry.attributes.uv;
-                            // Door BoxGeometry(w, dH, t): ±X = vertical קנטים, ±Y = top/bottom קנטים.
-                            // Grain is vertical in the albedo (along V) — keep it along each kant's length.
-                            for (let i = 0; i < 8; i++) {
+                            const fs = window._boxFaceSize(geometry);
+                            // Door (w, dH, t): ±X = vertical קנטים, ±Y = top/bottom קנטים.
+                            for (let i = 0; i < fs * 2; i++) {
                                 uv.setXY(i, uv.getX(i) * (t / sheet), uv.getY(i) * (dH / sheet));
                             }
-                            // Top/bottom: rotate 90° so grain runs along door width (not across thickness)
-                            for (let i = 8; i < 16; i++) {
+                            // Top/bottom: rotate 90° so grain runs along door width
+                            for (let i = fs * 2; i < fs * 4; i++) {
                                 const u0 = uv.getX(i);
                                 const v0 = uv.getY(i);
                                 uv.setXY(i, v0 * (t / sheet), (1 - u0) * (w / sheet));
                             }
-                            // Front/back faces: full texture height (V: 0→1), U proportional to aspect ratio.
-                            // For double doors: uvTotalW is the combined width so texture spans both panels.
                             const totalW = uvTotalW || w;
-                            const uScale = totalW / dH; // aspect ratio based on total (or single) door width
-                            const uOffset = (1 - uScale) / 2; // center horizontally
-                            // For double doors, each panel shows its half of the texture
+                            const uScale = totalW / dH;
+                            const uOffset = (1 - uScale) / 2;
                             const uStart = uvTotalW ? (isLeft ? uOffset : uOffset + uScale / 2) : uOffset;
                             const uHalf = uvTotalW ? uScale / 2 : uScale;
-                            for (let i = 16; i < 24; i++) {
+                            for (let i = fs * 4; i < fs * 6; i++) {
                                 uv.setXY(i, uStart + uv.getX(i) * uHalf, uv.getY(i));
                             }
                             uv.needsUpdate = true;
@@ -10952,7 +11079,9 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         const mesh = new THREE.Mesh(geometry, doorMat);
                         mesh.position.set(doorLocalX, 0, 0);
                         mesh.userData.cncHinge = isLeft ? 'left' : 'right';
-                        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), edgeMat));
+                        mesh.add(typeof window._boardEdgeLines === 'function'
+                            ? window._boardEdgeLines(geometry, edgeMat)
+                            : new THREE.LineSegments(new THREE.EdgesGeometry(geometry), edgeMat));
                         
                         if (!isBP && leafHs === 'pipe' && _isHalfMoonHandle()) {
                             // isLeft = hinge on the left, so the opening edge is on the right
@@ -11026,15 +11155,20 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             }
                         };
 
+                        const _frameGeo = function(gw, gh, gd) {
+                            return (typeof window._beveledBoxGeometry === 'function')
+                                ? window._beveledBoxGeometry(gw, gh, gd)
+                                : new THREE.BoxGeometry(gw, gh, gd);
+                        };
                         // Top frame bar
-                        const topGeo = new THREE.BoxGeometry(w, fw, fd);
+                        const topGeo = _frameGeo(w, fw, fd);
                         _uvFrame(topGeo, w, fw, fd);
                         const topMesh = new THREE.Mesh(topGeo, frameMat);
                         topMesh.position.set(doorLocalX, dH/2 - fw/2, fz);
                         _addFramePart(topMesh);
 
                         // Bottom frame bar
-                        const botGeo = new THREE.BoxGeometry(w, fw, fd);
+                        const botGeo = _frameGeo(w, fw, fd);
                         _uvFrame(botGeo, w, fw, fd);
                         const botMesh = new THREE.Mesh(botGeo, frameMat);
                         botMesh.position.set(doorLocalX, -dH/2 + fw/2, fz);
@@ -11042,14 +11176,14 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
 
                         // Left side bar (between top and bottom bars)
                         const sideH = dH - fw * 2;
-                        const leftGeo = new THREE.BoxGeometry(fw, sideH, fd);
+                        const leftGeo = _frameGeo(fw, sideH, fd);
                         _uvFrame(leftGeo, fw, sideH, fd);
                         const leftMesh = new THREE.Mesh(leftGeo, frameMat);
                         leftMesh.position.set(doorLocalX - w/2 + fw/2, 0, fz);
                         _addFramePart(leftMesh);
 
                         // Right side bar
-                        const rightGeo = new THREE.BoxGeometry(fw, sideH, fd);
+                        const rightGeo = _frameGeo(fw, sideH, fd);
                         _uvFrame(rightGeo, fw, sideH, fd);
                         const rightMesh = new THREE.Mesh(rightGeo, frameMat);
                         rightMesh.position.set(doorLocalX + w/2 - fw/2, 0, fz);
