@@ -365,6 +365,10 @@ function parseSlots(text) {
             slots.height = Math.max(a, b, c);
             if (slots.height < 100) slots.height = DEFAULT_HEIGHT;
         } else if (cornerPair && a >= 80 && b >= 80) {
+            // Keep both walls; final center/wing assignment happens after
+            // cornerDimsMode + blindCornerOn are known (see resolveCornerArmSizes).
+            slots.cornerWallA = a;
+            slots.cornerWallB = b;
             slots.width = a;
             slots.wingWidth = b;
         } else {
@@ -514,6 +518,39 @@ function parseSlots(text) {
         if (/ימין|right/i.test(t)) slots.cornerSide = 'right';
         else if (/שמאל|left/i.test(t)) slots.cornerSide = 'left';
     }
+    if (SESSION && SESSION.awaiting === 'cornerDimsMode') {
+        if (/קיר|חדר|מידות\s*החדר|כולל\s*קיר|כן/.test(t) && !/לא\s*קיר|לא\s*חדר|ארון\s*עצמ/.test(t)) {
+            slots.cornerDimsMode = 'room';
+        } else if (/ארון|כנף|מידות\s*הארון|לא|arms|cabinet/.test(t)) {
+            slots.cornerDimsMode = 'arms';
+        }
+    }
+    if (SESSION && SESSION.awaiting === 'blindCornerOn') {
+        var wa = SESSION.slots && SESSION.slots.cornerWallA;
+        var wb = SESSION.slots && SESSION.slots.cornerWallB;
+        if (wa != null && (new RegExp(String(wa))).test(t)) slots.blindCornerOn = 'A';
+        else if (wb != null && (new RegExp(String(wb))).test(t)) slots.blindCornerOn = 'B';
+        else if (/ראשון|דופן\s*ראש|קיר\s*ראש|a\b|primary/i.test(t)) slots.blindCornerOn = 'A';
+        else if (/שני|דופן\s*שני|קיר\s*שני|b\b|secondary/i.test(t)) slots.blindCornerOn = 'B';
+        else if (/ארוך|גדול/.test(t) && wa != null && wb != null) {
+            slots.blindCornerOn = wa >= wb ? 'A' : 'B';
+        } else if (/קצר|קטן/.test(t) && wa != null && wb != null) {
+            slots.blindCornerOn = wa < wb ? 'A' : 'B';
+        }
+    }
+    // Free-text hints (even without awaiting)
+    if (slots.cornerDimsMode == null) {
+        if (/מידות\s*(?:של\s*)?(?:ה)?קיר|קירות\s*החדר|מידות\s*החדר|לפי\s*הקיר/.test(t)) slots.cornerDimsMode = 'room';
+        else if (/מידות\s*(?:של\s*)?(?:ה)?ארון|מידות\s*הכנפ/.test(t)) slots.cornerDimsMode = 'arms';
+    }
+    if (slots.blindCornerOn == null && (slots.cornerWallA != null || slots.width != null)) {
+        var a0 = slots.cornerWallA != null ? slots.cornerWallA : slots.width;
+        var b0 = slots.cornerWallB != null ? slots.cornerWallB : slots.wingWidth;
+        if (a0 != null && /פינה\s*נסתרת|יחידת\s*L|full\s*corner/.test(t)) {
+            if ((new RegExp(String(a0))).test(t) && !(b0 != null && (new RegExp(String(b0))).test(t))) slots.blindCornerOn = 'A';
+            else if (b0 != null && (new RegExp(String(b0))).test(t)) slots.blindCornerOn = 'B';
+        }
+    }
     if (SESSION && SESSION.awaiting === 'wingPos') {
         if (/מלאה|מחובר|L|full/i.test(t)) slots.wingPos = 'full_corner';
         else if (/קדמ|front/i.test(t)) slots.wingPos = 'front';
@@ -641,13 +678,24 @@ function missingForWalkin(slots) {
 function missingForCorner(slots) {
     var miss = [];
     if (!slots.cornerSide) miss.push('cornerSide');
-    if (slots.width == null && slots.roomW == null) miss.push('width');
-    if (slots.wingWidth == null && slots.roomD == null) miss.push('wingWidth');
+    if (slots.width == null && slots.roomW == null && slots.cornerWallA == null) miss.push('width');
+    if (slots.wingWidth == null && slots.roomD == null && slots.cornerWallB == null) miss.push('wingWidth');
     if (slots.height == null) miss.push('height');
+    // Two-wall corner: clarify room-vs-arms + which wall hosts the blind L
+    var a = slots.cornerWallA != null ? slots.cornerWallA : (slots.width != null ? slots.width : slots.roomW);
+    var b = slots.cornerWallB != null ? slots.cornerWallB : (slots.wingWidth != null ? slots.wingWidth : slots.roomD);
+    if (a != null && b != null) {
+        if (!slots.cornerWallA) slots.cornerWallA = a;
+        if (!slots.cornerWallB) slots.cornerWallB = b;
+        if (!slots.cornerDimsMode) miss.push('cornerDimsMode');
+        if (!slots.blindCornerOn) miss.push('blindCornerOn');
+    }
     return miss.concat(missingQuantities(slots));
 }
 
 function questionFor(slot) {
+    var a = SESSION && SESSION.slots && SESSION.slots.cornerWallA;
+    var b = SESSION && SESSION.slots && SESSION.slots.cornerWallB;
     switch (slot) {
         case 'width': return 'מה אורך הדופן הראשית (לאורך הקיר) בס״מ?';
         case 'height': return 'מה גובה הארון בס״מ?';
@@ -665,8 +713,64 @@ function questionFor(slot) {
         case 'cornerSide': return 'הפינה ימין או שמאל? (מבט מהחדר אל הארון)';
         case 'wingWidth': return 'מה אורך הדופן השנייה / הכנף בס״מ?';
         case 'wingPos': return 'איך לחבר את הפינה? פינה מלאה (יחידת L) / כנף צד / כנף קדמית';
+        case 'cornerDimsMode':
+            return (a != null && b != null)
+                ? ('המידות ' + a + '×' + b + ' הן מידות הקירות של החדר (הארון צריך למלא אותן), או מידות הארונות/הכנפיים עצמם?')
+                : 'המידות שציינת הן מידות הקירות של החדר, או מידות הארונות עצמם?';
+        case 'blindCornerOn':
+            return (a != null && b != null)
+                ? ('הפינה הנסתרת (יחידת L) שייכת לארון שעל הקיר של ' + a + ' או לקיר של ' + b + '?')
+                : 'על איזה קיר הפינה הנסתרת (יחידת L) — הדופן הראשית או הדופן השנייה?';
         default: return 'אפשר לפרט קצת יותר?';
     }
+}
+
+/**
+ * Map two wall/arm lengths → center width + side-wing width for full_corner.
+ * Room mode: the non-corner wall is (wall − depth of the corner wall’s run).
+ * Side wing hosts the L: wing columns = blindWall − fcSize (total along that wall = wall).
+ */
+function resolveCornerArmSizes(slots) {
+    var a = slots.cornerWallA != null ? slots.cornerWallA : slots.width;
+    var b = slots.cornerWallB != null ? slots.cornerWallB : slots.wingWidth;
+    if (a == null || b == null) {
+        return {
+            centerW: slots.width != null ? slots.width : slots.roomW,
+            wingW: slots.wingWidth != null ? slots.wingWidth : slots.roomD
+        };
+    }
+    var depth = slots.depth != null ? slots.depth : DEFAULT_DEPTH;
+    var fcSize = 100;
+    var wingPos = slots.wingPos || 'full_corner';
+    var room = slots.cornerDimsMode === 'room';
+    var blindOnA = slots.blindCornerOn !== 'B';
+    var blindWall = blindOnA ? a : b;
+    var otherWall = blindOnA ? b : a;
+
+    var centerW;
+    var wingW;
+    if (room) {
+        // Other wall clears the depth of the run that hosts the blind corner
+        centerW = Math.max(40, Math.round(otherWall - depth));
+        // L sits on the blind wall: fcSize + wing columns = blindWall
+        wingW = wingPos === 'full_corner'
+            ? Math.max(40, Math.round(blindWall - fcSize))
+            : Math.max(40, Math.round(blindWall));
+    } else {
+        centerW = otherWall;
+        wingW = wingPos === 'full_corner'
+            ? Math.max(40, Math.round(blindWall - fcSize))
+            : blindWall;
+    }
+    return {
+        centerW: centerW,
+        wingW: wingW,
+        blindWall: blindWall,
+        otherWall: otherWall,
+        room: room,
+        fcSize: fcSize,
+        depth: depth
+    };
 }
 
 /** Fallback only — prefer ~70cm/col (learned from real projects), not width/60. */
@@ -720,6 +824,11 @@ function normalizeAiActions(actions) {
     if (a.wingPos === 'full_corner' || a.wingPos === 'side' || a.wingPos === 'front') slots.wingPos = a.wingPos;
     if (a.rightWingPos === 'full_corner' || a.rightWingPos === 'side' || a.rightWingPos === 'front') slots.rightWingPos = a.rightWingPos;
     if (a.leftWingPos === 'full_corner' || a.leftWingPos === 'side' || a.leftWingPos === 'front') slots.leftWingPos = a.leftWingPos;
+    if (a.cornerDimsMode === 'room' || a.cornerDimsMode === 'arms') slots.cornerDimsMode = a.cornerDimsMode;
+    if (a.blindCornerOn === 'A' || a.blindCornerOn === 'B') slots.blindCornerOn = a.blindCornerOn;
+    ['cornerWallA', 'cornerWallB'].forEach(function (k) {
+        if (a[k] != null && a[k] !== '' && isFinite(Number(a[k]))) slots[k] = Number(a[k]);
+    });
     // Explicit per-column template picks from the AI (ids or names)
     if (Array.isArray(a.columnTemplates)) {
         slots.columnTemplates = a.columnTemplates.map(function (x) {
@@ -1042,6 +1151,11 @@ function summarizeSlots(slots) {
     var parts = [];
     if (slots.cornerSide) parts.push(slots.cornerSide === 'left' ? 'פינה שמאל' : 'פינה ימין');
     if (slots.wingPos === 'full_corner') parts.push('פינה מלאה');
+    if (slots.cornerDimsMode === 'room') parts.push('מידות קיר');
+    else if (slots.cornerDimsMode === 'arms') parts.push('מידות ארון');
+    if (slots.blindCornerOn && slots.cornerWallA != null && slots.cornerWallB != null) {
+        parts.push('L על ' + (slots.blindCornerOn === 'B' ? slots.cornerWallB : slots.cornerWallA));
+    }
     if (slots.width != null) parts.push('דופן ' + slots.width);
     if (slots.wingWidth != null) parts.push('כנף ' + slots.wingWidth);
     if (slots.roomW != null) parts.push('חדר רוחב ' + slots.roomW);
@@ -1784,8 +1898,14 @@ function applyCorner(slots) {
     var side = slots.cornerSide === 'left' ? 'left' : 'right';
     var preset = side === 'left' ? 'corner-left' : 'corner-right';
     var wingPos = slots.wingPos || 'full_corner';
-    var mainW = slots.width != null ? slots.width : slots.roomW;
-    var wingW = slots.wingWidth != null ? slots.wingWidth : slots.roomD;
+    slots.wingPos = wingPos;
+    var arms = resolveCornerArmSizes(slots);
+    var mainW = arms.centerW;
+    var wingW = arms.wingW;
+    // Persist resolved sizes for learning / follow-up edits
+    slots.width = mainW;
+    slots.wingWidth = wingW;
+    if (slots.depth == null) slots.depth = arms.depth || DEFAULT_DEPTH;
 
     if (typeof window.applyPreset !== 'function') {
         return 'לא הצלחתי להפעיל preset פינה במערכת.';
@@ -1803,6 +1923,20 @@ function applyCorner(slots) {
     _setGlobalHeightDepth(slots);
     if (mainW != null) _setActiveWingWidth('center', mainW);
     if (wingW != null) _setActiveWingWidth(side, wingW);
+    // Ensure L unit size stays 100 on the side wing (door ~46 with depth 54)
+    if (wingPos === 'full_corner' && state.wings && state.wings[side]) {
+        var fw = state.wings[side];
+        if (!fw.fullCorner) fw.fullCorner = {};
+        fw.fullCorner.size = arms.fcSize || 100;
+        if (!fw.fullCorner.compartments || !fw.fullCorner.compartments.length) {
+            fw.fullCorner.shelves = 0;
+            fw.fullCorner.shelvesY = [];
+            fw.fullCorner.compartments = [{ content: 'cross_hanging', door: 'empty' }];
+        }
+        if (typeof window._distributeFullCornerShelves === 'function') {
+            window._distributeFullCornerShelves(fw);
+        }
+    }
 
     applyFrontStyles(slots);
 
@@ -1857,11 +1991,19 @@ function applyCorner(slots) {
     if (slots.name) setCabinetDisplayName(slots.name);
     finishApply();
 
+    var dimNote = '';
+    if (arms.room && arms.blindWall != null && arms.otherWall != null) {
+        dimNote = ' (קירות ' + arms.blindWall + '×' + arms.otherWall +
+            ': פינה נסתרת על ' + arms.blindWall +
+            ' → כנף L ' + wingW + ' + יחידה ' + (arms.fcSize || 100) +
+            ', דופן שנייה ' + mainW + ' = ' + arms.otherWall + '−' + (arms.depth || DEFAULT_DEPTH) + ')';
+    }
     return 'יצרתי ארון פינתי מחובר (' + (side === 'left' ? 'פינה שמאל' : 'פינה ימין') + ')' +
         (wingPos === 'full_corner' ? ' עם יחידת L' : '') +
         (mainW != null ? ', דופן ראשית ' + mainW : '') +
         (wingW != null ? ', כנף ' + wingW : '') +
         (slots.height != null ? ', גובה ' + slots.height : '') +
+        dimNote +
         '. אפשר להמשיך לערוך כל כנף או לכתוב עוד הוראות.';
 }
 
