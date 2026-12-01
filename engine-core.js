@@ -5321,12 +5321,12 @@ function updateCameraView() {
                 // L origin: back-outer corner at (sign*(mainW/2+fcSize), 0, -bodyD/2)
                 // Target = center of L unit
                 const fcCenterX = sign * (mainW / 2 + fcSize / 2);
-                const isKitFC = state.presetId === 'kitchen';
-                const fcCenterZ = isKitFC ? (-bodyD / 2 + fcSize / 2) : (bodyD / 2);
+                const fcCenterZ = bodyD / 2;  // roughly center of L in Z
                 // Camera: in front of L (positive Z) and to the opposite side (negative sign*X)
-                const camOffX = isKitFC ? (-sign * 145) : (-sign * 280);
-                const camOffY = isKitFC ? 85 : 70;
-                const camOffZ = isKitFC ? 165 : 310;
+                // Calibrated from user capture: offset ~[-281, +69, +310] from target for right side
+                const camOffX = -sign * 280;
+                const camOffY = 70;
+                const camOffZ = 310;
                 toPosArr   = [fcCenterX + camOffX, midY + camOffY, fcCenterZ + camOffZ];
                 toTargetArr = [fcCenterX, midY, fcCenterZ];
                 // Light calibrated by user: [-90, 259, 176] relative to scene origin

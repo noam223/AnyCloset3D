@@ -434,8 +434,8 @@ function updateQuickEditPanelUI() {
         }
     }
 
-    // Kitchen corner uses 3D view — still allow unit quick-edit when a column is active (not during full-corner edit)
-    const _qeViewOk = (state.viewMode === 'front' || state.presetId === 'kitchen') && !isFullCornerEdit;
+    // Kitchen corner uses 3D view — still allow unit quick-edit when a column is active
+    const _qeViewOk = state.viewMode === 'front' || state.presetId === 'kitchen';
     if (state.activeEditCol === -1 || !_qeViewOk || !state.columns[state.activeEditCol]) {
         // Full-column select-all should still open quick-edit (incl. split columns >270)
         if (_qeViewOk && _isFullColumnSelected()) {
@@ -4367,7 +4367,14 @@ let _fcSelection = { rows: [] };  // selected row indices in the full corner uni
 
 function _fcActiveSide() {
     const aw = state.activeWing || '';
-    return aw.indexOf('full_corner_') === 0 ? aw.replace('full_corner_', '') : null;
+    if (aw.indexOf('full_corner_') === 0) return aw.replace('full_corner_', '');
+    // Kitchen ר: in FREE mode, selecting the corner arm exposes its shelf / door cell tools
+    // (no wing-edit mode, no camera change).
+    if (state.presetId === 'kitchen' && (aw === 'left' || aw === 'right')) {
+        const w = state.wings && state.wings[aw];
+        if (w && w.wingPosition === 'full_corner' && w.kitchenCornerL && w.fullCorner) return aw;
+    }
+    return null;
 }
 
 function _fcActiveData() {
@@ -4458,7 +4465,7 @@ window._isFullCornerFullySelected = function() {
 /** Select-all + templates capsule for full-corner edit (mirrors regular column tools). */
 window._syncFCToolsCapsule = function() {
     const existing = document.querySelector('.fc-tools-capsule');
-    const isFCEditMode = state.wingEditMode && !!_fcActiveSide();
+    const isFCEditMode = !!_fcActiveSide();
     if (!isFCEditMode || window._VIEWER_MODE) {
         if (existing) existing.remove();
         return;
@@ -4579,7 +4586,7 @@ window.updateFCToolbarState = function() {
     const toolbar = document.getElementById('fc-toolbar');
     if (!toolbar) return;
 
-    const isFCEditMode = state.wingEditMode && !!_fcActiveSide();
+    const isFCEditMode = !!_fcActiveSide();
     if (!isFCEditMode || _fcSelection.rows.length === 0) {
         toolbar.classList.remove('show-toolbar');
         const dsp = document.getElementById('fc-door-style-panel');
@@ -4869,7 +4876,7 @@ function _fcProjectToScreen(fcGroup, x, y, z, cw_px, ch_px) {
 
 function _updateFCCellButtons() {
     const isFCEditMode = !!_fcActiveSide();
-    if (!state.wingEditMode || !isFCEditMode) {
+    if (!isFCEditMode) {
         document.querySelectorAll('.fc-cell-btn').forEach(el => el.remove());
         document.querySelectorAll('.fc-shelf-drag').forEach(el => el.remove());
         document.querySelectorAll('.fc-split-drag').forEach(el => el.remove());
@@ -11764,12 +11771,15 @@ function bindUI() {
                         return;
                     }
                     // Wing hit box in free mode → enter wing edit mode.
-                    // Kitchen: straight arms stay in free edit; full_corner enters corner edit mode.
+                    // Kitchen: never — cell edit stays in free mode (like linear), across all arms / ר.
                     if (!state.wingEditMode) {
-                        if (state.presetId === 'kitchen' && wingId !== 'full_corner_right' && wingId !== 'full_corner_left') {
+                        if (state.presetId === 'kitchen') {
                             // Hover already switches activeWing; a click just keeps free edit
-                            if (wingId && state.wings[wingId] && wingId !== state.activeWing) {
-                                state.activeWing = wingId;
+                            let side = wingId;
+                            if (side === 'full_corner_right') side = 'right';
+                            else if (side === 'full_corner_left') side = 'left';
+                            if (side && state.wings[side] && side !== state.activeWing) {
+                                state.activeWing = side;
                                 if (typeof syncSidebarToWing === 'function') syncSidebarToWing();
                                 if (typeof buildCabinet === 'function') buildCabinet();
                             }

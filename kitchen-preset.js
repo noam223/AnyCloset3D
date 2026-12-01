@@ -776,9 +776,8 @@ function _syncKitchenModeClass() {
 function _updateKitchenSectionUI() {
     const isKit = window._isKitchenPreset();
     _syncKitchenModeClass();
-    // Kitchen must stay in free edit for straight arms — allow full_corner edit mode for shelves/doors
-    const isKitchenFCEdit = !!(state && (state.activeWing === 'full_corner_right' || state.activeWing === 'full_corner_left'));
-    if (isKit && state && state.wingEditMode && !isKitchenFCEdit && typeof window.confirmWingEdit === 'function') {
+    // Kitchen must stay in free edit — wing-edit isolates an arm and drops cell overlays
+    if (isKit && state && state.wingEditMode && typeof window.confirmWingEdit === 'function') {
         window.confirmWingEdit();
     }
     const section = document.getElementById('kitchen-section');

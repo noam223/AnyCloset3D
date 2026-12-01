@@ -1749,9 +1749,9 @@ window.enterWingEditMode = function(wingId) {
         return;
     }
 
-    // Kitchen: never isolate a straight arm (wing-edit hid the other arm + cell overlays).
-    // Full-corner (full_corner_left/right) DOES enter corner edit mode so shelves & doors can be edited.
-    if (state.presetId === 'kitchen' && !isFCEdit) {
+    // Kitchen: never isolate a wing. Wing-edit hid the other arm + cell overlays
+    // and left users without עריכת תא. Just switch the active arm in free mode.
+    if (state.presetId === 'kitchen') {
         let side = wingId || 'center';
         if (side === 'full_corner_right') side = 'right';
         else if (side === 'full_corner_left') side = 'left';
