@@ -11800,6 +11800,7 @@ function bindUI() {
                     if (!state.wingEditMode) {
                         if (state.presetId === 'kitchen') {
                             // Hover already switches activeWing; a click just keeps free edit
+                            // (fall through below so clicking outside the cell toolbar closes it)
                             let side = wingId;
                             if (side === 'full_corner_right') side = 'right';
                             else if (side === 'full_corner_left') side = 'left';
@@ -11808,10 +11809,10 @@ function bindUI() {
                                 if (typeof syncSidebarToWing === 'function') syncSidebarToWing();
                                 if (typeof buildCabinet === 'function') buildCabinet();
                             }
+                        } else {
+                            enterWingEditMode(wingId);
                             return;
                         }
-                        enterWingEditMode(wingId);
-                        return;
                     }
                 }
             }
@@ -11822,12 +11823,17 @@ function bindUI() {
 
         let needsRebuild = false;
 
-        // Click outside UI — close cell/partition toolbar and clear sub-zone selection
+        // Click outside UI — close cell/partition/FC toolbar and clear sub-zone selection
         if (state.selection.colIndex !== -1 || state.selection.rows.length > 0 || _activeSubCellIdxs.size > 0) {
             _clearSubCellSelection();
             state.selection = { colIndex: -1, rows: [] };
             closeContentSubPanels();
             needsRebuild = true;
+        }
+        if (typeof _fcSelection !== 'undefined' && _fcSelection.rows && _fcSelection.rows.length > 0) {
+            _fcSelection.rows = [];
+            if (typeof window.updateFCToolbarState === 'function') window.updateFCToolbarState();
+            if (typeof _updateFCCellButtons === 'function') _updateFCCellButtons();
         }
 
         raycaster.setFromCamera(mouse, camera);
