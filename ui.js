@@ -11551,6 +11551,10 @@ function bindUI() {
         }
 
         // Kitchen multi-arm: switch active wing so state.columns points at the hovered unit
+        if (state.presetId === 'kitchen' && !state.wingEditMode && !hoverWingId &&
+            (_hoveredWingId === 'full_corner_right' || _hoveredWingId === 'full_corner_left')) {
+            hoverWingId = _hoveredWingId === 'full_corner_right' ? 'right' : 'left';
+        }
         if (state.presetId === 'kitchen' && hoverWingId && !state.wingEditMode &&
             (hoverWingId === 'left' || hoverWingId === 'right' || hoverWingId === 'center' ||
                 String(hoverWingId).indexOf('gLeg_') === 0) &&

@@ -209,7 +209,7 @@
             const dT = t;
             const dy0 = P + KC_DOOR_GAP, dy1 = H - KC_DOOR_GAP;
             const dh = dy1 - dy0, dMidY = (dy0 + dy1) / 2;
-            const addDoor = (w, posX, posZ, alongZ, handleOff) => {
+            const addDoor = (w, posX, posZ, alongZ, handleOff, withHandle) => {
                 if (w <= 1) return;
                 const dg = new THREE.Group();
                 dg.position.set(posX, dMidY, posZ);
@@ -217,7 +217,7 @@
                 const mesh = new THREE.Mesh(geo, _kcMat(wingData.materialExternal));
                 mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), eM));
                 dg.add(mesh);
-                if (hStyle !== 'touch' && hStyle !== 'none') {
+                if (withHandle && hStyle !== 'touch' && hStyle !== 'none') {
                     const len = Math.min(dh * 0.35, 15);
                     const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, len, 16), handleMat);
                     const out = dT / 2 + 1.5;
@@ -229,14 +229,14 @@
                 g.add(dg);
                 if (typeof _registerDoorMesh === 'function') _registerDoorMesh(dg);
             };
-            // Door 1 — front of the horizontal arm; handle near the far (center-side) edge
+            // Door 1 — front of the horizontal arm; single handle for the pair at the inner corner
             const d1a0 = wingD + KC_DOOR_GAP / 2, d1a1 = cw - KC_DOOR_GAP / 2;
             const d1w = d1a1 - d1a0;
-            addDoor(d1w, X((d1a0 + d1a1) / 2), frontD + dT / 2, false, X(d1w / 2 - 3));
-            // Door 2 — inner side of the side arm; starts behind door 1's thickness
+            addDoor(d1w, X((d1a0 + d1a1) / 2), frontD + dT / 2, false, sign * (d1w / 2 - 3), true);
+            // Door 2 — inner side of the side arm; starts behind door 1's thickness (no second handle)
             const d2z0 = frontD + dT + KC_DOOR_GAP / 2, d2z1 = cd - KC_DOOR_GAP / 2;
             const d2w = d2z1 - d2z0;
-            addDoor(d2w, X(wingD + dT / 2), (d2z0 + d2z1) / 2, true, d2w / 2 - 3);
+            addDoor(d2w, X(wingD + dT / 2), (d2z0 + d2z1) / 2, true, 0, false);
         }
 
         parent.add(g);
