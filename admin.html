@@ -360,12 +360,15 @@
         <span class="admin-badge">ADMIN</span>
     </div>
     <div class="topbar-right">
-        <button class="btn-topbar" onclick="loadUsers()">
+        <button class="btn-topbar" onclick="refreshActiveTab()">
             <i class="fa-solid fa-rotate"></i> רענן
         </button>
         <a href="projects.html" class="btn-topbar" style="text-decoration:none;">
             <i class="fa-solid fa-arrow-right"></i> חזרה לאפליקציה
         </a>
+        <button class="btn-topbar" onclick="logoutAdmin()" title="התנתק מפאנל הניהול">
+            <i class="fa-solid fa-right-from-bracket"></i> התנתק
+        </button>
     </div>
 </header>
 
@@ -376,23 +379,45 @@
         <button class="admin-tab active" id="tab-btn-users" onclick="switchTab('users')">
             <i class="fa-solid fa-users"></i> משתמשים
         </button>
+        <button class="admin-tab" id="tab-btn-billing" onclick="switchTab('billing')">
+            <i class="fa-solid fa-credit-card"></i> חיובים
+            <span id="billing-tab-badge" class="admin-badge" style="display:none;margin-inline-start:4px;">0</span>
+        </button>
         <button class="admin-tab" id="tab-btn-projects" onclick="switchTab('projects')">
             <i class="fa-solid fa-folder-open"></i> פרויקטים
         </button>
         <button class="admin-tab" id="tab-btn-pricing" onclick="switchTab('pricing')">
             <i class="fa-solid fa-tags"></i> תמחור
         </button>
+        <button class="admin-tab" id="tab-btn-support" onclick="switchTab('support')">
+            <i class="fa-solid fa-headset"></i> תמיכה
+        </button>
+        <button class="admin-tab" id="tab-btn-system" onclick="switchTab('system')">
+            <i class="fa-solid fa-gear"></i> מערכת
+        </button>
     </div>
 
     <!-- ══ Tab: Users ══ -->
     <div class="tab-panel active" id="tab-users">
 
-        <div id="pending-cancellations" style="display:none;background:#fef2f2;border:2px solid #fca5a5;border-radius:14px;padding:16px 18px;margin-bottom:18px;">
-            <div style="font-weight:800;color:#991b1b;font-size:1rem;margin-bottom:4px;">
-                <i class="fa-solid fa-triangle-exclamation"></i> ביטולים שממתינים לעצירת הוראת קבע ב-Grow (<span id="pending-cancellations-count">0</span>)
+        <div id="users-billing-alert" style="display:none;background:#fef2f2;border:1px solid #fca5a5;border-radius:12px;padding:12px 14px;margin-bottom:16px;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="font-size:.88rem;color:#991b1b;font-weight:700;">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                יש <span id="users-billing-alert-count">0</span> ביטולים שממתינים לטיפול ב-Grow
             </div>
-            <div style="font-size:.85rem;color:#7f1d1d;margin-bottom:12px;">הלקוחות האלה ביטלו מנוי במערכת, אבל Grow ימשיך לחייב אותם עד שתבטל את הוראת הקבע באתר Grow. אחרי הביטול שם, לחץ "בוטל ב-Grow".</div>
-            <div id="pending-cancellations-list"></div>
+            <button class="btn-refresh" style="background:#991b1b;" onclick="switchTab('billing')">עבור לחיובים</button>
+        </div>
+
+        <div class="ov-section" style="margin-bottom:18px;">
+            <div class="ov-section-title"><i class="fa-solid fa-user-plus"></i> הרשמות אחרונות</div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>שם</th><th>אימייל</th><th>תוכנית</th><th>נרשם</th><th></th></tr></thead>
+                    <tbody id="recent-signups-tbody">
+                        <tr><td colspan="5" style="text-align:center;padding:16px;color:var(--muted);">טוען...</td></tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <div class="stats-row">
@@ -492,6 +517,71 @@
 
     </div><!-- /tab-users -->
 
+    <!-- ══ Tab: Billing / Grow ══ -->
+    <div class="tab-panel" id="tab-billing">
+        <div id="pending-cancellations" style="display:none;background:#fef2f2;border:2px solid #fca5a5;border-radius:14px;padding:16px 18px;margin-bottom:18px;">
+            <div style="font-weight:800;color:#991b1b;font-size:1rem;margin-bottom:4px;">
+                <i class="fa-solid fa-triangle-exclamation"></i> ביטולים שממתינים לעצירת הוראת קבע ב-Grow (<span id="pending-cancellations-count">0</span>)
+            </div>
+            <div style="font-size:.85rem;color:#7f1d1d;margin-bottom:12px;">הלקוחות האלה ביטלו מנוי במערכת, אבל Grow ימשיך לחייב אותם עד שתבטל את הוראת הקבע באתר Grow. אחרי הביטול שם, לחץ "בוטל ב-Grow".</div>
+            <div id="pending-cancellations-list"></div>
+        </div>
+
+        <div class="stats-row" id="billing-stats-row">
+            <div class="stat-card">
+                <div class="stat-label">תשלומים אחרונים (נטענים)</div>
+                <div class="stat-value" id="stat-pay-count">—</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">סה״כ בסכום הרשימה</div>
+                <div class="stat-value" id="stat-pay-sum">—</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">ביטולים ממתינים</div>
+                <div class="stat-value" id="stat-pending-cancel">—</div>
+            </div>
+        </div>
+
+        <div class="ov-section" style="margin-bottom:18px;">
+            <div class="ov-section-title"><i class="fa-solid fa-sliders"></i> הגדרות Grow</div>
+            <div class="ov-card" id="billing-grow-settings">
+                <div class="toggle-hint" style="margin-bottom:10px;">מזהה העסק ב-Grow נדרש לשינוי סכומים וביטול הוראות קבע אוטומטי. חודש חינם עובד גם בלעדיו.</div>
+                <div class="ov-row">
+                    <input class="modal-input" id="billing-grow-user-id" placeholder="Grow userId" style="width:220px;direction:ltr;">
+                    <button class="ov-btn" onclick="saveBillingGrowUserId()">שמור</button>
+                    <span id="billing-grow-status" class="toggle-hint"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="toolbar">
+            <div style="font-weight:800;color:var(--primary);"><i class="fa-solid fa-receipt"></i> תשלומים אחרונים</div>
+            <button class="btn-refresh" onclick="loadBillingTab()">
+                <i class="fa-solid fa-rotate"></i> רענן
+            </button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>תאריך</th>
+                        <th>משתמש</th>
+                        <th>סכום</th>
+                        <th>סוג</th>
+                        <th>תוכנית</th>
+                        <th>אסמכתא</th>
+                        <th>זיכוי</th>
+                        <th>פעולות</th>
+                    </tr>
+                </thead>
+                <tbody id="billing-payments-tbody">
+                    <tr class="loading-row"><td colspan="8"><div class="spinner-lg"></div>טוען...</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p class="toggle-hint" style="margin-top:12px;">פעולות כמו חודש חינם / הנחה לחיוב הבא — מתוך כרטיס המשתמש (עין) בטאב משתמשים.</p>
+    </div><!-- /tab-billing -->
+
     <!-- ══ Tab: Projects ══ -->
     <div class="tab-panel" id="tab-projects">
         <div class="toolbar">
@@ -503,6 +593,9 @@
             </div>
             <button class="btn-refresh" onclick="searchAdminProjects()">
                 <i class="fa-solid fa-magnifying-glass"></i> חפש
+            </button>
+            <button class="btn-refresh" onclick="searchAdminProjects(true)" style="background:#0f766e;">
+                <i class="fa-solid fa-clock"></i> אחרונים
             </button>
         </div>
         <div class="table-wrap">
@@ -520,7 +613,7 @@
                     </tr>
                 </thead>
                 <tbody id="projects-tbody">
-                    <tr class="loading-row"><td colspan="8" style="text-align:center;padding:40px;color:var(--muted);">לחץ חפש כדי לטעון פרויקטים</td></tr>
+                    <tr class="loading-row"><td colspan="8" style="text-align:center;padding:40px;color:var(--muted);">טוען פרויקטים אחרונים...</td></tr>
                 </tbody>
             </table>
         </div>
@@ -556,154 +649,65 @@
                     <i class="fa-solid fa-circle-check"></i> נשמר בהצלחה!
                 </span>
             </div>
-            <div class="pricing-form" style="display:none;"><!-- legacy placeholder, kept for compatibility -->
 
-                <!-- ① Pricing mode — OLD FORM (hidden; replaced by PricingPanel above) -->
-                <div class="pricing-section" style="display:none;">
-                    <div class="pricing-section-title"><i class="fa-solid fa-sliders"></i> שיטת תמחור</div>
-                    <div class="pricing-mode-btns" id="pricing-mode-btns">
-                        <button class="pricing-mode-btn active" data-mode="ranges" onclick="setPricingMode('ranges')">טווחי מידות<br><small>לפי רוחב</small></button>
-                        <button class="pricing-mode-btn" data-mode="sqm" onclick="setPricingMode('sqm')">מ"ר<br><small>מחיר למטר רבוע</small></button>
-                        <button class="pricing-mode-btn" data-mode="lm" onclick="setPricingMode('lm')">מ"א<br><small>מחיר למטר אורך</small></button>
-                        <button class="pricing-mode-btn" data-mode="lm_height" onclick="setPricingMode('lm_height')">מ"א + גובה<br><small>עם תוספת גובה</small></button>
-                        <button class="pricing-mode-btn" data-mode="materials" onclick="setPricingMode('materials')">חומרים<br><small>לוחות × מכפיל</small></button>
-                    </div>
-                </div>
-                <div class="pricing-section mode-section" id="mode-sqm">
-                    <div class="pricing-section-title"><i class="fa-solid fa-ruler-combined"></i> מחיר למ"ר</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>מ"ר — מלמין (₪)</label><input type="number" class="pricing-input" id="p-sqmPrice" min="0" step="10"></div>
-                        <div class="pricing-field"><label>מ"ר — לא מלמין (₪)</label><input type="number" class="pricing-input" id="p-sqmPriceNonMel" min="0" step="10"></div>
-                    </div>
-                </div>
-                <div class="pricing-section mode-section" id="mode-lm">
-                    <div class="pricing-section-title"><i class="fa-solid fa-ruler-horizontal"></i> מחיר למ"א</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>מ"א — מלמין (₪)</label><input type="number" class="pricing-input" id="p-lmPrice" min="0" step="10"></div>
-                        <div class="pricing-field"><label>מ"א — לא מלמין (₪)</label><input type="number" class="pricing-input" id="p-lmPriceNonMel" min="0" step="10"></div>
-                    </div>
-                </div>
-                <div class="pricing-section mode-section" id="mode-lm_height">
-                    <div class="pricing-section-title"><i class="fa-solid fa-ruler-vertical"></i> מ"א + תוספת גובה</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>בסיס מ"א — מלמין (₪)</label><input type="number" class="pricing-input" id="p-lmHeightBase" min="0" step="10"></div>
-                        <div class="pricing-field"><label>בסיס מ"א — לא מלמין (₪)</label><input type="number" class="pricing-input" id="p-lmHeightBaseNonMel" min="0" step="10"></div>
-                        <div class="pricing-field"><label>סף גובה (ס"מ)</label><input type="number" class="pricing-input" id="p-lmHeightThresholdCm" min="0" step="10"></div>
-                        <div class="pricing-field"><label>צעד גובה (ס"מ)</label><input type="number" class="pricing-input" id="p-lmHeightStepCm" min="1" step="5"></div>
-                        <div class="pricing-field"><label>תוספת לצעד (%)</label><input type="number" class="pricing-input" id="p-lmHeightStepPct" min="0" max="100" step="1"></div>
-                    </div>
-                </div>
-                <div class="pricing-section mode-section" id="mode-materials">
-                    <div class="pricing-section-title"><i class="fa-solid fa-layer-group"></i> תמחור לפי חומרים</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>מחיר לוח (₪)</label><input type="number" class="pricing-input" id="p-materialsBoardPrice" min="0" step="5"></div>
-                        <div class="pricing-field"><label>לוחות למ"ר</label><input type="number" class="pricing-input" id="p-materialsBoardsPerSqm" min="0.1" step="0.1"></div>
-                        <div class="pricing-field"><label>מכפיל רווח</label><input type="number" class="pricing-input" id="p-materialsMultiplier" min="1" step="0.1"></div>
-                    </div>
-                </div>
-                <div class="pricing-section">
-                    <div class="pricing-section-title"><i class="fa-solid fa-layer-group"></i> סוגי ארונות</div>
-                    <p style="font-size:0.8rem;color:var(--muted);margin-bottom:14px;">שם התצוגה במחשבון ובמעצב, וסוג הבנייה במערכת. לארון הזזה אין טבלת רוחב — המחיר שלו מוגדר בסקשן ארון הזזה.</p>
-                    <div class="types-list" id="p-cabinet-types"></div>
-                    <button type="button" class="btn-add-row" onclick="addCabinetType()"><i class="fa-solid fa-plus"></i> הוסף סוג ארון</button>
-                </div>
-                <div class="pricing-section mode-section" id="mode-ranges">
-                    <div class="pricing-section-title"><i class="fa-solid fa-table"></i> טבלת מחירים לפי רוחב</div>
-                    <p style="font-size:0.8rem;color:var(--muted);margin-bottom:14px;">מחיר עלות (לפני רווח) לארון שלם לפי סוג ורוחב בס"מ. רוחב שאינו בטבלה מתומחר לפי השורה הקרובה מעליו, ומעבר לרוחב הגדול ביותר — באופן יחסי.</p>
-                    <div style="overflow-x:auto;"><table class="ranges-table">
-                        <thead><tr><th>סוג ארון</th><th>רוחב (ס"מ)</th><th>מלמין ₪</th><th>לא מלמין ₪</th><th></th></tr></thead>
-                        <tbody id="ranges-tbody"></tbody>
-                    </table></div>
-                    <button type="button" class="btn-add-row" onclick="addRangeRow()"><i class="fa-solid fa-plus"></i> הוסף שורה</button>
-                </div>
-                <div class="pricing-section">
-                    <div class="pricing-section-title"><i class="fa-solid fa-percent"></i> תוספות ורווח</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>תוספת גובה מעל 240 (%)</label><input type="number" class="pricing-input" id="p-heightSurcharge" min="0" max="100" step="1"></div>
-                        <div class="pricing-field"><label>סף עומק לתוספת (ס"מ)</label><input type="number" class="pricing-input" id="p-depthSurchargeFromCm" min="1" step="1"></div>
-                        <div class="pricing-field"><label>תוספת עומק מעל הסף (%)</label><input type="number" class="pricing-input" id="p-depthSurcharge" min="0" max="100" step="1"></div>
-                        <div class="pricing-field"><label>תוספת צבע סנדוויץ' (%)</label><input type="number" class="pricing-input" id="p-sandwichSurcharge" min="0" max="100" step="1"></div>
-                        <div class="pricing-field"><label>מכפיל רווח ללקוח</label><input type="number" class="pricing-input" id="p-profitMultiplier" min="1" step="0.05"></div>
-                    </div>
-                </div>
-                <div class="pricing-section">
-                    <div class="pricing-section-title"><i class="fa-solid fa-screwdriver-wrench"></i> מחיר התקנה</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>מחיר ליחידת התקנה (₪)</label><input type="number" class="pricing-input" id="p-installPricePerUnit" min="0" step="5"></div>
-                        <div class="pricing-field"><label>רוחב יחידת התקנה (ס"מ)</label><input type="number" class="pricing-input" id="p-installUnitCm" min="1" step="0.5"></div>
-                        <div class="pricing-field"><label>תוספת גובה להתקנה (%)</label><input type="number" class="pricing-input" id="p-installHeightSurcharge" min="0" max="100" step="1"></div>
-                    </div>
-                </div>
-                <div class="pricing-section">
-                    <div class="pricing-section-title"><i class="fa-solid fa-plus-circle"></i> מגירות, תאים, מדפים</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>מגירה פנימית (₪)</label><input type="number" class="pricing-input" id="p-internalDrawer" min="0" step="10"></div>
-                        <div class="pricing-field"><label>מגירה חיצונית (₪)</label><input type="number" class="pricing-input" id="p-externalDrawer" min="0" step="10"></div>
-                        <div class="pricing-field"><label>תא פתוח (₪)</label><input type="number" class="pricing-input" id="p-openCell" min="0" step="10"></div>
-                        <div class="pricing-field"><label>מחיצה (₪)</label><input type="number" class="pricing-input" id="p-partition" min="0" step="10"></div>
-                        <div class="pricing-field"><label>מדפים חינם למטר</label><input type="number" class="pricing-input" id="p-shelfFreePerMeter" min="0" step="0.5"></div>
-                        <div class="pricing-field"><label>מדף נוסף — מלמין (₪)</label><input type="number" class="pricing-input" id="p-extraShelfMel" min="0" step="5"></div>
-                        <div class="pricing-field"><label>מדף נוסף — לא מלמין (₪)</label><input type="number" class="pricing-input" id="p-extraShelfNonMel" min="0" step="5"></div>
-                        <div class="pricing-field"><label>שולחן צד (₪)</label><input type="number" class="pricing-input" id="p-deskUnit" min="0" step="50"></div>
-                    </div>
-                </div>
-                <div class="pricing-section">
-                    <div class="pricing-section-title"><i class="fa-solid fa-door-open"></i> דלתות</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>דלת ממסגרת מלמין (₪)</label><input type="number" class="pricing-input" id="p-doorFramedMel" min="0" step="10"></div>
-                        <div class="pricing-field"><label>דלת זכוכית מלמין (₪)</label><input type="number" class="pricing-input" id="p-doorGlassMel" min="0" step="10"></div>
-                        <div class="pricing-field"><label>דלת זכוכית שחורה/זהב (₪)</label><input type="number" class="pricing-input" id="p-doorGlassBlack" min="0" step="10"></div>
-                        <div class="pricing-field"><label>דלת מראה (₪)</label><input type="number" class="pricing-input" id="p-doorMirror" min="0" step="10"></div>
-                        <div class="pricing-field"><label>מראה בגב תא פתוח / מעל שולחן (₪)</label><input type="number" class="pricing-input" id="p-deskMirror" min="0" step="10"></div>
-                        <div class="pricing-field"><label>זוג לדים (₪)</label><input type="number" class="pricing-input" id="p-ledPair" min="0" step="10"></div>
-                        <div class="pricing-field"><label>סורבטו (₪)</label><input type="number" class="pricing-input" id="p-sorbet" min="0" step="10"></div>
-                        <div class="pricing-field"><label>ידית טאצ' לדלת/מגירה (₪)</label><input type="number" class="pricing-input" id="p-touchHandle" min="0" step="5"></div>
-                    </div>
-                </div>
-                <div class="pricing-section">
-                    <div class="pricing-section-title"><i class="fa-solid fa-layer-group"></i> יחידה עליונה</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>יחידה עליונה עד 160 (₪)</label><input type="number" class="pricing-input" id="p-upperUnit160" min="0" step="50"></div>
-                        <div class="pricing-field"><label>יחידה עליונה עד 240 (₪)</label><input type="number" class="pricing-input" id="p-upperUnit240" min="0" step="50"></div>
-                        <div class="pricing-field"><label>יחידה עליונה מעל 240 (₪/ס"מ)</label><input type="number" class="pricing-input" id="p-upperUnitPerCm" min="0" step="0.25"></div>
-                    </div>
-                </div>
-                <div class="pricing-section">
-                    <div class="pricing-section-title"><i class="fa-solid fa-turn-up"></i> יחידת פינה</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>פינה 3 מגירות (₪)</label><input type="number" class="pricing-input" id="p-cornerDrawers3" min="0" step="10"></div>
-                        <div class="pricing-field"><label>פינה 4 מגירות (₪)</label><input type="number" class="pricing-input" id="p-cornerDrawers4" min="0" step="10"></div>
-                        <div class="pricing-field"><label>מגירה נוספת בפינה (₪)</label><input type="number" class="pricing-input" id="p-cornerDrawerExtra" min="0" step="10"></div>
-                        <div class="pricing-field"><label>שולחן פינה (₪)</label><input type="number" class="pricing-input" id="p-cornerDesk" min="0" step="50"></div>
-                        <div class="pricing-field"><label>פינה מלאה — בסיס (₪)</label><input type="number" class="pricing-input" id="p-fullCornerBase" min="0" step="50"></div>
-                        <div class="pricing-field"><label>מדף בפינה מלאה (₪)</label><input type="number" class="pricing-input" id="p-fullCornerShelf" min="0" step="10"></div>
-                        <div class="pricing-field"><label>חיבור כנפיים (₪)</label><input type="number" class="pricing-input" id="p-wingConnection" min="0" step="50"></div>
-                    </div>
-                </div>
-                <div class="pricing-section">
-                    <div class="pricing-section-title"><i class="fa-solid fa-box"></i> ארון צד</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>ארון צד מלמין (₪/ס"מ)</label><input type="number" class="pricing-input" id="p-sideCabMel" min="0" step="1"></div>
-                        <div class="pricing-field"><label>ארון צד לא מלמין (₪/ס"מ)</label><input type="number" class="pricing-input" id="p-sideCabNonMel" min="0" step="1"></div>
-                        <div class="pricing-field"><label>דלתות לארון צד (₪)</label><input type="number" class="pricing-input" id="p-sideCabDoors" min="0" step="50"></div>
-                    </div>
-                </div>
-                <div class="pricing-section">
-                    <div class="pricing-section-title"><i class="fa-solid fa-arrows-left-right"></i> ארון הזזה</div>
-                    <div class="pricing-grid">
-                        <div class="pricing-field"><label>בסיס הזזה (₪)</label><input type="number" class="pricing-input" id="p-slidingBase" min="0" step="50"></div>
-                        <div class="pricing-field"><label>דלת הזזה (₪)</label><input type="number" class="pricing-input" id="p-slidingDoor" min="0" step="10"></div>
-                        <div class="pricing-field"><label>תוספת זכוכית (₪/דלת)</label><input type="number" class="pricing-input" id="p-slidingGlass" min="0" step="10"></div>
-                        <div class="pricing-field"><label>תוספת מראה (₪/דלת)</label><input type="number" class="pricing-input" id="p-slidingMirror" min="0" step="10"></div>
-                        <div class="pricing-field"><label>תוספת פרופיל זהב (₪/דלת)</label><input type="number" class="pricing-input" id="p-slidingGold" min="0" step="10"></div>
-                        <div class="pricing-field"><label>תוספת פרופיל שחור (₪/דלת)</label><input type="number" class="pricing-input" id="p-slidingBlack" min="0" step="10"></div>
-                        <div class="pricing-field"><label>תוספת גובה הזזה (%)</label><input type="number" class="pricing-input" id="p-slidingHeightSurcharge" min="0" max="100" step="1"></div>
-                        <div class="pricing-field"><label>רגל ניקל (₪)</label><input type="number" class="pricing-input" id="p-nickelLegPrice" min="0" step="10"></div>
-                    </div>
-                </div>
-            </div><!-- /pricing-form inner (legacy, hidden) -->
         </div><!-- /pricing-form outer -->
     </div><!-- /tab-pricing -->
+
+    <!-- ══ Tab: Support ══ -->
+    <div class="tab-panel" id="tab-support">
+        <div class="toolbar">
+            <div style="font-weight:800;color:var(--primary);"><i class="fa-solid fa-comments"></i> לוגי צ׳אט עזרה</div>
+            <button class="btn-refresh" onclick="loadSupportTab()">
+                <i class="fa-solid fa-rotate"></i> רענן
+            </button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>זמן</th>
+                        <th>משתמש</th>
+                        <th>שאלה</th>
+                        <th>מקור</th>
+                        <th>התאמה / תשובה</th>
+                    </tr>
+                </thead>
+                <tbody id="support-chat-tbody">
+                    <tr class="loading-row"><td colspan="5" style="text-align:center;padding:40px;color:var(--muted);">טוען...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div><!-- /tab-support -->
+
+    <!-- ══ Tab: System ══ -->
+    <div class="tab-panel" id="tab-system">
+        <div class="ov-section" style="margin-bottom:22px;">
+            <div class="ov-section-title"><i class="fa-solid fa-user-shield"></i> מנהלי אפליקציה (app admins)</div>
+            <div class="toolbar">
+                <input class="modal-input" id="system-admin-email" placeholder="אימייל להוספה" style="max-width:280px;direction:ltr;">
+                <button class="btn-refresh" onclick="addAppAdmin()"><i class="fa-solid fa-plus"></i> הוסף</button>
+                <button class="btn-refresh" onclick="loadSystemTab()"><i class="fa-solid fa-rotate"></i> רענן</button>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>שם</th><th>אימייל</th><th>נוסף</th><th></th></tr></thead>
+                    <tbody id="system-admins-tbody">
+                        <tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);">טוען...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="ov-section">
+            <div class="ov-section-title"><i class="fa-solid fa-building-columns"></i> Grow — מזהה עסק גלובלי</div>
+            <div class="ov-card">
+                <div class="ov-row">
+                    <input class="modal-input" id="system-grow-user-id" placeholder="Grow userId" style="width:240px;direction:ltr;">
+                    <button class="ov-btn" onclick="saveSystemGrowUserId()">שמור</button>
+                    <span id="system-grow-status" class="toggle-hint"></span>
+                </div>
+            </div>
+        </div>
+    </div><!-- /tab-system -->
 </main>
 
 <div class="modal-overlay" id="modal-edit-plan">
@@ -723,7 +727,7 @@
             </select></div>
         <div class="modal-field"><label class="modal-label">סטטוס מנוי</label>
             <select class="modal-select" id="edit-status-select">
-                <option value="active">פעיל</option><option value="inactive">לא פעיל</option><option value="trial">ניסיון</option>
+                <option value="active">פעיל</option><option value="inactive">לא פעיל</option><option value="trial">ניסיון</option><option value="cancelled">בוטל</option>
             </select></div>
         <div class="modal-field"><label class="modal-label">סיום ניסיון</label>
             <input type="date" class="modal-input" id="edit-trial-ends">
@@ -853,9 +857,11 @@ async function loadPendingCancellations() {
     var res = await _sb.rpc('admin_list_pending_cancellations');
     if (res.error) { showToast('שגיאה בטעינת ביטולים: ' + res.error.message, 'error'); return; }
     var rows = res.data || [];
-    box.style.display = rows.length ? 'block' : 'none';
-    document.getElementById('pending-cancellations-count').textContent = rows.length;
-    document.getElementById('pending-cancellations-list').innerHTML = rows.map(function(c) {
+    if (box) box.style.display = rows.length ? 'block' : 'none';
+    var cntEl = document.getElementById('pending-cancellations-count');
+    if (cntEl) cntEl.textContent = rows.length;
+    var listEl = document.getElementById('pending-cancellations-list');
+    if (listEl) listEl.innerHTML = rows.map(function(c) {
         var when = c.requested_at ? new Date(c.requested_at).toLocaleString('he-IL') : '';
         return '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff;border:1px solid #fecaca;border-radius:10px;padding:10px 12px;margin-bottom:8px;flex-wrap:wrap;">' +
             '<div style="font-size:.85rem;line-height:1.6;">' +
@@ -865,6 +871,19 @@ async function loadPendingCancellations() {
             '<button class="btn-refresh" onclick="markCancellationHandled(\'' + _esc(c.id) + '\')">בוטל ב-Grow ✓</button>' +
         '</div>';
     }).join('');
+    var badge = document.getElementById('billing-tab-badge');
+    if (badge) {
+        badge.style.display = rows.length ? 'inline-block' : 'none';
+        badge.textContent = rows.length;
+    }
+    var alertBox = document.getElementById('users-billing-alert');
+    var alertCnt = document.getElementById('users-billing-alert-count');
+    if (alertBox) {
+        alertBox.style.display = rows.length ? 'flex' : 'none';
+        if (alertCnt) alertCnt.textContent = rows.length;
+    }
+    var pendingStat = document.getElementById('stat-pending-cancel');
+    if (pendingStat) pendingStat.textContent = rows.length;
 }
 async function markCancellationHandled(id) {
     if (!confirm('ביטלת את הוראת הקבע של הלקוח באתר Grow?')) return;
@@ -914,8 +933,44 @@ async function checkAdminPassword(){
     if(res.error){_gateFail('אימייל או סיסמה שגויים');return;}
     await _enterAdmin();
 }
-function switchTab(tab){document.querySelectorAll('.tab-panel').forEach(function(p){p.classList.remove('active');});document.querySelectorAll('.admin-tab').forEach(function(b){b.classList.remove('active');});document.getElementById('tab-'+tab).classList.add('active');document.getElementById('tab-btn-'+tab).classList.add('active');if(tab==='pricing')_populatePricingUserSelect();if(tab==='projects'&&!_projectsLoaded)searchAdminProjects();}
-async function loadUsers(){showLoadingRow();loadPendingCancellations();var{data:profiles,error:pErr}=await _sb.rpc('admin_get_all_profiles');if(pErr){showToast('שגיאה: '+pErr.message,'error');return;}var{data:authUsers}=await _sb.rpc('admin_get_auth_users');var authMap={};(authUsers||[]).forEach(function(u){authMap[u.id]=u;});var{data:projCounts}=await _sb.rpc('admin_get_project_counts');var projMap={};(projCounts||[]).forEach(function(p){projMap[p.user_id]=Number(p.project_count)||0;});var{data:devCounts}=await _sb.rpc('admin_get_device_counts');var devMap={};(devCounts||[]).forEach(function(d){if(!devMap[d.user_id])devMap[d.user_id]={total:0,active:0};devMap[d.user_id].total=Number(d.total_count)||0;devMap[d.user_id].active=Number(d.active_count)||0;});_allUsers=(profiles||[]).map(function(p){var au=authMap[p.id]||{};return Object.assign({},p,{_projectCount:projMap[p.id]||0,_deviceInfo:devMap[p.id]||{total:0,active:0},_emailConfirmed:!!(au.email_confirmed_at)});});updateStats();renderTable(_allUsers);}
+var _activeAdminTab='users';
+function switchTab(tab){
+    _activeAdminTab=tab;
+    document.querySelectorAll('.tab-panel').forEach(function(p){p.classList.remove('active');});
+    document.querySelectorAll('.admin-tab').forEach(function(b){b.classList.remove('active');});
+    document.getElementById('tab-'+tab).classList.add('active');
+    document.getElementById('tab-btn-'+tab).classList.add('active');
+    if(tab==='pricing')_populatePricingUserSelect();
+    if(tab==='projects'&&!_projectsLoaded)searchAdminProjects(true);
+    if(tab==='billing')loadBillingTab();
+    if(tab==='support')loadSupportTab();
+    if(tab==='system')loadSystemTab();
+}
+function refreshActiveTab(){
+    var t=_activeAdminTab||'users';
+    if(t==='users')loadUsers();
+    else if(t==='billing')loadBillingTab();
+    else if(t==='projects')searchAdminProjects(!_projectsQuery);
+    else if(t==='pricing'){if(_currentPricingUserId)loadPricingForUser();else _populatePricingUserSelect();}
+    else if(t==='support')loadSupportTab();
+    else if(t==='system')loadSystemTab();
+    else loadUsers();
+}
+async function logoutAdmin(){
+    try{await _adminClient().auth.signOut();}catch(e){}
+    location.reload();
+}
+async function loadUsers(){showLoadingRow();loadPendingCancellations();var{data:profiles,error:pErr}=await _sb.rpc('admin_get_all_profiles');if(pErr){showToast('שגיאה: '+pErr.message,'error');return;}var{data:authUsers}=await _sb.rpc('admin_get_auth_users');var authMap={};(authUsers||[]).forEach(function(u){authMap[u.id]=u;});var{data:projCounts}=await _sb.rpc('admin_get_project_counts');var projMap={};(projCounts||[]).forEach(function(p){projMap[p.user_id]=Number(p.project_count)||0;});var{data:devCounts}=await _sb.rpc('admin_get_device_counts');var devMap={};(devCounts||[]).forEach(function(d){if(!devMap[d.user_id])devMap[d.user_id]={total:0,active:0};devMap[d.user_id].total=Number(d.total_count)||0;devMap[d.user_id].active=Number(d.active_count)||0;});_allUsers=(profiles||[]).map(function(p){var au=authMap[p.id]||{};return Object.assign({},p,{_projectCount:projMap[p.id]||0,_deviceInfo:devMap[p.id]||{total:0,active:0},_emailConfirmed:!!(au.email_confirmed_at)});});updateStats();renderTable(_allUsers);renderRecentSignups();}
+function renderRecentSignups(){
+    var tbody=document.getElementById('recent-signups-tbody');
+    if(!tbody)return;
+    var rows=(_allUsers||[]).slice().sort(function(a,b){return new Date(b.created_at||0)-new Date(a.created_at||0);}).slice(0,8);
+    if(!rows.length){tbody.innerHTML='<tr><td colspan="5" style="text-align:center;padding:16px;color:var(--muted);">אין נתונים</td></tr>';return;}
+    tbody.innerHTML=rows.map(function(u){
+        var plan=u.plan||'free';
+        return '<tr><td>'+_esc(u.full_name||'—')+'</td><td>'+_esc(u.email||u.id)+'</td><td><span class="plan-badge '+plan+'">'+(PLAN_LABELS[plan]||plan)+'</span></td><td>'+_formatDate(u.created_at)+'</td><td><button class="btn-action" onclick="openUserDetails(\''+u.id+'\')"><i class="fa-solid fa-eye"></i></button></td></tr>';
+    }).join('');
+}
 function showLoadingRow(){document.getElementById('users-tbody').innerHTML='<tr class="loading-row"><td colspan="10"><div class="spinner-lg"></div>טוען...</td></tr>';}
 function updateStats(){var t=_allUsers.length,a=_allUsers.filter(function(u){return u.subscription_status==='active'&&u.plan&&u.plan!=='free';}).length,d=_allUsers.filter(function(u){return PLAN_USER_TYPE[u.plan]==='designer';}).length,c=_allUsers.filter(function(u){return PLAN_USER_TYPE[u.plan]==='carpenter';}).length,co=_allUsers.filter(function(u){return PLAN_USER_TYPE[u.plan]==='company';}).length,f=_allUsers.filter(function(u){return !u.plan||u.plan==='free';}).length;document.getElementById('stat-total').textContent=t;document.getElementById('stat-active').textContent=a;document.getElementById('stat-designers').textContent=d;document.getElementById('stat-carpenters').textContent=c;document.getElementById('stat-companies').textContent=co;document.getElementById('stat-free').textContent=f;}
 function renderTable(users){var tbody=document.getElementById('users-tbody');if(!users.length){tbody.innerHTML='<tr><td colspan="10" style="text-align:center;padding:40px;color:var(--muted);">לא נמצאו משתמשים</td></tr>';return;}tbody.innerHTML='';users.forEach(function(u){var plan=u.plan||'free',status=u.subscription_status||'active',di=u._deviceInfo;var cancelBtn=(status==='trial'||status==='active')?'<button class="btn-action warning" onclick="openCancelSubscription(\''+u.id+'\')" title="בטל מנוי"><i class="fa-solid fa-ban"></i><span class="btn-label"> בטל</span></button>':'';var exp=_expiryState(u);var extendBtn=(exp==='soon'||exp==='expired')?'<button class="btn-action" style="color:#0f766e;border-color:#99f6e4;" onclick="extendUser7Days(\''+u.id+'\')" title="הארך 7 ימים"><i class="fa-solid fa-calendar-plus"></i><span class="btn-label"> 7 ימים</span></button>':'';var companyLine='';if(u.company_code){companyLine=' · <button class="btn-link" onclick="event.stopPropagation();openCompanyView(\''+u.company_id+'\')">חברה '+_esc(u.company_code)+'</button>'+(u.agent_username?' · '+_esc(u.agent_username):'')+(u.company_role==='agent'?' · סוכן':(u.company_role==='admin'?' · אדמין':''));}var companyBtn=u.company_id?'<button class="btn-action" onclick="openCompanyView(\''+u.company_id+'\')" title="תצוגת חברה"><i class="fa-solid fa-building"></i></button>':'';var tr=document.createElement('tr');tr.innerHTML='<td><div class="user-cell"><div class="user-avatar">'+_esc(_initials(u.full_name||u.email||'?'))+'</div><div><div class="user-name">'+_esc(u.full_name||'—')+'</div><div class="user-email">'+_esc(u.email||u.id)+companyLine+'</div></div></div></td><td>'+_phoneCell(u)+'</td><td><span class="plan-badge '+plan+'">'+(PLAN_LABELS[plan]||plan)+'</span></td><td><span class="status-badge '+status+'">'+_statusLabel(status)+'</span>'+(exp==='soon'?' <span class="status-badge trial">פג בקרוב</span>':'')+(exp==='expired'?' <span class="status-badge inactive">פג</span>':'')+'</td><td>'+(u._emailConfirmed?'<span class="status-badge active"><i class="fa-solid fa-check"></i> מאושר</span>':'<span class="status-badge inactive"><i class="fa-solid fa-xmark"></i> לא מאושר</span>')+'</td><td>'+u._projectCount+'</td><td>'+(di.active>0?di.active+' פעיל'+(di.total>di.active?' / '+di.total:''):'—')+'</td><td>'+_seatsLabel(u)+'</td><td>'+_formatDate(u.created_at)+'</td><td><div class="actions-cell"><button class="btn-action primary" onclick="openEditPlan(\''+u.id+'\')" title="ערוך"><i class="fa-solid fa-pen"></i><span class="btn-label"> ערוך</span></button>'+extendBtn+cancelBtn+companyBtn+(!u._emailConfirmed?'<button class="btn-action" style="color:#16a34a;border-color:#bbf7d0;" onclick="confirmEmail(\''+u.id+'\')" title="אשר מייל"><i class="fa-solid fa-envelope-circle-check"></i></button>':'')+'<button class="btn-action" onclick="openUserDetails(\''+u.id+'\')"><i class="fa-solid fa-eye"></i></button><button class="btn-action" style="color:#dc2626;border-color:#fecaca;" onclick="deleteUser(\''+u.id+'\',\''+_esc(u.email||u.id)+'\')" title="מחק"><i class="fa-solid fa-trash"></i></button></div></td>';tbody.appendChild(tr);});}
@@ -1065,7 +1120,10 @@ function _ovBusinessHtml(biz){
 function _ovHistoryHtml(d){
     var pays=d.payments||[],adjs=d.adjustments||[],acts=d.actions||[];
     var payRows=pays.map(function(p){
-        return '<tr><td>'+_ovDateTime(p.paid_at)+'</td><td>'+_ovMoney(p.sum)+'</td><td>'+(p.source==='recurring'?'חיוב חודשי':'תשלום ראשון')+'</td><td>'+_esc(PLAN_LABELS[p.plan]||p.plan||'—')+'</td><td style="direction:ltr;text-align:right;">'+_esc(p.asmachta||'—')+'</td><td>'+(p.refunded_at?_ovPill('זוכה '+_ovMoney(p.refunded_sum),'green'):'—')+'</td></tr>';
+        var refundCell=p.refunded_at?_ovPill('זוכה '+_ovMoney(p.refunded_sum),'green')
+            :('<button class="ov-btn ghost sm" onclick="refundPayment(\''+p.id+'\',false)">זיכוי</button> '
+              +'<button class="ov-btn ghost sm" onclick="refundPayment(\''+p.id+'\',true)">ידני</button>');
+        return '<tr><td>'+_ovDateTime(p.paid_at)+'</td><td>'+_ovMoney(p.sum)+'</td><td>'+(p.source==='recurring'?'חיוב חודשי':'תשלום ראשון')+'</td><td>'+_esc(PLAN_LABELS[p.plan]||p.plan||'—')+'</td><td style="direction:ltr;text-align:right;">'+_esc(p.asmachta||'—')+'</td><td>'+refundCell+'</td></tr>';
     }).join('');
     var adjRows=adjs.map(function(a){
         var st=_OV_ADJ_STATUS[a.status]||[a.status,''];
@@ -1207,8 +1265,11 @@ async function extendUser7Days(userId){
     else{u.subscription_ends_at=iso;if(params.p_subscription_status)u.subscription_status=params.p_subscription_status;}
     updateStats();filterUsers();showToast('הוארך ב-7 ימים','success');
 }
-async function searchAdminProjects(){
-    var q=(document.getElementById('project-search-input').value||'').trim();
+var _projectsQuery='';
+async function searchAdminProjects(forceRecent){
+    var q=forceRecent?'':(document.getElementById('project-search-input').value||'').trim();
+    if(forceRecent){document.getElementById('project-search-input').value='';}
+    _projectsQuery=q;
     var tbody=document.getElementById('projects-tbody');
     tbody.innerHTML='<tr class="loading-row"><td colspan="8"><div class="spinner-lg"></div>טוען...</td></tr>';
     var{data,error}=await _sb.rpc('admin_search_projects',{p_query:q,p_limit:80});
@@ -1233,7 +1294,8 @@ function renderAdminProjects(rows){
         var locked=_projectIsLocked(p);
         var shareOn=!!p.has_share;
         var tr=document.createElement('tr');
-        tr.innerHTML='<td><div class="user-name">'+_esc(p.name||'—')+'</div><div class="user-email">'+_esc(p.customer_name||'')+'</div></td><td>'+_esc(p.owner_name||p.owner_email||'—')+(p.company_code?'<div class="user-email">חברה '+_esc(p.company_code)+'</div>':'')+'</td><td>'+_esc(ORDER_STATUS_LABELS[p.order_status]||p.order_status||'—')+'</td><td>'+(locked?'<span class="status-badge inactive">נעול</span>':'<span class="status-badge active">פתוח</span>')+'</td><td>'+(shareOn?'<span class="status-badge trial">פעיל</span>':'—')+'</td><td>'+(p.cabinet_count||0)+'</td><td>'+_formatDate(p.updated_at||p.created_at)+'</td><td><div class="actions-cell">'+(locked?'<button class="btn-action" onclick="unlockAdminProject(\''+p.id+'\')">שחרר נעילה</button>':'')+(shareOn?'<button class="btn-action warning" onclick="revokeAdminShare(\''+p.id+'\')">בטל שיתוף</button>':'')+'</div></td>';
+        var openHref='index.html?project='+encodeURIComponent(p.id);
+        tr.innerHTML='<td><div class="user-name">'+_esc(p.name||'—')+'</div><div class="user-email">'+_esc(p.customer_name||'')+'</div></td><td>'+_esc(p.owner_name||p.owner_email||'—')+(p.company_code?'<div class="user-email">חברה '+_esc(p.company_code)+'</div>':'')+'</td><td>'+_esc(ORDER_STATUS_LABELS[p.order_status]||p.order_status||'—')+'</td><td>'+(locked?'<span class="status-badge inactive">נעול</span>':'<span class="status-badge active">פתוח</span>')+'</td><td>'+(shareOn?'<span class="status-badge trial">פעיל</span>':'—')+'</td><td>'+(p.cabinet_count||0)+'</td><td>'+_formatDate(p.updated_at||p.created_at)+'</td><td><div class="actions-cell"><a class="btn-action primary" href="'+openHref+'" target="_blank" rel="noopener" title="פתח באפליקציה"><i class="fa-solid fa-up-right-from-square"></i><span class="btn-label"> פתח</span></a>'+(locked?'<button class="btn-action" onclick="unlockAdminProject(\''+p.id+'\')">שחרר נעילה</button>':'')+(shareOn?'<button class="btn-action warning" onclick="revokeAdminShare(\''+p.id+'\')">בטל שיתוף</button>':'')+'</div></td>';
         tbody.appendChild(tr);
     });
 }
@@ -1380,6 +1442,133 @@ async function confirmCancelSubscription(){
     showToast(successMsg, 'success');
 }
 function _populatePricingUserSelect(){var sel=document.getElementById('pricing-user-select');var prev=sel.value;sel.innerHTML='<option value="">— בחר משתמש —</option>';_allUsers.forEach(function(u){var opt=document.createElement('option');opt.value=u.id;opt.textContent=(u.full_name||'—')+' ('+( u.email||u.id)+')';sel.appendChild(opt);});if(prev)sel.value=prev;}
+
+// ── Billing tab ──────────────────────────────────────────────────────────────
+var _billingPayments=[];
+async function loadBillingTab(){
+    await loadPendingCancellations();
+    var tbody=document.getElementById('billing-payments-tbody');
+    if(tbody) tbody.innerHTML='<tr class="loading-row"><td colspan="8"><div class="spinner-lg"></div>טוען...</td></tr>';
+    var settingsRes=await _sb.rpc('admin_get_billing_settings');
+    var settings=(settingsRes&&settingsRes.data)||{};
+    var growInput=document.getElementById('billing-grow-user-id');
+    var growStatus=document.getElementById('billing-grow-status');
+    if(growStatus) growStatus.textContent=settings.grow_api_enabled?'Grow API פעיל':'Grow API לא מוגדר / כבוי';
+    if(growInput&&!growInput.value&&settings.grow_user_id) growInput.value=settings.grow_user_id;
+    var payRes=await _sb.rpc('admin_list_recent_payments',{p_limit:40});
+    if(payRes.error){
+        if(tbody) tbody.innerHTML='<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--error);">'+_esc(payRes.error.message)+'</td></tr>';
+        return;
+    }
+    _billingPayments=payRes.data||[];
+    var sum=0;
+    _billingPayments.forEach(function(p){if(p.sum!=null)sum+=Number(p.sum)||0;});
+    var cntEl=document.getElementById('stat-pay-count');
+    var sumEl=document.getElementById('stat-pay-sum');
+    if(cntEl) cntEl.textContent=_billingPayments.length;
+    if(sumEl) sumEl.textContent='₪'+Math.round(sum).toLocaleString('he-IL');
+    renderBillingPayments(_billingPayments);
+}
+function renderBillingPayments(rows){
+    var tbody=document.getElementById('billing-payments-tbody');
+    if(!tbody)return;
+    if(!rows.length){tbody.innerHTML='<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--muted);">אין תשלומים</td></tr>';return;}
+    tbody.innerHTML=rows.map(function(p){
+        var refunded=!!p.refunded_at;
+        var userLabel=_esc(p.full_name||p.email||p.user_id||'—');
+        var openUser=p.user_id?'<button class="btn-action" onclick="switchTab(\'users\');openUserDetails(\''+p.user_id+'\')"><i class="fa-solid fa-eye"></i></button>':'';
+        var refundBtns=refunded?'':(
+            '<button class="btn-action warning" onclick="refundPayment(\''+p.id+'\',false)" title="זיכוי דרך Grow"><i class="fa-solid fa-rotate-left"></i><span class="btn-label"> זיכוי</span></button>'+
+            '<button class="btn-action" onclick="refundPayment(\''+p.id+'\',true)" title="סימון ידני שכבר זוכה">ידני</button>'
+        );
+        return '<tr><td>'+_ovDateTime(p.paid_at)+'</td><td>'+userLabel+'</td><td>'+_ovMoney(p.sum)+'</td><td>'+(p.source==='recurring'?'חיוב חודשי':'תשלום ראשון')+'</td><td>'+_esc(PLAN_LABELS[p.plan]||p.plan||'—')+'</td><td style="direction:ltr;text-align:right;">'+_esc(p.asmachta||'—')+'</td><td>'+(refunded?_ovPill('זוכה '+_ovMoney(p.refunded_sum),'green'):'—')+'</td><td><div class="actions-cell">'+openUser+refundBtns+'</div></td></tr>';
+    }).join('');
+}
+async function refundPayment(paymentId, manualOnly){
+    if(manualOnly===undefined) manualOnly=false;
+    if(!confirm(manualOnly?'לסמן את התשלום כמזוכה ידנית (בלי קריאה ל-Grow)?':'לשלוח בקשת זיכוי ל-Grow עבור התשלום הזה?'))return;
+    var note=prompt(manualOnly?'הערה לסימון זיכוי ידני (אופציונלי):':'הערה לזיכוי ב-Grow (אופציונלי):');
+    if(note===null)return;
+    var res=await _sb.rpc('admin_refund_payment',{p_payment_id:paymentId,p_note:note||null,p_manual_only:!!manualOnly});
+    if(res.error){showToast('שגיאה: '+res.error.message,'error');return;}
+    showToast(res.data==='manual'?'סומן כמזוכה ידנית ✓':(res.data==='sent'?'נשלח ל-Grow ✓':'בוצע ✓'),'success');
+    if(_activeAdminTab==='billing')loadBillingTab();
+    var details=document.getElementById('modal-user-details');
+    if(_currentEditUserId&&details&&details.classList.contains('open')){
+        openUserDetails(_currentEditUserId);
+    }
+}
+async function saveBillingGrowUserId(){
+    var v=(document.getElementById('billing-grow-user-id').value||'').trim();
+    if(!v){showToast('הזן מזהה עסק','error');return;}
+    var res=await _sb.rpc('admin_set_grow_user_id',{p_value:v});
+    if(res.error){showToast('שגיאה: '+res.error.message,'error');return;}
+    showToast('מזהה Grow נשמר ✓','success');
+    loadBillingTab();
+}
+
+// ── Support tab ──────────────────────────────────────────────────────────────
+async function loadSupportTab(){
+    var tbody=document.getElementById('support-chat-tbody');
+    if(tbody) tbody.innerHTML='<tr class="loading-row"><td colspan="5"><div class="spinner-lg"></div>טוען...</td></tr>';
+    var res=await _sb.rpc('admin_list_help_chat',{p_limit:50});
+    if(res.error){
+        if(tbody) tbody.innerHTML='<tr><td colspan="5" style="text-align:center;padding:30px;color:var(--error);">'+_esc(res.error.message)+'</td></tr>';
+        return;
+    }
+    var rows=res.data||[];
+    if(!rows.length){tbody.innerHTML='<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--muted);">אין רשומות</td></tr>';return;}
+    tbody.innerHTML=rows.map(function(r){
+        var user= _esc(r.full_name||r.email||r.user_id||'—');
+        var open=r.user_id?'<button class="btn-link" onclick="switchTab(\'users\');openUserDetails(\''+r.user_id+'\')">'+user+'</button>':user;
+        var detail=_esc((r.matched||r.answer||'').slice(0,160));
+        return '<tr><td>'+_ovDateTime(r.created_at)+'</td><td>'+open+'</td><td>'+_esc(r.question||'')+'</td><td>'+_esc(r.source||'')+'</td><td style="font-size:.78rem;color:var(--muted);">'+detail+'</td></tr>';
+    }).join('');
+}
+
+// ── System tab ───────────────────────────────────────────────────────────────
+async function loadSystemTab(){
+    var tbody=document.getElementById('system-admins-tbody');
+    if(tbody) tbody.innerHTML='<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);">טוען...</td></tr>';
+    var settingsRes=await _sb.rpc('admin_get_billing_settings');
+    var settings=(settingsRes&&settingsRes.data)||{};
+    var growStatus=document.getElementById('system-grow-status');
+    if(growStatus) growStatus.textContent=settings.grow_api_enabled?'Grow API פעיל':'Grow API לא מוגדר / כבוי';
+    var adminsRes=await _sb.rpc('admin_list_app_admins');
+    if(adminsRes.error){
+        if(tbody) tbody.innerHTML='<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--error);">'+_esc(adminsRes.error.message)+'</td></tr>';
+        return;
+    }
+    var rows=adminsRes.data||[];
+    if(!rows.length){tbody.innerHTML='<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);">אין מנהלים</td></tr>';return;}
+    tbody.innerHTML=rows.map(function(a){
+        return '<tr><td>'+_esc(a.full_name||'—')+'</td><td style="direction:ltr;text-align:right;">'+_esc(a.email||a.user_id)+'</td><td>'+_formatDate(a.created_at)+'</td><td><button class="btn-action warning" onclick="removeAppAdmin(\''+a.user_id+'\')">הסר</button></td></tr>';
+    }).join('');
+}
+async function addAppAdmin(){
+    var email=(document.getElementById('system-admin-email').value||'').trim();
+    if(!email){showToast('הזן אימייל','error');return;}
+    var res=await _sb.rpc('admin_add_app_admin',{p_email:email});
+    if(res.error){showToast('שגיאה: '+res.error.message,'error');return;}
+    document.getElementById('system-admin-email').value='';
+    showToast('מנהל נוסף ✓','success');
+    loadSystemTab();
+}
+async function removeAppAdmin(userId){
+    if(!confirm('להסיר את המנהל מרשימת app admins?'))return;
+    var res=await _sb.rpc('admin_remove_app_admin',{p_user_id:userId});
+    if(res.error){showToast('שגיאה: '+res.error.message,'error');return;}
+    showToast('הוסר ✓','success');
+    loadSystemTab();
+}
+async function saveSystemGrowUserId(){
+    var v=(document.getElementById('system-grow-user-id').value||'').trim();
+    if(!v){showToast('הזן מזהה עסק','error');return;}
+    var res=await _sb.rpc('admin_set_grow_user_id',{p_value:v});
+    if(res.error){showToast('שגיאה: '+res.error.message,'error');return;}
+    showToast('מזהה Grow נשמר ✓','success');
+    loadSystemTab();
+}
 
 // ── Pricing panel (uses shared pricing-panel.js) ─────────────────────────────
 var _loadedPricingCfg=null,_pricingDirty=false;
