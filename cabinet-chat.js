@@ -350,11 +350,13 @@ function parseSlots(text) {
     }
 
     // Pair dims "240 על 60" or "240x60x54" — wardrobe W×D or W×H heuristic
+    // Corner / L: "300 על 240" = main arm × second arm (wingWidth), not W×H
     m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:על|x|×)\s*(\d+(?:[.,]\d+)?)(?:\s*(?:על|x|×)\s*(\d+(?:[.,]\d+)?))?/i);
     if (m && slots.width == null) {
         var a = Math.round(parseFloat(m[1].replace(',', '.')));
         var b = Math.round(parseFloat(m[2].replace(',', '.')));
         var c = m[3] != null ? Math.round(parseFloat(m[3].replace(',', '.'))) : null;
+        var cornerPair = isCornerLanguage(t) || (SESSION && SESSION.intent === 'create_corner');
         if (c != null) {
             // W × D × H or W × H × D — tallest is height
             var arr = [a, b, c].sort(function (x, y) { return x - y; });
@@ -362,6 +364,9 @@ function parseSlots(text) {
             slots.width = a >= 80 ? a : (b >= 80 ? b : a);
             slots.height = Math.max(a, b, c);
             if (slots.height < 100) slots.height = DEFAULT_HEIGHT;
+        } else if (cornerPair && a >= 80 && b >= 80) {
+            slots.width = a;
+            slots.wingWidth = b;
         } else {
             // Two numbers: if one is typical depth (30–70) and other width (≥80) → W×D
             // if one is tall (≥180) → that is height
@@ -699,7 +704,7 @@ function normalizeAiActions(actions) {
     var a = actions || {};
     var slots = {};
     ['width', 'height', 'depth', 'columns', 'hangingColumns', 'shelfColumns',
-        'drawerCount', 'drawerColumns', 'walls', 'roomW', 'roomD', 'targetCabinet'].forEach(function (k) {
+        'drawerCount', 'drawerColumns', 'walls', 'roomW', 'roomD', 'wingWidth', 'targetCabinet'].forEach(function (k) {
         if (a[k] != null && a[k] !== '' && isFinite(Number(a[k]))) slots[k] = Number(a[k]);
     });
     if (a.hasDoors === true || a.hasDoors === false) slots.hasDoors = a.hasDoors;
@@ -710,6 +715,11 @@ function normalizeAiActions(actions) {
     if (a.drawerKind === 'internal' || a.drawerKind === 'external') slots.drawerKind = a.drawerKind;
     if (a.frontFaceStyle === 'profile' || a.frontFaceStyle === 'solid') slots.frontFaceStyle = a.frontFaceStyle;
     if (a.frontStyle === 'internal' || a.frontStyle === 'external') slots.frontStyle = a.frontStyle;
+    // Corner / walk-in — must survive AI normalize or create_corner loops on cornerSide forever
+    if (a.cornerSide === 'left' || a.cornerSide === 'right') slots.cornerSide = a.cornerSide;
+    if (a.wingPos === 'full_corner' || a.wingPos === 'side' || a.wingPos === 'front') slots.wingPos = a.wingPos;
+    if (a.rightWingPos === 'full_corner' || a.rightWingPos === 'side' || a.rightWingPos === 'front') slots.rightWingPos = a.rightWingPos;
+    if (a.leftWingPos === 'full_corner' || a.leftWingPos === 'side' || a.leftWingPos === 'front') slots.leftWingPos = a.leftWingPos;
     // Explicit per-column template picks from the AI (ids or names)
     if (Array.isArray(a.columnTemplates)) {
         slots.columnTemplates = a.columnTemplates.map(function (x) {
@@ -859,46 +869,84 @@ function mapAiIntent(intent, actions) {
     if (intent === 'walkin' || intent === 'create_walkin') return 'create_walkin';
     if (intent === 'corner' || intent === 'create_corner') return 'create_corner';
     if (intent === 'edit') return 'edit';
+    if (intent === 'cancel' || intent === 'help' || intent === 'clarify') return intent;
     // AI sometimes emits create_many + walls/room for an L corner — treat as connected corner
     if ((intent === 'create_many' || (actions && actions.cabinets && actions.cabinets.length >= 2)) &&
         actions && (actions.walls >= 2 || actions.roomW != null || actions.cornerSide || actions.wingPos === 'full_corner')) {
         return 'create_corner';
     }
     if (intent === 'create_many' || (actions && actions.cabinets && actions.cabinets.length >= 2)) return 'create_many';
+    // If a corner session is already open, keep it even when the model says "create"
+    if (SESSION && SESSION.intent === 'create_corner' &&
+        (actions.cornerSide || actions.wingWidth != null || actions.wingPos || isCornerLanguage(JSON.stringify(actions)))) {
+        return 'create_corner';
+    }
+    if (SESSION && SESSION.intent === 'create_corner') return 'create_corner';
+    if (SESSION && SESSION.intent === 'create_walkin') return 'create_walkin';
     return 'create';
+}
+
+function missingForIntent(intent, slots) {
+    if (intent === 'create_walkin') return missingForWalkin(slots);
+    if (intent === 'create_corner') return missingForCorner(slots);
+    if (intent === 'create_many') {
+        var cabs = Array.isArray(slots && slots.cabinets) ? slots.cabinets
+            : (Array.isArray(slots) ? slots : []);
+        return missingForMany(cabs);
+    }
+    if (intent === 'edit' || intent === 'help' || intent === 'clarify' || intent === 'cancel') return [];
+    return missingForCreate(slots);
 }
 
 function applyAiResult(data) {
     var intent = data.intent || 'create';
     var actions = normalizeAiActions(data.actions);
-
-    if (data.ready !== true) {
-        var q = data.question || null;
-        var pendingIntent = mapAiIntent(intent, actions);
-        SESSION = {
-            intent: pendingIntent,
-            slots: mergeSlots((SESSION && SESSION.slots) || {}, actions),
-            awaiting: q || (pendingIntent === 'create_corner' ? 'cornerSide' : 'width'),
-            asked: ((SESSION && SESSION.asked) || []).concat(q ? [q] : []),
-            fromAi: true
-        };
-        return { reply: data.reply || (q ? questionFor(q) : helpText()) };
+    // Keep prior clarifying answers + any local parse folded into data.actions by send()
+    if (SESSION && SESSION.slots) actions = mergeSlots(SESSION.slots, actions);
+    intent = mapAiIntent(intent, actions);
+    if (intent === 'create_corner' && actions.cabinets && actions.cabinets.length >= 2) {
+        actions = remapManyToCornerArms(actions);
     }
+    if (intent === 'create_corner' && !actions.wingPos) actions.wingPos = 'full_corner';
 
     if (intent === 'cancel') {
         SESSION = null;
         return { reply: data.reply || 'ביטלתי.' };
     }
     if (intent === 'help' || intent === 'clarify') {
-        if (!data.ready) return { reply: data.reply || helpText() };
+        return { reply: data.reply || helpText() };
     }
 
-    // Merge with any pending session slots from prior clarifying answers
-    if (SESSION && SESSION.slots) actions = mergeSlots(SESSION.slots, actions);
-    intent = mapAiIntent(intent, actions);
-    if (intent === 'create_corner' && actions.cabinets && actions.cabinets.length >= 2) {
-        actions = remapManyToCornerArms(actions);
+    if (data.ready !== true) {
+        var pendingIntent = intent;
+        var merged = actions;
+        var missEarly = missingForIntent(pendingIntent, merged);
+        // AI said not ready but we already have everything → apply instead of looping
+        if (!missEarly.length && (pendingIntent === 'create' || pendingIntent === 'create_corner' ||
+            pendingIntent === 'create_walkin' || pendingIntent === 'create_many' || pendingIntent === 'edit')) {
+            data = Object.assign({}, data, { ready: true });
+        } else {
+            var q = data.question || null;
+            // Don't re-ask a slot that is already filled (e.g. cornerSide after «ימין»)
+            if (q && merged[q] != null && q !== 'hasDoors') q = null;
+            if (!q) q = missEarly[0] || null;
+            SESSION = {
+                intent: pendingIntent,
+                slots: merged,
+                awaiting: q,
+                asked: ((SESSION && SESSION.asked) || []).concat(q ? [q] : []),
+                fromAi: true
+            };
+            var askLine = q ? questionFor(q) : '';
+            var reply = data.reply || askLine || helpText();
+            // Avoid duplicating the same local question under a chatty AI reply
+            if (askLine && reply.indexOf(askLine) === -1 && (!data.question || merged[data.question] != null)) {
+                reply = (data.reply ? (data.reply + '\n') : '') + askLine;
+            }
+            return { reply: reply };
+        }
     }
+
     SESSION = null;
 
     _lastApplyNotes = [];
@@ -1757,14 +1805,53 @@ function applyCorner(slots) {
     if (wingW != null) _setActiveWingWidth(side, wingW);
 
     applyFrontStyles(slots);
-    if (slots.hanging || slots.drawers || slots.shelves || slots.columns != null) {
-        // Apply interior to center first; user can refine wings in chat later
+
+    var hasDoors = slots.hasDoors != null ? slots.hasDoors : true;
+    var wantInterior = !!(slots.hanging || slots.drawers || slots.shelves || slots.columns != null ||
+        slots.hangingColumns != null || slots.drawerCount != null);
+    if (wantInterior) {
+        var hangTotal = slots.hangingColumns != null ? slots.hangingColumns
+            : (slots.hanging ? Math.max(2, resolveColumnCount(slots, mainW || 200) - 1) : 0);
+        var drawerCols = slots.drawers ? Math.max(1, slots.drawerColumns || 1) : 0;
+        // Keep at least one hanging column on the return wing when we have 2+ hanging
+        var wingHang = hangTotal >= 2 ? 1 : 0;
+        var centerHang = Math.max(0, hangTotal - wingHang);
+        var centerCols = Math.max(drawerCols + centerHang, 1);
+        if (slots.columns != null) centerCols = Math.max(centerCols, Math.min(slots.columns, 8));
+
+        function _wingPlan(sideId, colN, planSlots) {
+            state.activeWing = sideId;
+            if (typeof window.switchWing === 'function') {
+                try { window.switchWing(sideId); } catch (eSw) { /* ignore */ }
+            }
+            if (typeof distributeColumns === 'function') distributeColumns(colN);
+            else if (typeof window._applyColumnCountChange === 'function') {
+                window._applyColumnCountChange(colN, 'right', true);
+            }
+            applyInteriorPlan(planSlots);
+            applyDoorsForPlan(planSlots, hasDoors);
+        }
+
+        _wingPlan('center', centerCols, mergeSlots(mergeSlots({ hanging: centerHang > 0, shelves: true }, slots), {
+            hangingColumns: centerHang || null,
+            drawers: drawerCols > 0,
+            drawerColumns: drawerCols || null
+        }));
+
+        if (state.wings && state.wings[side] && wingHang > 0) {
+            _wingPlan(side, wingHang, {
+                hanging: true,
+                hangingColumns: wingHang,
+                shelves: true,
+                drawers: false,
+                hasDoors: hasDoors
+            });
+        }
         state.activeWing = 'center';
-        applyInteriorPlan(mergeSlots({ hanging: true, shelves: true }, slots));
-        applyDoorsForPlan(slots, slots.hasDoors != null ? slots.hasDoors : true);
-    } else if (slots.hasDoors === false) {
+    } else if (hasDoors === false) {
         clearDoors();
     } else {
+        state.activeWing = 'center';
         applyDoorsForPlan(slots, true);
     }
     if (slots.name) setCabinetDisplayName(slots.name);
@@ -2049,10 +2136,28 @@ async function send() {
     } catch (eTpl) { /* ignore */ }
 
     var result = null;
+    var localSlots = parseSlots(text);
+
+    // Clarifying answers («ימין», «6», …): resolve locally so AI can't re-ask forever
+    if (SESSION && SESSION.awaiting) {
+        try {
+            result = processMessage(text);
+        } catch (ansErr) {
+            console.warn('[cabinet-chat] local answer:', ansErr && ansErr.message);
+            result = null;
+        }
+    }
+
     // Prefer AI agent when signed in; fall back to local rules.
-    if (AI_ENABLED) {
+    if (!result && AI_ENABLED) {
         try {
             var ai = await askCabinetAI(text);
+            // Fold deterministic local extraction into AI actions (cornerSide / wingWidth / dims)
+            ai.actions = mergeSlots(localSlots, normalizeAiActions(ai.actions || {}));
+            // Keep corner intent if the user clearly asked for a corner
+            if (isCornerLanguage(text) && (!ai.intent || ai.intent === 'create' || ai.intent === 'clarify')) {
+                ai.intent = 'corner';
+            }
             result = applyAiResult(ai);
         } catch (aiErr) {
             console.warn('[cabinet-chat] AI fallback:', aiErr && aiErr.message);
