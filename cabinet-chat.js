@@ -297,12 +297,22 @@ function hasAny(text, words) {
     return false;
 }
 
+function isCornerLanguage(text) {
+    return hasAny(text, [
+        'ארון פינתי', 'ארון פינה', 'פינתי מחובר', 'פינה מחוברת', 'בצורת L', 'צורת L',
+        'כנף ימין', 'כנף שמאל', 'פינה ימין', 'פינה שמאל', 'יחידת פינה',
+        'corner', 'L-shape', 'l shape'
+    ]) || /פינ(?:ה|תי)/.test(text);
+}
+
 function detectIntent(text) {
     var t = text;
     if (SESSION && SESSION.awaiting) return 'answer';
     if (hasAny(t, ['בטל', 'ביטול', 'שכח מזה', 'תתחיל מחדש', 'איפוס שיחה'])) return 'cancel';
     if (hasAny(t, ['עזרה', 'מה אפשר', 'איך משתמשים']) || /^[?؟]\s*$/.test(t)) return 'help';
-    if (hasAny(t, ['חדר ארונות', 'חדר הלבשה', 'ווקינא', 'walk in', 'walkin'])) return 'create_walkin';
+    // Corner / walk-in BEFORE create_many — "ארון 1 / ארון 2" on a corner means two arms, not two carts
+    if (hasAny(t, ['חדר ארונות', 'חדר הלבשה', 'ווקינא', 'ווקיין', 'walk in', 'walkin', 'walk-in'])) return 'create_walkin';
+    if (isCornerLanguage(t)) return 'create_corner';
     if (splitCabinetBlocks(text)) return 'create_many';
     if (hasAny(t, ['צור', 'תיצור', 'תעשה לי', 'ארון חדש', 'בנה', 'תבנה', 'תתחיל ארון'])) return 'create';
     if (hasAny(t, ['שנה', 'תשנה', 'עדכן', 'תעדכן', 'תוסיף', 'תוסיפי', 'תוריד', 'תורידי', 'תגדיל', 'תקטין', 'תשים'])) return 'edit';
@@ -484,6 +494,35 @@ function parseSlots(text) {
         slots.askWalls = true;
     }
 
+    // Corner side + style
+    if (hasAny(t, ['פינה ימין', 'כנף ימין', 'ימין של הפינה', 'corner-right', 'corner right'])) slots.cornerSide = 'right';
+    else if (hasAny(t, ['פינה שמאל', 'כנף שמאל', 'שמאל של הפינה', 'corner-left', 'corner left'])) slots.cornerSide = 'left';
+    if (hasAny(t, ['פינה מלאה', 'יחידת L', 'full corner', 'full_corner', 'מחובר', 'מחוברת'])) slots.wingPos = 'full_corner';
+    else if (hasAny(t, ['כנף קדמית', 'דופן קדמית', 'front'])) slots.wingPos = 'front';
+    else if (hasAny(t, ['כנף צד', 'דופן צד', 'side wing'])) slots.wingPos = 'side';
+
+    // Second arm / wing width: "כנף 160" / "זרוע 160" / "דופן שנייה 160"
+    m = t.match(/(?:כנף|זרוע|דופן\s*שני(?:יה|ת)?|קיר\s*שני)\s*(?:של\s*)?(?:ל\s*[-–—]?\s*)?(\d+(?:[.,]\d+)?)\s*(ס"?מ|סמ|cm|מטר|מ'|מ|m)?/i);
+    if (m) slots.wingWidth = parseCabinetDim(m[1], m[2], 'width');
+
+    if (SESSION && SESSION.awaiting === 'cornerSide') {
+        if (/ימין|right/i.test(t)) slots.cornerSide = 'right';
+        else if (/שמאל|left/i.test(t)) slots.cornerSide = 'left';
+    }
+    if (SESSION && SESSION.awaiting === 'wingPos') {
+        if (/מלאה|מחובר|L|full/i.test(t)) slots.wingPos = 'full_corner';
+        else if (/קדמ|front/i.test(t)) slots.wingPos = 'front';
+        else if (/צד|side/i.test(t)) slots.wingPos = 'side';
+    }
+    if (SESSION && SESSION.awaiting === 'wingWidth' && nums.length === 1 && slots.wingWidth == null) {
+        var ww = Math.round(nums[0].value);
+        slots.wingWidth = ww <= 12 ? ww * 100 : ww;
+    }
+    if (SESSION && SESSION.awaiting === 'roomD' && nums.length === 1 && slots.roomD == null) {
+        var rd = Math.round(nums[0].value);
+        slots.roomD = rd <= 12 ? rd * 100 : rd;
+    }
+
     // Lone height after "גובה … 270" already handled; if only one large number + גובה word nearby
     if (slots.height == null && /גובה/.test(t) && nums.length) {
         for (var i = 0; i < nums.length; i++) {
@@ -518,8 +557,14 @@ function parseSlots(text) {
             } else if (SESSION.awaiting === 'drawerColumns') {
                 slots.drawerColumns = Math.max(1, Math.min(6, only));
                 slots.drawers = true;
-            } else if (SESSION.awaiting === 'walls') {
+            }             else if (SESSION.awaiting === 'walls') {
                 slots.walls = Math.max(2, Math.min(4, only));
+            } else if (SESSION.awaiting === 'wingWidth') {
+                slots.wingWidth = only <= 12 ? only * 100 : only;
+            } else if (SESSION.awaiting === 'roomD') {
+                slots.roomD = only <= 12 ? only * 100 : only;
+            } else if (SESSION.awaiting === 'roomW') {
+                slots.roomW = only <= 12 ? only * 100 : only;
             } else if (SESSION.awaiting === 'hasDoors') {
                 if (hasAny(t, ['כן', 'עם', 'בטח'])) slots.hasDoors = true;
                 else if (hasAny(t, ['לא', 'בלי'])) slots.hasDoors = false;
@@ -582,14 +627,24 @@ function missingForCreate(slots) {
 function missingForWalkin(slots) {
     var miss = [];
     if (slots.roomW == null && slots.width == null) miss.push('roomW');
+    if (slots.roomD == null && slots.wingWidth == null) miss.push('roomD');
     if (slots.height == null) miss.push('height');
     if (slots.walls == null) miss.push('walls');
     return miss.concat(missingQuantities(slots));
 }
 
+function missingForCorner(slots) {
+    var miss = [];
+    if (!slots.cornerSide) miss.push('cornerSide');
+    if (slots.width == null && slots.roomW == null) miss.push('width');
+    if (slots.wingWidth == null && slots.roomD == null) miss.push('wingWidth');
+    if (slots.height == null) miss.push('height');
+    return miss.concat(missingQuantities(slots));
+}
+
 function questionFor(slot) {
     switch (slot) {
-        case 'width': return 'מה רוחב הארון בס״מ?';
+        case 'width': return 'מה אורך הדופן הראשית (לאורך הקיר) בס״מ?';
         case 'height': return 'מה גובה הארון בס״מ?';
         case 'depth': return 'מה עומק הארון בס״מ? (ברירת מחדל 54)';
         case 'columns': return 'כמה עמודות?';
@@ -599,8 +654,12 @@ function questionFor(slot) {
         case 'hangingColumns': return 'בכמה עמודות לשים תלייה?';
         case 'shelfColumns': return 'בכמה עמודות לשים מדפים?';
         case 'drawerKind': return 'המגירות פנימיות או חיצוניות?';
-        case 'roomW': return 'מה מידות החדר? למשל: 2 על 3 מטר';
-        case 'walls': return 'כמה דפנות לארון? (2 / 3)';
+        case 'roomW': return 'מה רוחב החדר בס״מ (או במטרים, למשל 2.5)?';
+        case 'roomD': return 'מה עומק החדר בס״מ (הקיר השני)?';
+        case 'walls': return 'כמה דפנות לחדר הארונות? (2 = פינה / 3 = שלוש דפנות)';
+        case 'cornerSide': return 'הפינה ימין או שמאל? (מבט מהחדר אל הארון)';
+        case 'wingWidth': return 'מה אורך הדופן השנייה / הכנף בס״מ?';
+        case 'wingPos': return 'איך לחבר את הפינה? פינה מלאה (יחידת L) / כנף צד / כנף קדמית';
         default: return 'אפשר לפרט קצת יותר?';
     }
 }
@@ -763,7 +822,8 @@ function learnFromSuccessfulApply(actions, intent) {
     var request = collectRequestTranscript(_lastLessonRequest);
     var kind = _pendingCorrection ? 'correction'
         : (intent === 'walkin' || intent === 'create_walkin') ? 'walkin'
-            : (intent === 'edit') ? 'edit' : 'create';
+            : (intent === 'corner' || intent === 'create_corner') ? 'corner'
+                : (intent === 'edit') ? 'edit' : 'create';
     var feedback = _pendingCorrection ? 'corrected' : 'applied';
     // Fire-and-forget; don't block UI
     recordLesson({
@@ -775,19 +835,50 @@ function learnFromSuccessfulApply(actions, intent) {
     });
 }
 
+/** Remap mistaken create_many+walls/room into a single connected corner. */
+function remapManyToCornerArms(actions) {
+    if (!actions || !Array.isArray(actions.cabinets) || actions.cabinets.length < 2) return actions;
+    var a = actions.cabinets[0] || {};
+    var b = actions.cabinets[1] || {};
+    var out = mergeSlots({}, actions);
+    out.width = a.width != null ? a.width : actions.roomW;
+    out.wingWidth = b.width != null ? b.width : actions.roomD;
+    out.height = a.height != null ? a.height : (b.height != null ? b.height : actions.height);
+    out.depth = a.depth != null ? a.depth : (b.depth != null ? b.depth : actions.depth);
+    if (!out.cornerSide) out.cornerSide = actions.cornerSide || 'right';
+    if (!out.wingPos) out.wingPos = actions.wingPos || 'full_corner';
+    // Prefer layout hints from first arm
+    ['hasDoors', 'hanging', 'drawers', 'drawerKind', 'drawerCount', 'columns', 'hangingColumns'].forEach(function (k) {
+        if (out[k] == null && a[k] != null) out[k] = a[k];
+    });
+    delete out.cabinets;
+    return out;
+}
+
+function mapAiIntent(intent, actions) {
+    if (intent === 'walkin' || intent === 'create_walkin') return 'create_walkin';
+    if (intent === 'corner' || intent === 'create_corner') return 'create_corner';
+    if (intent === 'edit') return 'edit';
+    // AI sometimes emits create_many + walls/room for an L corner — treat as connected corner
+    if ((intent === 'create_many' || (actions && actions.cabinets && actions.cabinets.length >= 2)) &&
+        actions && (actions.walls >= 2 || actions.roomW != null || actions.cornerSide || actions.wingPos === 'full_corner')) {
+        return 'create_corner';
+    }
+    if (intent === 'create_many' || (actions && actions.cabinets && actions.cabinets.length >= 2)) return 'create_many';
+    return 'create';
+}
+
 function applyAiResult(data) {
     var intent = data.intent || 'create';
     var actions = normalizeAiActions(data.actions);
 
     if (data.ready !== true) {
         var q = data.question || null;
-        var pendingIntent = intent === 'walkin' ? 'create_walkin'
-            : (intent === 'edit' ? 'edit'
-                : (intent === 'create_many' || (actions.cabinets && actions.cabinets.length >= 2) ? 'create_many' : 'create'));
+        var pendingIntent = mapAiIntent(intent, actions);
         SESSION = {
             intent: pendingIntent,
             slots: mergeSlots((SESSION && SESSION.slots) || {}, actions),
-            awaiting: q || 'width',
+            awaiting: q || (pendingIntent === 'create_corner' ? 'cornerSide' : 'width'),
             asked: ((SESSION && SESSION.asked) || []).concat(q ? [q] : []),
             fromAi: true
         };
@@ -804,14 +895,30 @@ function applyAiResult(data) {
 
     // Merge with any pending session slots from prior clarifying answers
     if (SESSION && SESSION.slots) actions = mergeSlots(SESSION.slots, actions);
+    intent = mapAiIntent(intent, actions);
+    if (intent === 'create_corner' && actions.cabinets && actions.cabinets.length >= 2) {
+        actions = remapManyToCornerArms(actions);
+    }
     SESSION = null;
 
     _lastApplyNotes = [];
     if (actions.targetCabinet != null) switchToTargetCabinet(actions.targetCabinet);
 
     var msg;
-    if (intent === 'walkin' || intent === 'create_walkin') {
+    if (intent === 'create_walkin') {
+        var wMiss = missingForWalkin(actions);
+        if (wMiss.length) {
+            SESSION = { intent: 'create_walkin', slots: actions, awaiting: wMiss[0], asked: [wMiss[0]], fromAi: true };
+            return { reply: (data.reply ? data.reply + '\n' : '') + questionFor(wMiss[0]) };
+        }
         msg = applyWalkin(actions);
+    } else if (intent === 'create_corner') {
+        var cMiss = missingForCorner(actions);
+        if (cMiss.length) {
+            SESSION = { intent: 'create_corner', slots: actions, awaiting: cMiss[0], asked: [cMiss[0]], fromAi: true };
+            return { reply: (data.reply ? data.reply + '\n' : '') + questionFor(cMiss[0]) };
+        }
+        msg = applyCorner(actions);
     } else if (intent === 'edit') {
         // Surgical drawers edit when AI asked for drawers on an existing cabinet
         var aiDrawersOnly = !!(actions.drawers || actions.drawerCount) &&
@@ -885,7 +992,13 @@ async function askCabinetAI(message) {
 
 function summarizeSlots(slots) {
     var parts = [];
-    if (slots.width != null) parts.push('רוחב ' + slots.width);
+    if (slots.cornerSide) parts.push(slots.cornerSide === 'left' ? 'פינה שמאל' : 'פינה ימין');
+    if (slots.wingPos === 'full_corner') parts.push('פינה מלאה');
+    if (slots.width != null) parts.push('דופן ' + slots.width);
+    if (slots.wingWidth != null) parts.push('כנף ' + slots.wingWidth);
+    if (slots.roomW != null) parts.push('חדר רוחב ' + slots.roomW);
+    if (slots.roomD != null) parts.push('חדר עומק ' + slots.roomD);
+    if (slots.walls != null) parts.push(slots.walls + ' דפנות');
     if (slots.height != null) parts.push('גובה ' + slots.height);
     if (slots.depth != null) parts.push('עומק ' + slots.depth);
     if (slots.columns != null) parts.push(slots.columns + ' עמודות');
@@ -1589,47 +1702,152 @@ function applyEdit(slots) {
     return 'עדכנתי: ' + changed.join(' · ') + takeApplyNotesSuffix();
 }
 
-function applyWalkin(slots) {
-    // Best-effort: walk-in preset + room dims + cabinet height
-    if (typeof window.applyPreset === 'function') {
-        try { window.applyPreset('walkin'); } catch (e) { /* ignore */ }
+function _hidePresetPositionMenu() {
+    var ppm = document.getElementById('preset-position-menu');
+    if (ppm) ppm.style.display = 'none';
+}
+
+function _setActiveWingWidth(side, widthCm) {
+    if (widthCm == null || !(widthCm > 0) || typeof updateDim !== 'function') return;
+    var prev = state.activeWing;
+    state.activeWing = side;
+    if (typeof window.switchWing === 'function') {
+        try { window.switchWing(side); } catch (e) { state.activeWing = side; }
     }
-    if (slots.roomW && typeof window._setRoomSize === 'function') {
-        window._setRoomSize('width', slots.roomW);
-        if (slots.roomD) window._setRoomSize('depth', slots.roomD);
+    updateDim('width', 0, Math.min(600, Math.round(widthCm)));
+    state.activeWing = prev || 'center';
+}
+
+function _setGlobalHeightDepth(slots) {
+    var height = slots.height;
+    var depth = slots.depth != null ? slots.depth : DEFAULT_DEPTH;
+    state.activeWing = 'center';
+    if (height != null && typeof updateDim === 'function') updateDim('height', 0, height);
+    if (typeof updateDim === 'function') updateDim('depth', 0, depth);
+    // Sync height to side wings when present
+    ['left', 'right'].forEach(function (side) {
+        if (!state.wings || !state.wings[side]) return;
+        state.wings[side].globalHeight = height != null ? height : state.wings[side].globalHeight;
+        if (depth != null) state.wings[side].depth = depth;
+    });
+}
+
+function applyCorner(slots) {
+    var side = slots.cornerSide === 'left' ? 'left' : 'right';
+    var preset = side === 'left' ? 'corner-left' : 'corner-right';
+    var wingPos = slots.wingPos || 'full_corner';
+    var mainW = slots.width != null ? slots.width : slots.roomW;
+    var wingW = slots.wingWidth != null ? slots.wingWidth : slots.roomD;
+
+    if (typeof window.applyPreset !== 'function') {
+        return 'לא הצלחתי להפעיל preset פינה במערכת.';
     }
-    if (slots.height != null && typeof updateDim === 'function') {
-        updateDim('height', 0, slots.height);
-    }
-    // Wall spans: use room edges as wing widths when possible
-    if (slots.roomW && state.wings && state.wings.center && typeof updateDim === 'function') {
-        // Center wall along width or depth — heuristic: center ≈ room width
-        var centerW = slots.walls === 3 && slots.roomD
-            ? Math.max(slots.roomW, slots.roomD)
-            : (slots.roomW || state.width);
-        // Keep center reasonable
-        if (state.activeWing !== 'center' && typeof window.switchWing === 'function') {
-            try { /* stay */ } catch (e2) {}
+    try {
+        window.applyPreset(preset);
+        if (typeof window.applyPresetPosition === 'function') {
+            window.applyPresetPosition(wingPos);
         }
-        state.activeWing = 'center';
-        updateDim('width', 0, Math.min(600, centerW));
+    } catch (e) {
+        console.warn('[cabinet-chat] applyCorner preset:', e);
     }
+    _hidePresetPositionMenu();
+
+    _setGlobalHeightDepth(slots);
+    if (mainW != null) _setActiveWingWidth('center', mainW);
+    if (wingW != null) _setActiveWingWidth(side, wingW);
+
     applyFrontStyles(slots);
+    if (slots.hanging || slots.drawers || slots.shelves || slots.columns != null) {
+        // Apply interior to center first; user can refine wings in chat later
+        state.activeWing = 'center';
+        applyInteriorPlan(mergeSlots({ hanging: true, shelves: true }, slots));
+        applyDoorsForPlan(slots, slots.hasDoors != null ? slots.hasDoors : true);
+    } else if (slots.hasDoors === false) {
+        clearDoors();
+    } else {
+        applyDoorsForPlan(slots, true);
+    }
+    if (slots.name) setCabinetDisplayName(slots.name);
+    finishApply();
+
+    return 'יצרתי ארון פינתי מחובר (' + (side === 'left' ? 'פינה שמאל' : 'פינה ימין') + ')' +
+        (wingPos === 'full_corner' ? ' עם יחידת L' : '') +
+        (mainW != null ? ', דופן ראשית ' + mainW : '') +
+        (wingW != null ? ', כנף ' + wingW : '') +
+        (slots.height != null ? ', גובה ' + slots.height : '') +
+        '. אפשר להמשיך לערוך כל כנף או לכתוב עוד הוראות.';
+}
+
+function applyWalkin(slots) {
+    var roomW = slots.roomW != null ? slots.roomW : slots.width;
+    var roomD = slots.roomD != null ? slots.roomD : slots.wingWidth;
+    var walls = slots.walls != null ? slots.walls : 2;
+    var rightPos = slots.rightWingPos || (walls >= 3 ? 'full_corner' : 'side');
+    var leftPos = slots.leftWingPos || 'side';
+
+    if (typeof window.applyPreset === 'function') {
+        try {
+            window.applyPreset('walkin');
+            if (typeof window.setPendingWingPos === 'function') {
+                window.setPendingWingPos('right', rightPos);
+                window.setPendingWingPos('left', leftPos);
+            }
+        } catch (e) { /* ignore */ }
+    }
+    _hidePresetPositionMenu();
+
+    if (roomW && typeof window._setRoomSize === 'function') {
+        window._setRoomSize('width', roomW);
+        if (roomD) window._setRoomSize('depth', roomD);
+    }
+
+    _setGlobalHeightDepth(slots);
+    // Center along the longer wall; side wings take the return lengths
+    if (roomW != null) _setActiveWingWidth('center', roomW);
+    if (roomD != null) {
+        _setActiveWingWidth('right', roomD);
+        if (walls >= 3) _setActiveWingWidth('left', roomD);
+        else if (state.wings && state.wings.left) _setActiveWingWidth('left', Math.min(roomD, roomW || roomD));
+    }
+
+    applyFrontStyles(slots);
+    if (slots.hanging || slots.drawers || slots.shelves || slots.columns != null) {
+        state.activeWing = 'center';
+        applyInteriorPlan(mergeSlots({ hanging: true, shelves: true }, slots));
+        applyDoorsForPlan(slots, slots.hasDoors != null ? slots.hasDoors : true);
+    }
+    if (slots.name) setCabinetDisplayName(slots.name);
     finishApply();
     return 'הגדרתי חדר ארונות' +
-        (slots.walls ? ' מ־' + slots.walls + ' דפנות' : '') +
+        (walls ? ' מ־' + walls + ' דפנות' : '') +
         (slots.height ? ', גובה ' + slots.height : '') +
-        (slots.roomW && slots.roomD ? ', חדר ' + (slots.roomW / 100) + '×' + (slots.roomD / 100) + ' מ׳' : '') +
+        (roomW && roomD ? ', חדר ' + (roomW / 100) + '×' + (roomD / 100) + ' מ׳' : '') +
         '. אפשר להמשיך לערוך כל דופן בנפרד או לכתוב עוד הוראות.';
 }
 
 function helpText() {
     return 'כתבו בעברית מה תרצו — הסוכן לומד מפרויקטים ושיחות. דוגמאות:\n' +
         '• «ארון רוחב 275 גובה 270 עם תלייה ומדפים»\n' +
-        '• «ארון 1: גובה 2.66 אורך 2.10 דלתות מגירות ותלייה» + «ארון 2: …» — יוצר כמה ארונות בפרויקט\n' +
+        '• «ארון פינתי ימין — דופן 200 וכנף 160 גובה 240» — ארון L מחובר\n' +
+        '• «חדר ארונות 2×3 מטר גובה 270 עם 3 דפנות»\n' +
+        '• «ארון 1: …» + «ארון 2: …» — כמה ארונות נפרדים בפרויקט\n' +
         '• «שנה עומק ל־55»\n' +
-        '• «תוסיף חזיתות פרופיל»\n' +
         'אם חסר מידע — אשאל.';
+}
+
+function absorbMultiAsCornerArms(slots, multi) {
+    if (!multi || multi.length < 2) return slots;
+    var a = multi[0] || {};
+    var b = multi[1] || {};
+    if (slots.width == null && a.width != null) slots.width = a.width;
+    if (slots.wingWidth == null && b.width != null) slots.wingWidth = b.width;
+    if (slots.height == null) slots.height = a.height != null ? a.height : b.height;
+    if (slots.depth == null) slots.depth = a.depth != null ? a.depth : b.depth;
+    ['hasDoors', 'hanging', 'drawers', 'drawerKind', 'drawerCount', 'columns'].forEach(function (k) {
+        if (slots[k] == null && a[k] != null) slots[k] = a[k];
+    });
+    delete slots.cabinets;
+    return slots;
 }
 
 function processMessage(raw) {
@@ -1639,9 +1857,16 @@ function processMessage(raw) {
     var intent = detectIntent(text);
     var slots = parseSlots(text);
     var multi = parseMultiCabinetSlots(raw);
+    // Multi "ארון 1 / ארון 2" on corner/walk-in = two arms / two walls — not two cart items
     if (multi && multi.length >= 2) {
-        slots.cabinets = multi;
-        intent = 'create_many';
+        if (intent === 'create_corner' || intent === 'create_walkin' ||
+            (SESSION && (SESSION.intent === 'create_corner' || SESSION.intent === 'create_walkin'))) {
+            slots = absorbMultiAsCornerArms(slots, multi);
+            if (intent !== 'create_walkin' && intent !== 'create_corner') intent = 'create_corner';
+        } else {
+            slots.cabinets = multi;
+            intent = 'create_many';
+        }
     }
 
     if (intent === 'cancel') {
@@ -1656,7 +1881,8 @@ function processMessage(raw) {
     }
 
     // Continue session
-    if (SESSION && (intent === 'answer' || intent === 'unknown' || intent === SESSION.intent || intent === 'edit' || intent === 'create' || intent === 'create_many')) {
+    if (SESSION && (intent === 'answer' || intent === 'unknown' || intent === SESSION.intent || intent === 'edit' ||
+        intent === 'create' || intent === 'create_many' || intent === 'create_corner' || intent === 'create_walkin')) {
         SESSION.slots = mergeSlots(SESSION.slots, slots);
         slots = SESSION.slots;
         intent = SESSION.intent;
@@ -1678,8 +1904,9 @@ function processMessage(raw) {
         return { reply: manyMsg, done: true, learnActions: { cabinets: cabs }, learnIntent: 'create_many' };
     }
 
-    if (intent === 'create' || intent === 'create_walkin') {
-        var miss = intent === 'create_walkin' ? missingForWalkin(slots) : missingForCreate(slots);
+    if (intent === 'create' || intent === 'create_walkin' || intent === 'create_corner') {
+        var miss = intent === 'create_walkin' ? missingForWalkin(slots)
+            : (intent === 'create_corner' ? missingForCorner(slots) : missingForCreate(slots));
         if (miss.length) {
             SESSION = { intent: intent, slots: slots, awaiting: miss[0], asked: (SESSION && SESSION.asked) || [] };
             SESSION.asked.push(miss[0]);
@@ -1689,13 +1916,15 @@ function processMessage(raw) {
             };
         }
         SESSION = null;
-        var msg = intent === 'create_walkin' ? applyWalkin(slots) : applyCreateLinear(slots);
+        var msg = intent === 'create_walkin' ? applyWalkin(slots)
+            : (intent === 'create_corner' ? applyCorner(slots) : applyCreateLinear(slots));
         return { reply: msg, done: true, learnActions: slots, learnIntent: intent };
     }
 
     if (intent === 'edit') {
         // If mid-create, treat as fill; else edit current
-        if (SESSION && (SESSION.intent === 'create' || SESSION.intent === 'create_walkin' || SESSION.intent === 'create_many')) {
+        if (SESSION && (SESSION.intent === 'create' || SESSION.intent === 'create_walkin' ||
+            SESSION.intent === 'create_corner' || SESSION.intent === 'create_many')) {
             SESSION.slots = mergeSlots(SESSION.slots, slots);
             if (SESSION.intent === 'create_many') {
                 var missM = missingForMany(SESSION.slots.cabinets);
@@ -1708,14 +1937,16 @@ function processMessage(raw) {
                 SESSION = null;
                 return { reply: finMany, done: true, learnActions: finManySlots, learnIntent: 'create_many' };
             }
-            var miss2 = SESSION.intent === 'create_walkin' ? missingForWalkin(SESSION.slots) : missingForCreate(SESSION.slots);
+            var miss2 = SESSION.intent === 'create_walkin' ? missingForWalkin(SESSION.slots)
+                : (SESSION.intent === 'create_corner' ? missingForCorner(SESSION.slots) : missingForCreate(SESSION.slots));
             if (miss2.length) {
                 SESSION.awaiting = miss2[0];
                 return { reply: questionFor(miss2[0]) };
             }
             var finIntent = SESSION.intent;
             var finSlots = SESSION.slots;
-            var fin = finIntent === 'create_walkin' ? applyWalkin(finSlots) : applyCreateLinear(finSlots);
+            var fin = finIntent === 'create_walkin' ? applyWalkin(finSlots)
+                : (finIntent === 'create_corner' ? applyCorner(finSlots) : applyCreateLinear(finSlots));
             SESSION = null;
             return { reply: fin, done: true, learnActions: finSlots, learnIntent: finIntent };
         }
