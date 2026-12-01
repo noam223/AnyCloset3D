@@ -144,8 +144,14 @@ function createWingData(overrides) {
         floatingShelf: { thicknessMm: 17 },
         spaceAppliance: null,
         corner: { side: 'none', width: 60, height: 90, depth: 54, type: 'shelves', shelves: 3, drawerCount: 4 },
-        // size 100 → door leaf ≈ 46cm with depth 54 (cw − wingD − thickness)
-        fullCorner: { size: 100, shelves: 0, shelvesY: [], compartments: [{ content: 'cross_hanging', door: 'empty' }] },
+        // size 100 → door leaf ≈ 46cm with depth 54; 2× cross_hanging (not one full-height cell)
+        fullCorner: {
+            size: 100, shelves: 1, shelvesY: [],
+            compartments: [
+                { content: 'cross_hanging', door: 'empty' },
+                { content: 'cross_hanging', door: 'empty' }
+            ]
+        },
         sideCabinet: null,
         manualPrice: null,
         // ---- Bathroom cabinet data (enabled only when presetId === 'bathroom') ----
@@ -335,7 +341,13 @@ function _createSideCabinetData(mainWing) {
         wingPosition: 'side',
         desk: { side: 'none', width: 100, height: 80, hasDrawers: false, drawerHeight: 12, drawerCount: null, mergeDrawers: false },
         corner: { side: 'none', width: 60, height: 90, depth: 54, type: 'shelves', shelves: 3, drawerCount: 4 },
-        fullCorner: { size: 100, shelves: 0, shelvesY: [], compartments: [{ content: 'cross_hanging', door: 'empty' }] },
+        fullCorner: {
+            size: 100, shelves: 1, shelvesY: [],
+            compartments: [
+                { content: 'cross_hanging', door: 'empty' },
+                { content: 'cross_hanging', door: 'empty' }
+            ]
+        },
         manualPrice: null,
         manualInstallPrice: null
     };
@@ -815,15 +827,18 @@ function _ensureFullCornerOppositeWing(side) {
     }
 }
 
-/** Default full-corner L: 100cm arms (≈46cm door leaves at depth 54) + double hanging. */
+/** Default full-corner L: 100cm arms + two stacked double-hanging cells (not one full-height). */
 function _applyFullCornerDefaults(wing) {
     if (!wing) return;
     if (!wing.fullCorner) wing.fullCorner = {};
     const fc = wing.fullCorner;
     fc.size = 100;
-    fc.shelves = 0;
+    fc.shelves = 1;
     fc.shelvesY = [];
-    fc.compartments = [{ content: 'cross_hanging', door: 'empty' }];
+    fc.compartments = [
+        { content: 'cross_hanging', door: 'empty' },
+        { content: 'cross_hanging', door: 'empty' }
+    ];
     if (typeof window._distributeFullCornerShelves === 'function') {
         window._distributeFullCornerShelves(wing);
     } else {

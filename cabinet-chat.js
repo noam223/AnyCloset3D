@@ -506,9 +506,10 @@ function parseSlots(text) {
     // Corner side + style
     if (hasAny(t, ['פינה ימין', 'כנף ימין', 'ימין של הפינה', 'corner-right', 'corner right'])) slots.cornerSide = 'right';
     else if (hasAny(t, ['פינה שמאל', 'כנף שמאל', 'שמאל של הפינה', 'corner-left', 'corner left'])) slots.cornerSide = 'left';
-    if (hasAny(t, ['פינה מלאה', 'יחידת L', 'full corner', 'full_corner', 'מחובר', 'מחוברת'])) slots.wingPos = 'full_corner';
+    // Only explicit full-corner language — bare «ארון פינתי» must NOT auto-pick full_corner
+    if (hasAny(t, ['פינה מלאה', 'יחידת L', 'full corner', 'full_corner', 'פינה נסתרת'])) slots.wingPos = 'full_corner';
     else if (hasAny(t, ['כנף קדמית', 'דופן קדמית', 'front'])) slots.wingPos = 'front';
-    else if (hasAny(t, ['כנף צד', 'דופן צד', 'side wing'])) slots.wingPos = 'side';
+    else if (hasAny(t, ['כנף צד', 'דופן צד', 'side wing', 'בלי יחידת L', 'בלי פינה מלאה'])) slots.wingPos = 'side';
 
     // Second arm / wing width: "כנף 160" / "זרוע 160" / "דופן שנייה 160"
     m = t.match(/(?:כנף|זרוע|דופן\s*שני(?:יה|ת)?|קיר\s*שני)\s*(?:של\s*)?(?:ל\s*[-–—]?\s*)?(\d+(?:[.,]\d+)?)\s*(ס"?מ|סמ|cm|מטר|מ'|מ|m)?/i);
@@ -552,9 +553,9 @@ function parseSlots(text) {
         }
     }
     if (SESSION && SESSION.awaiting === 'wingPos') {
-        if (/מלאה|מחובר|L|full/i.test(t)) slots.wingPos = 'full_corner';
+        if (/מלאה|נסתרת|יחידת\s*L|full/i.test(t)) slots.wingPos = 'full_corner';
         else if (/קדמ|front/i.test(t)) slots.wingPos = 'front';
-        else if (/צד|side/i.test(t)) slots.wingPos = 'side';
+        else if (/צד|רגיל|בלי\s*L|side/i.test(t)) slots.wingPos = 'side';
     }
     if (SESSION && SESSION.awaiting === 'wingWidth' && nums.length === 1 && slots.wingWidth == null) {
         var ww = Math.round(nums[0].value);
@@ -681,6 +682,8 @@ function missingForCorner(slots) {
     if (slots.width == null && slots.roomW == null && slots.cornerWallA == null) miss.push('width');
     if (slots.wingWidth == null && slots.roomD == null && slots.cornerWallB == null) miss.push('wingWidth');
     if (slots.height == null) miss.push('height');
+    // Never assume full_corner — ask how to connect the corner
+    if (!slots.wingPos) miss.push('wingPos');
     // Two-wall corner: clarify room-vs-arms + which wall hosts the blind L
     var a = slots.cornerWallA != null ? slots.cornerWallA : (slots.width != null ? slots.width : slots.roomW);
     var b = slots.cornerWallB != null ? slots.cornerWallB : (slots.wingWidth != null ? slots.wingWidth : slots.roomD);
@@ -712,7 +715,7 @@ function questionFor(slot) {
         case 'walls': return 'כמה דפנות לחדר הארונות? (2 = פינה / 3 = שלוש דפנות)';
         case 'cornerSide': return 'הפינה ימין או שמאל? (מבט מהחדר אל הארון)';
         case 'wingWidth': return 'מה אורך הדופן השנייה / הכנף בס״מ?';
-        case 'wingPos': return 'איך לחבר את הפינה? פינה מלאה (יחידת L) / כנף צד / כנף קדמית';
+        case 'wingPos': return 'איך לחבר את הפינה? פינה מלאה עם יחידת L / כנף צד רגילה / כנף קדמית';
         case 'cornerDimsMode':
             return (a != null && b != null)
                 ? ('המידות ' + a + '×' + b + ' הן מידות הקירות של החדר (הארון צריך למלא אותן), או מידות הארונות/הכנפיים עצמם?')
@@ -741,7 +744,7 @@ function resolveCornerArmSizes(slots) {
     }
     var depth = slots.depth != null ? slots.depth : DEFAULT_DEPTH;
     var fcSize = 100;
-    var wingPos = slots.wingPos || 'full_corner';
+    var wingPos = slots.wingPos || 'side';
     var room = slots.cornerDimsMode === 'room';
     var blindOnA = slots.blindCornerOn !== 'B';
     var blindWall = blindOnA ? a : b;
@@ -965,7 +968,7 @@ function remapManyToCornerArms(actions) {
     out.height = a.height != null ? a.height : (b.height != null ? b.height : actions.height);
     out.depth = a.depth != null ? a.depth : (b.depth != null ? b.depth : actions.depth);
     if (!out.cornerSide) out.cornerSide = actions.cornerSide || 'right';
-    if (!out.wingPos) out.wingPos = actions.wingPos || 'full_corner';
+    if (!out.wingPos) out.wingPos = actions.wingPos || null;
     // Prefer layout hints from first arm
     ['hasDoors', 'hanging', 'drawers', 'drawerKind', 'drawerCount', 'columns', 'hangingColumns'].forEach(function (k) {
         if (out[k] == null && a[k] != null) out[k] = a[k];
@@ -1016,7 +1019,7 @@ function applyAiResult(data) {
     if (intent === 'create_corner' && actions.cabinets && actions.cabinets.length >= 2) {
         actions = remapManyToCornerArms(actions);
     }
-    if (intent === 'create_corner' && !actions.wingPos) actions.wingPos = 'full_corner';
+    // Do not invent full_corner — missingForCorner will ask wingPos
 
     if (intent === 'cancel') {
         SESSION = null;
@@ -1897,7 +1900,7 @@ function _setGlobalHeightDepth(slots) {
 function applyCorner(slots) {
     var side = slots.cornerSide === 'left' ? 'left' : 'right';
     var preset = side === 'left' ? 'corner-left' : 'corner-right';
-    var wingPos = slots.wingPos || 'full_corner';
+    var wingPos = slots.wingPos || 'side';
     slots.wingPos = wingPos;
     var arms = resolveCornerArmSizes(slots);
     var mainW = arms.centerW;
@@ -1923,16 +1926,17 @@ function applyCorner(slots) {
     _setGlobalHeightDepth(slots);
     if (mainW != null) _setActiveWingWidth('center', mainW);
     if (wingW != null) _setActiveWingWidth(side, wingW);
-    // Ensure L unit size stays 100 on the side wing (door ~46 with depth 54)
+    // Full corner: 100cm L + two stacked double-hanging cells (not one full-height rod)
     if (wingPos === 'full_corner' && state.wings && state.wings[side]) {
         var fw = state.wings[side];
         if (!fw.fullCorner) fw.fullCorner = {};
         fw.fullCorner.size = arms.fcSize || 100;
-        if (!fw.fullCorner.compartments || !fw.fullCorner.compartments.length) {
-            fw.fullCorner.shelves = 0;
-            fw.fullCorner.shelvesY = [];
-            fw.fullCorner.compartments = [{ content: 'cross_hanging', door: 'empty' }];
-        }
+        fw.fullCorner.shelves = 1;
+        fw.fullCorner.shelvesY = [];
+        fw.fullCorner.compartments = [
+            { content: 'cross_hanging', door: 'empty' },
+            { content: 'cross_hanging', door: 'empty' }
+        ];
         if (typeof window._distributeFullCornerShelves === 'function') {
             window._distributeFullCornerShelves(fw);
         }
