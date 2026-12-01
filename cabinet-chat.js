@@ -776,11 +776,56 @@ function resolveCornerArmSizes(slots) {
     };
 }
 
-/** Fallback only — prefer ~70cm/col (learned from real projects), not width/60. */
+/** Target column width for זוג דלתות (double doors). Below ~55 the UI uses a single leaf. */
+var TARGET_COL_CM = 80;
+var MIN_DOUBLE_COL_CM = 65;
+
+/** Max columns so average width stays double-door friendly. */
+function maxColumnsForWidth(width) {
+    var w = width || 160;
+    return Math.max(1, Math.floor(w / MIN_DOUBLE_COL_CM));
+}
+
+/** Prefer ~80cm/col (זוג דלתות), never pack one skinny column per single door. */
 function defaultColumns(width) {
     var w = width || 160;
-    var n = Math.round(w / 70);
-    return Math.max(1, Math.min(8, n));
+    var n = Math.round(w / TARGET_COL_CM);
+    return Math.max(1, Math.min(8, Math.min(n, maxColumnsForWidth(w))));
+}
+
+/**
+ * Shrink hanging/shelf/column requests so the run stays wide enough for double doors.
+ * Mutates slots.hangingColumns / columns when needed and notes the change.
+ */
+function clampColumnRolesToWidth(slots, width) {
+    var maxN = maxColumnsForWidth(width);
+    var drawerN = slots.drawers ? Math.max(1, slots.drawerColumns || 1) : 0;
+    drawerN = Math.min(drawerN, maxN);
+    if (slots.drawers) slots.drawerColumns = drawerN;
+
+    var hangN = slots.hangingColumns != null ? slots.hangingColumns : 0;
+    var shelfN = slots.shelfColumns != null ? slots.shelfColumns : 0;
+    var restMin = (slots.restShelves || (slots.shelves && hangN > 0)) ? 1 : 0;
+    var need = drawerN + hangN + Math.max(shelfN, restMin);
+
+    if (slots.columns != null && slots.columns > maxN) {
+        _lastApplyNotes.push('צמצמתי ל־' + maxN + ' עמודות (במקום ' + slots.columns + ') כדי שכל עמודה תהיה רחבה מספיק לזוג דלתות');
+        slots.columns = maxN;
+    }
+
+    if (need > maxN) {
+        var keep = maxN - drawerN;
+        var newHang = Math.min(hangN, Math.max(hangN > 0 ? 1 : 0, keep - Math.max(shelfN, restMin)));
+        if (slots.hangingColumns != null && newHang < hangN) {
+            _lastApplyNotes.push('צמצמתי עמודות תלייה ל־' + newHang + ' (במקום ' + hangN + ') — עמודות רחבות עם זוג דלתות עדיפות על עמודה לכל דלת');
+            slots.hangingColumns = newHang;
+            hangN = newHang;
+        }
+        if (slots.shelfColumns != null && drawerN + hangN + shelfN > maxN) {
+            slots.shelfColumns = Math.max(0, maxN - drawerN - hangN);
+        }
+    }
+    return maxN;
 }
 
 function snapshotCurrentState() {
@@ -1668,14 +1713,23 @@ function takeApplyNotesSuffix() {
 }
 
 function resolveColumnCount(slots, width) {
+    var maxN = clampColumnRolesToWidth(slots, width);
     var drawerN = slots.drawers ? Math.max(1, slots.drawerColumns || 1) : 0;
     var hangN = slots.hangingColumns != null ? slots.hangingColumns : 0;
     var shelfN = slots.shelfColumns != null ? slots.shelfColumns : 0;
     var restMin = (slots.restShelves || (slots.shelves && hangN > 0)) ? 1 : 0;
-    var fromLayout = drawerN + hangN + Math.max(shelfN, restMin);
+    var fromLayout = Math.min(maxN, drawerN + hangN + Math.max(shelfN, restMin));
     var fromWidth = defaultColumns(width);
-    if (slots.columns != null) return Math.max(1, Math.min(12, Math.max(slots.columns, fromLayout)));
-    return Math.max(1, Math.min(12, Math.max(fromWidth, fromLayout || 2)));
+    var n;
+    if (slots.columns != null) {
+        n = Math.min(maxN, Math.max(1, slots.columns));
+        // Don't inflate past width budget just because layout asked for more skinny cols
+        if (fromLayout > n && fromLayout <= maxN) n = fromLayout;
+    } else {
+        n = Math.max(fromWidth, fromLayout || fromWidth);
+        n = Math.min(maxN, n);
+    }
+    return Math.max(1, Math.min(8, n));
 }
 
 function setCabinetDisplayName(name) {
@@ -1948,14 +2002,32 @@ function applyCorner(slots) {
     var wantInterior = !!(slots.hanging || slots.drawers || slots.shelves || slots.columns != null ||
         slots.hangingColumns != null || slots.drawerCount != null);
     if (wantInterior) {
+        var maxCenter = maxColumnsForWidth(mainW || 200);
+        var maxWing = (wingW != null && wingW > 40) ? maxColumnsForWidth(wingW) : 0;
         var hangTotal = slots.hangingColumns != null ? slots.hangingColumns
-            : (slots.hanging ? Math.max(2, resolveColumnCount(slots, mainW || 200) - 1) : 0);
+            : (slots.hanging ? Math.max(1, defaultColumns(mainW || 200) - 1) : 0);
         var drawerCols = slots.drawers ? Math.max(1, slots.drawerColumns || 1) : 0;
-        // Keep at least one hanging column on the return wing when we have 2+ hanging
-        var wingHang = hangTotal >= 2 ? 1 : 0;
+        // Budget columns across center + return for ~80cm double-door bays
+        var colBudget = maxCenter + maxWing;
+        var roleNeed = drawerCols + hangTotal;
+        if (roleNeed > colBudget) {
+            var oldHang = hangTotal;
+            hangTotal = Math.max(hangTotal > 0 ? 1 : 0, colBudget - drawerCols);
+            if (hangTotal < oldHang) {
+                _lastApplyNotes.push('צמצמתי תלייה ל־' + hangTotal + ' עמודות רחבות (במקום ' + oldHang + ') עם זוג דלתות');
+            }
+        }
+        // Prefer one hanging on the return wing when it has room; keep center double-door wide
+        var wingHang = (maxWing > 0 && hangTotal >= 2) ? 1 : 0;
+        if (wingHang && maxWing < 1) wingHang = 0;
         var centerHang = Math.max(0, hangTotal - wingHang);
-        var centerCols = Math.max(drawerCols + centerHang, 1);
-        if (slots.columns != null) centerCols = Math.max(centerCols, Math.min(slots.columns, 8));
+        drawerCols = Math.min(drawerCols, Math.max(1, maxCenter - (centerHang > 0 ? 1 : 0)));
+        var centerCols = Math.min(maxCenter, Math.max(drawerCols + centerHang, defaultColumns(mainW || 200)));
+        centerCols = Math.max(1, Math.min(maxCenter, centerCols));
+        // Fit hanging into chosen column count
+        if (drawerCols + centerHang > centerCols) {
+            centerHang = Math.max(0, centerCols - drawerCols);
+        }
 
         function _wingPlan(sideId, colN, planSlots) {
             state.activeWing = sideId;
@@ -1973,16 +2045,19 @@ function applyCorner(slots) {
         _wingPlan('center', centerCols, mergeSlots(mergeSlots({ hanging: centerHang > 0, shelves: true }, slots), {
             hangingColumns: centerHang || null,
             drawers: drawerCols > 0,
-            drawerColumns: drawerCols || null
+            drawerColumns: drawerCols || null,
+            columns: centerCols
         }));
 
-        if (state.wings && state.wings[side] && wingHang > 0) {
-            _wingPlan(side, wingHang, {
+        if (state.wings && state.wings[side] && wingHang > 0 && maxWing > 0) {
+            var wingCols = Math.min(maxWing, Math.max(1, wingHang));
+            _wingPlan(side, wingCols, {
                 hanging: true,
                 hangingColumns: wingHang,
                 shelves: true,
                 drawers: false,
-                hasDoors: hasDoors
+                hasDoors: hasDoors,
+                columns: wingCols
             });
         }
         state.activeWing = 'center';
