@@ -87,7 +87,7 @@
     // 3. Load features first — needed to decide empty carpenter vs market designer defaults
     var _features = await loadFeatures();
     var _planInfo  = window._plan;
-    // App-admin flag (private.app_admins) — used to gate unfinished features like CNC export
+    // App-admin flag (private.app_admins) — always allowed for CNC; others need canExportCnc override
     window._isAppAdmin = false;
     try {
         if (window.Auth && typeof Auth.isAppAdmin === 'function') {

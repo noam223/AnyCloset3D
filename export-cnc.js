@@ -2658,15 +2658,16 @@
     }
     function _onKey(e) { if (e.key === 'Escape') _close(); }
 
+    window._canExportCnc = function() {
+        if (window._isAppAdmin) return true;
+        return !!(window._features && window._features.canExportCnc);
+    };
+
     window._openCncExport = function() {
         if (X3().closeMenu) X3().closeMenu();
-        // Hidden from everyone except the platform admin while the feature is still rolling out
-        if (!window._isAppAdmin) {
-            _toast('ייצוא CNC זמין כרגע רק למנהל המערכת.', 4000);
-            return;
-        }
-        if (window._features && !window._features.canExportCarpenter) {
-            _toast('ייצוא CNC אינו זמין בתוכנית הנוכחית שלך. שדרג כדי לגשת לקובצי הייצור.', 5000);
+        // Default off for all plans; enable per-user via admin feature override (or app admin).
+        if (!window._canExportCnc()) {
+            _toast('ייצוא CNC אינו פתוח למשתמש זה. ניתן להפעיל אותו מפאנל האדמין.', 5000);
             return;
         }
         if (typeof state !== 'undefined' && state.viewMode === 'blueprint') {

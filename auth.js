@@ -26,6 +26,7 @@ const PLAN_LIMITS = {
             canExportPDF:          true,
             canExport3D:           true,
             canExportCarpenter:    true,     // שליחה לייצור — כן
+            canExportCnc:          false,    // ייצוא CNC — רק בדריסת אדמין
             canExportBlueprint:    true,     // שרטוט מרובה זוויות — כן
             canViewCustomerReport: true,     // סיכום ללקוח — כן (ללא מחירים)
             canExtendProject:      true,     // הארכה בתשלום
@@ -51,6 +52,7 @@ const PLAN_LIMITS = {
             canExportPDF:          true,
             canExport3D:           true,
             canExportCarpenter:    true,     // טופס שליחה לייצור
+            canExportCnc:          false,    // ייצוא CNC — רק בדריסת אדמין
             canExportBlueprint:    true,
             canViewCustomerReport: true,     // סיכום ללקוח (ללא מחירים)
             canQuickCalc:          false,
@@ -82,6 +84,7 @@ const PLAN_LIMITS = {
             canExportPDF:          true,
             canExport3D:           true,
             canExportCarpenter:    true,
+            canExportCnc:          false,    // ייצוא CNC — רק בדריסת אדמין
             canExportBlueprint:    true,
             canViewCustomerReport: true,
             canQuickCalc:          false,
@@ -116,6 +119,7 @@ const PLAN_LIMITS = {
             canExportPDF:          true,
             canExport3D:           true,
             canExportCarpenter:    true,
+            canExportCnc:          false,    // ייצוא CNC — רק בדריסת אדמין
             canExportBlueprint:    true,
             canViewCustomerReport: true,
             canQuickCalc:          true,     // מחשבון הצעות מחיר
@@ -147,6 +151,7 @@ const PLAN_LIMITS = {
             canExportPDF:       true,
             canExport3D:        true,
             canExportCarpenter: true,
+            canExportCnc:       false,       // ייצוא CNC — רק בדריסת אדמין
             canViewCustomerReport: true,
             canExtendProject:   false,
             canManageDevices:   true,        // ניהול מכשירים ✓
@@ -170,6 +175,7 @@ const PLAN_LIMITS = {
             canExportPDF:       true,
             canExport3D:        true,
             canExportCarpenter: true,
+            canExportCnc:       false,       // ייצוא CNC — רק בדריסת אדמין
             canViewCustomerReport: true,
             canExtendProject:   false,
             canManageDevices:   true,
@@ -194,6 +200,7 @@ const PLAN_LIMITS = {
             canExportPDF:       false,
             canExport3D:        false,
             canExportCarpenter: false,
+            canExportCnc:       false,
             canViewCustomerReport: false,
             canExtendProject:   false,
             canManageDevices:   false,
