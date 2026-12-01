@@ -434,8 +434,8 @@ function updateQuickEditPanelUI() {
         }
     }
 
-    // Kitchen corner uses 3D view — still allow unit quick-edit when a column is active
-    const _qeViewOk = state.viewMode === 'front' || state.presetId === 'kitchen';
+    // Kitchen corner uses 3D view — still allow unit quick-edit when a column is active (not during full-corner edit)
+    const _qeViewOk = (state.viewMode === 'front' || state.presetId === 'kitchen') && !isFullCornerEdit;
     if (state.activeEditCol === -1 || !_qeViewOk || !state.columns[state.activeEditCol]) {
         // Full-column select-all should still open quick-edit (incl. split columns >270)
         if (_qeViewOk && _isFullColumnSelected()) {
@@ -11764,15 +11764,12 @@ function bindUI() {
                         return;
                     }
                     // Wing hit box in free mode → enter wing edit mode.
-                    // Kitchen: never — cell edit stays in free mode (like linear), across all arms / ר.
+                    // Kitchen: straight arms stay in free edit; full_corner enters corner edit mode.
                     if (!state.wingEditMode) {
-                        if (state.presetId === 'kitchen') {
+                        if (state.presetId === 'kitchen' && wingId !== 'full_corner_right' && wingId !== 'full_corner_left') {
                             // Hover already switches activeWing; a click just keeps free edit
-                            let side = wingId;
-                            if (side === 'full_corner_right') side = 'right';
-                            else if (side === 'full_corner_left') side = 'left';
-                            if (side && state.wings[side] && side !== state.activeWing) {
-                                state.activeWing = side;
+                            if (wingId && state.wings[wingId] && wingId !== state.activeWing) {
+                                state.activeWing = wingId;
                                 if (typeof syncSidebarToWing === 'function') syncSidebarToWing();
                                 if (typeof buildCabinet === 'function') buildCabinet();
                             }
