@@ -236,10 +236,10 @@ function renderFrame(t) {
 
   /* editor captures */
   const f = camAt(t);
-  const drift = t >= T_IN ? 1 + 0.02 * seg(t - STEPS[si].t0, 0.6, STEPS[si].d) : 1;
+  const drift = (t >= T_IN && STEPS[si]) ? 1 + 0.02 * seg(t - STEPS[si].t0, 0.6, STEPS[si].d) : 1;
   const c = place(f, drift);
   cam.style.transform = `translate(${c.x}px, ${c.y}px) scale(${c.s})`;
-  const step = STEPS[si] || { t0: T_IN, click: [0, 0] }, u = t - step.t0;
+  const step = STEPS[si] || { t0: T_IN, d: 1, click: [0, 0] }, u = t - step.t0;
   const swap = t < T_IN ? 0 : eio(seg(u, 0.55, 0.78));
   const cur = si + OFS;
   imgs.forEach((im, k) => {
