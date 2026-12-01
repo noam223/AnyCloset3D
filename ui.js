@@ -5160,16 +5160,20 @@ function updateOverlaysPosition() {
         return;
     }
 
-    // Remove FC overlays when not in 3D — must clear the rebuild caches too, otherwise
-    // a temporary front flip (thumbnail capture / autosave) leaves cache "valid" with
-    // empty DOM and the cell pills never come back after returning to 3D.
-    document.querySelectorAll('.fc-cell-btn').forEach(el => el.remove());
-    document.querySelectorAll('.fc-shelf-drag').forEach(el => el.remove());
-    document.querySelectorAll('.fc-split-drag').forEach(el => el.remove());
-    document.querySelectorAll('.fc-tools-capsule').forEach(el => el.remove());
-    _fcCellBtnSide = null; _fcCellBtnCount = 0; _fcCellBtnStateKey = '';
-    _fcShelfDragSide = null; _fcShelfDragCount = 0;
-    _fcSplitDragSide = null;
+    if (state.presetId === 'kitchen' && state.viewMode !== 'blueprint') {
+        _updateFCCellButtons();
+    } else {
+        // Remove FC overlays when not in 3D — must clear the rebuild caches too, otherwise
+        // a temporary front flip (thumbnail capture / autosave) leaves cache "valid" with
+        // empty DOM and the cell pills never come back after returning to 3D.
+        document.querySelectorAll('.fc-cell-btn').forEach(el => el.remove());
+        document.querySelectorAll('.fc-shelf-drag').forEach(el => el.remove());
+        document.querySelectorAll('.fc-split-drag').forEach(el => el.remove());
+        document.querySelectorAll('.fc-tools-capsule').forEach(el => el.remove());
+        _fcCellBtnSide = null; _fcCellBtnCount = 0; _fcCellBtnStateKey = '';
+        _fcShelfDragSide = null; _fcShelfDragCount = 0;
+        _fcSplitDragSide = null;
+    }
 
     _positionWingCellOverlays();
 
