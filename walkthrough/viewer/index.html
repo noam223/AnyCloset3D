@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>סיור בחדר · AnyCloset</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#111;font-family:Rubik,Heebo,Arial,sans-serif}
+  canvas{display:block}
+  #ui{position:fixed;z-index:5;inset:auto 0 18px 0;display:flex;justify-content:center;gap:10px;pointer-events:none}
+  #ui button{pointer-events:auto;border:0;border-radius:999px;padding:10px 18px;font:inherit;font-size:15px;background:rgba(20,20,20,.62);color:#fff;backdrop-filter:blur(8px);cursor:pointer}
+  #ui button:hover{background:rgba(30,40,80,.85)}
+  #hint{position:fixed;z-index:5;top:14px;left:50%;transform:translateX(-50%);color:#fff;background:rgba(15,23,42,.5);padding:8px 14px;border-radius:10px;font-size:13px;text-align:center;line-height:1.5;pointer-events:none;transition:opacity .4s}
+  #loader{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#e7e5e1;color:#1e293b;z-index:10;transition:opacity .6s}
+  #bar{width:240px;height:4px;background:#d6d3cd;border-radius:2px;margin-top:14px;overflow:hidden}
+  #bar i{display:block;height:100%;width:0;background:#1e3a5f;transition:width .2s}
+  #stats{position:fixed;top:10px;left:10px;color:#fff;font:12px ui-monospace,monospace;background:rgba(0,0,0,.35);padding:4px 8px;border-radius:6px;direction:ltr}
+  #touch{display:none;position:fixed;bottom:86px;left:24px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.4);touch-action:none;z-index:6}
+  #mix{position:fixed;z-index:6;top:14px;right:14px;width:min(280px,calc(100% - 28px));background:rgba(255,255,255,.9);color:#0f172a;border-radius:14px;padding:10px 12px;font-size:13px;box-shadow:0 8px 24px rgba(15,23,42,.18)}
+  #mix .row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+  #mix label{font-weight:600}
+  #mix input[type=color]{border:0;width:42px;height:28px;background:transparent;padding:0}
+  #mix select,#mix input[type=range]{font:inherit}
+  #mix input[type=range]{width:120px}
+  #mix .presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+  #mix .presets button{border:1px solid #e2e8f0;background:#fff;border-radius:999px;padding:4px 8px;font:inherit;cursor:pointer}
+  #mix .presets button.on{background:#1e3a5f;color:#fff;border-color:#1e3a5f}
+  #mix .note{margin:8px 0 0;color:#64748b;font-size:11px;line-height:1.4}
+  #photo-bar{position:fixed;z-index:7;left:50%;top:14px;transform:translateX(-50%);display:none;gap:8px;align-items:center;background:rgba(15,23,42,.78);color:#fff;border-radius:999px;padding:8px 12px;font-size:13px}
+  #photo-bar button{border:0;border-radius:999px;padding:6px 10px;font:inherit;cursor:pointer}
+  #ui button#photo{background:#4f46e5}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/build/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/",
+    "three/examples/jsm/postprocessing/Pass.js": "./vendor/three/addons/postprocessing/Pass.js",
+    "three-gpu-pathtracer": "./vendor/pathtracer/index.module.js",
+    "three-mesh-bvh": "./vendor/pathtracer/mesh-bvh.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="loader"><div>טוען את החדר… <span dir="ltr">Loading room…</span></div><div id="bar"><i></i></div></div>
+<div id="hint">לחצו על המסך כדי ללכת · WASD / חיצים + עכבר · Esc ליציאה<br><span dir="ltr">Click to walk · WASD + mouse · Shift faster · Esc to release</span></div>
+<div id="stats"></div>
+<div id="touch"></div>
+<div id="mix">
+  <div class="row"><label>צבע קיר <span dir="ltr">Wall</span></label><input id="wall-color" type="color" value="#f3f0ea"></div>
+  <div class="row"><label>גוון רצפה <span dir="ltr">Floor</span></label>
+    <select id="floor-tone">
+      <option value="oak">אלון</option>
+      <option value="light">בהיר</option>
+      <option value="whitewash">מולבן</option>
+      <option value="honey">דבש</option>
+      <option value="grey">אפור</option>
+      <option value="walnut">אגוז</option>
+    </select>
+  </div>
+  <div class="row"><label>שמש <span dir="ltr">Sun</span></label><input id="sun-dim" type="range" min="0" max="1.6" step="0.02" value="1"></div>
+  <div class="row"><label>שמיים <span dir="ltr">Sky</span></label><input id="sky-dim" type="range" min="0" max="1.6" step="0.02" value="0.9"></div>
+  <div class="row"><label>ספוטים <span dir="ltr">Spots</span></label><input id="spot-dim" type="range" min="0" max="1.8" step="0.02" value="1"></div>
+  <div class="presets" id="presets"></div>
+  <p class="note">הצבע והאור משתנים מיד, בלי אפייה. הזזת רהיטים דורשת אפייה מחדש.</p>
+</div>
+<div id="photo-bar">
+  <div id="photo-status"></div>
+  <button id="photo-save" type="button" hidden>שמירת תמונה</button>
+  <button id="photo-close" type="button" hidden>חזרה לסיור</button>
+</div>
+<div id="ui">
+  <button id="tour" type="button">סיור אוטומטי</button>
+  <button id="walk" type="button">הליכה חופשית</button>
+  <button id="photo" type="button">צילום ריאליסטי</button>
+</div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

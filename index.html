@@ -1565,6 +1565,7 @@
         <button class="view-btn file-btn" id="btn-load-json" style="display:none;" onclick="document.getElementById('inp-load-json').click()"><i class="fa-solid fa-folder-open"></i> טען</button>
         <input type="file" id="inp-load-json" accept=".json" style="display:none;">
         <button class="view-btn file-btn" id="btn-export-3d" onclick="window._openExport3DMenu(event)" title="ייצוא קובץ תלת-ממד ל-SketchUp / AutoCAD / 3ds Max"><i class="fa-solid fa-cube"></i> ייצוא 3D</button>
+        <button class="view-btn file-btn" id="btn-walkthrough" onclick="window._openWalkthroughDialog && window._openWalkthroughDialog()" title="סיור תלת־ממד ריאליסטי של החדר — ייצוא לאפיית Cycles ואז הליכה בדפדפן"><i class="fa-solid fa-person-walking"></i> סיור ריאליסטי</button>
         <div class="divider"></div>
         <button class="view-btn room-2d-btn" id="btn-room-plan" title="ערוך חדר 2D — מבט על עם גרירת ריהוט" onclick="window._toggleRoomPlanMode()"><i class="fa-solid fa-vector-square"></i> ערוך חדר 2D</button>
         <input type="checkbox" id="inp-has-doors" checked style="display:none;">
@@ -3365,6 +3366,7 @@
 <script src="part-paint.js?v=20261104egger"></script>
 <script src="shelf-pick.js?v=20261124shelfBar1"></script>
 <script src="export-3d.js?v=20261116cnc2"></script>
+<script src="walkthrough-export.js?v=20261130walk1"></script>
 <script src="cnc-runner-systems.js?v=20261117runners"></script>
 <script src="export-cnc.js?v=20261118viewer1"></script>
 <script src="export-cnc-extras.js?v=20261122multiType1"></script>

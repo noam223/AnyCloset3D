@@ -255,6 +255,38 @@ function _placeRoomDaylights(rg, list) {
 }
 window._applyLighting('studio');
 
+/** Live lighting description for the photoreal walkthrough bake (positions are room-space centimeters). */
+window._walkthroughLighting = function() {
+    const col = function(c) { return (c && c.getHexString) ? ('#' + c.getHexString()) : '#ffffff'; };
+    const preset = window._LIGHT_PRESETS && window._LIGHT_PRESETS.room;
+    return {
+        presetName: window._roomLightActive ? 'room' : (window._lightPresetName || 'studio'),
+        preset: preset || null,
+        ambient: { color: col(ambientLight.color), intensity: ambientLight.intensity },
+        hemisphere: { sky: col(hemiLight.color), ground: col(hemiLight.groundColor), intensity: hemiLight.intensity },
+        key: { color: col(dirLight.color), intensity: dirLight.intensity, position: dirLight.position.toArray() },
+        fill: { color: col(fillLight.color), intensity: fillLight.intensity, position: fillLight.position.toArray() },
+        spot: {
+            color: '#fff8f0', distance: 650, angle: Math.PI / 3, penumbra: 0.8, decay: 2,
+            intensity: (preset && preset.spot) || 0
+        },
+        spots: (window._roomSpotPts || []).map(function(p) { return { x: p.x, y: p.y, z: p.z }; }),
+        daylight: {
+            color: '#fff4e2', intensity: 0.45, angle: 0.5, penumbra: 0.35, decay: 1, distance: 0,
+            elevationDeg: 40, skew: 0.3
+        },
+        daylights: (window._roomDaylightPts || []).map(function(d) {
+            return { pos: d.pos, target: d.target };
+        }),
+        hdr: {
+            rotation: window._hdrRotation || 0,
+            scale: window._hdrScale || 1,
+            file: 'images/hdri.jpg',
+            note: 'The editor uses this JPEG for reflections only. The bake loads a CC0 HDRI and yaws it toward the window sun.'
+        }
+    };
+};
+
 // Soft contact shadows (SSAO) in the orbit 3D views. Post-processing only — material colors and the
 // front/blueprint views are untouched, and captures (print, AI) keep calling renderer.render directly.
 const _AO_BASE = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
@@ -2929,6 +2961,7 @@ function _buildRoomDoorMesh(rg, pose) {
             new THREE.MeshStandardMaterial({ color: 0xe6e2dc, roughness: 0.95 })
         );
         back.position.set(0, (doorH + 60) / 2, -120);
+        back.userData.roomPart = 'backdrop';
         group.add(back);
     }
 
@@ -2986,6 +3019,7 @@ function _buildRoomWindowMeshes(rg) {
                 new THREE.MeshBasicMaterial({ map: _getRoomSkyTexture() })
             );
             sky.position.set(0, sill + h / 2, -fD / 2 - 0.5);
+            sky.userData.roomPart = 'backdrop';
             group.add(sky);
         }
 
@@ -3788,6 +3822,8 @@ function _buildRoom() {
         makeWallMat(roomW, roomH));
         backWall.position.set(roomCenterX, roomH / 2, backZ);
     backWall.userData._roomOwned = true;
+    backWall.userData.roomPart = 'wall';
+    backWall.userData.roomWall = 'back';
         rg.add(backWall);
 
     // ── Left wall ──────────────────────────────────────────────────────────
@@ -3798,6 +3834,8 @@ function _buildRoom() {
     leftWall.rotation.y = Math.PI / 2;
     leftWall.position.set(leftWallX, roomH / 2, _sideWallCZ);
     leftWall.userData._roomOwned = true;
+    leftWall.userData.roomPart = 'wall';
+    leftWall.userData.roomWall = 'left';
     rg.add(leftWall);
 
     // ── Right wall ─────────────────────────────────────────────────────────
@@ -3808,6 +3846,8 @@ function _buildRoom() {
     rightWall.rotation.y = -Math.PI / 2;
     rightWall.position.set(rightWallX, roomH / 2, _sideWallCZ);
     rightWall.userData._roomOwned = true;
+    rightWall.userData.roomPart = 'wall';
+    rightWall.userData.roomWall = 'right';
     rg.add(rightWall);
 
     // ── Skirting boards (interrupted at floor-level openings such as the door) ──
@@ -3834,6 +3874,7 @@ function _buildRoom() {
                 sk.position.set((s[0] + s[1]) / 2, SK_H / 2 - roomH / 2, SK_T / 2);
                 sk.receiveShadow = true;
                 sk.userData._roomOwned = true;
+                sk.userData.roomPart = 'skirting';
                 wall.add(sk);
             });
         });
@@ -3888,7 +3929,7 @@ function _buildRoom() {
                 lens.rotation.x = Math.PI / 2;
                 lens.position.set(x, _ceilPlaneY - 0.3, z);
                 lens.userData._roomOwned = true;
-                lens.userData.roomPart = 'ceiling';
+                lens.userData.roomPart = 'emitter';
                 rg.add(lens);
             });
         });
