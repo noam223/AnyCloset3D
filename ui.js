@@ -11831,9 +11831,11 @@ function bindUI() {
             needsRebuild = true;
         }
         if (typeof _fcSelection !== 'undefined' && _fcSelection.rows && _fcSelection.rows.length > 0) {
-            _fcSelection.rows = [];
-            if (typeof window.updateFCToolbarState === 'function') window.updateFCToolbarState();
-            if (typeof _updateFCCellButtons === 'function') _updateFCCellButtons();
+            if (typeof window._clearFCSelection === 'function') window._clearFCSelection();
+            else {
+                _fcSelection.rows = [];
+                if (typeof window.updateFCToolbarState === 'function') window.updateFCToolbarState();
+            }
         }
 
         raycaster.setFromCamera(mouse, camera);
