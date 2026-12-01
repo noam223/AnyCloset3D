@@ -9,9 +9,9 @@ const MAT_BTN = [1075, 417, 122, 51];
 const RANGES_BTN = [965, 417, 102, 51];
 const MATERIALS = [681, 501, 860, 204];
 const PROFIT = [681, 717, 860, 240];
-const NAV = [1603, 510, 272, 36];
+const NAV = [1623, 512, 252, 34];
 const F_MAIN = [1100, 520, 1.15];
-const F_SIDE = [1650, 520, 1.7];
+const F_SIDE = [1500, 520, 1.35];
 
 window.CONTENT = {
   TEMPLATE: 'tutorial',
@@ -29,7 +29,7 @@ window.CONTENT = {
       say: 'מהמסך של הפרויקטים, בתפריט הצד תחת חשבון, לוחצים על "הגדרות תמחור". המסך הזה זמין במנוי נגר או חברה עם הרשאת עריכת מחירון.',
       beats: [
         { at: 0.05, focus: F_SIDE, ring: NAV },
-        { at: 0.55, click: [1739, 528], ring: NAV },
+        { at: 0.55, click: [1749, 529], ring: NAV },
         { at: 0.78, focus: [952, 540, 1.05], ring: [40, 40, 1500, 900] },
       ],
     },
