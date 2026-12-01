@@ -11557,6 +11557,7 @@ function bindUI() {
             hoverWingId !== state.activeWing && state.wings[hoverWingId]) {
             state.activeWing = hoverWingId;
             if (typeof syncSidebarToWing === 'function') syncSidebarToWing();
+            if (typeof buildDimensionsAndButtonsUI === 'function') buildDimensionsAndButtonsUI();
         }
 
         // Desk hover detection — show drag handles when hovering anywhere over the external desk
