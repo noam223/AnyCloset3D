@@ -11452,6 +11452,22 @@ function bindUI() {
 
     container.addEventListener('pointermove', (e) => {
         window._lastCanvasPointer = { x: e.clientX, y: e.clientY, valid: true };
+        if (e.target && e.target.closest && e.target.closest('#column-quick-edit, #full-corner-quick-edit, #bottom-floating-toolbar, #fc-toolbar, #kit-end-add-menu')) {
+            if (currentHoveredDoor) {
+                if (typeof window._clearDoorHoverOpacity === 'function') window._clearDoorHoverOpacity(currentHoveredDoor);
+                else if (currentHoveredDoor.material) {
+                    currentHoveredDoor.material.transparent = false;
+                    currentHoveredDoor.material.opacity = 1;
+                }
+                currentHoveredDoor = null;
+            }
+            if (_wingHighlightMesh) {
+                _removeWingHighlight();
+                _hoveredWingId = null;
+            }
+            _setCanvasHoverLayersVisible(true);
+            return;
+        }
         if (_isCanvasOverlayUiTarget(e.target)) {
             if (currentHoveredDoor && !e.target.closest('.plus-btn') && !e.target.closest('.select-all-col-btn')) {
                 if (typeof window._clearDoorHoverOpacity === 'function') window._clearDoorHoverOpacity(currentHoveredDoor);
