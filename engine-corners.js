@@ -644,7 +644,7 @@ function buildFullCornerUnit(side, wingData) {
     const t = wingData.thickness || state.thickness;
     const plinthH = wingData.plinthHeight || state.plinthHeight;
     const colH = wingData.globalHeight || state.globalHeight;
-    const fc = wingData.fullCorner || { size: 100, shelves: 2, shelvesY: [], compartments: [] };
+    const fc = wingData.fullCorner || { size: 100, shelves: 0, shelvesY: [], compartments: [{ content: 'cross_hanging', door: 'empty' }] };
     const cw = fc.size || 100;  // corner size (both X and Z) — fixed 100
     const cd = cw;              // total depth of L (Z direction)
     // The L has two arms:

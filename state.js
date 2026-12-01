@@ -144,7 +144,8 @@ function createWingData(overrides) {
         floatingShelf: { thicknessMm: 17 },
         spaceAppliance: null,
         corner: { side: 'none', width: 60, height: 90, depth: 54, type: 'shelves', shelves: 3, drawerCount: 4 },
-        fullCorner: { size: 100, shelves: 2, shelvesY: [], compartments: [] },
+        // size 100 → door leaf ≈ 46cm with depth 54 (cw − wingD − thickness)
+        fullCorner: { size: 100, shelves: 0, shelvesY: [], compartments: [{ content: 'cross_hanging', door: 'empty' }] },
         sideCabinet: null,
         manualPrice: null,
         // ---- Bathroom cabinet data (enabled only when presetId === 'bathroom') ----
@@ -334,7 +335,7 @@ function _createSideCabinetData(mainWing) {
         wingPosition: 'side',
         desk: { side: 'none', width: 100, height: 80, hasDrawers: false, drawerHeight: 12, drawerCount: null, mergeDrawers: false },
         corner: { side: 'none', width: 60, height: 90, depth: 54, type: 'shelves', shelves: 3, drawerCount: 4 },
-        fullCorner: { size: 100, shelves: 2, shelvesY: [], compartments: [] },
+        fullCorner: { size: 100, shelves: 0, shelvesY: [], compartments: [{ content: 'cross_hanging', door: 'empty' }] },
         manualPrice: null,
         manualInstallPrice: null
     };
@@ -797,6 +798,7 @@ window.updateWingPosition = function(value) {
     // If switching to full_corner, ensure the opposite wing exists
     if (value === 'full_corner') {
         _ensureFullCornerOppositeWing(state.activeWing);
+        _applyFullCornerDefaults(w);
     }
     buildCabinet(); updateCameraView(); saveHistoryState();
 };
@@ -810,6 +812,22 @@ function _ensureFullCornerOppositeWing(side) {
         newWing.wingPosition = 'side';
         state.wings[oppSide] = newWing;
         _showWingTab(oppSide);
+    }
+}
+
+/** Default full-corner L: 100cm arms (≈46cm door leaves at depth 54) + double hanging. */
+function _applyFullCornerDefaults(wing) {
+    if (!wing) return;
+    if (!wing.fullCorner) wing.fullCorner = {};
+    const fc = wing.fullCorner;
+    fc.size = 100;
+    fc.shelves = 0;
+    fc.shelvesY = [];
+    fc.compartments = [{ content: 'cross_hanging', door: 'empty' }];
+    if (typeof window._distributeFullCornerShelves === 'function') {
+        window._distributeFullCornerShelves(wing);
+    } else {
+        _checkFCSplit(wing);
     }
 }
 
@@ -1221,16 +1239,20 @@ function _applyPresetCore(presetId, rightPos, leftPos) {
     if (presetId === 'corner-right') {
         const w = _makeWing(160, 'right');
         w.wingPosition = rightPos || 'side';
+        if (w.wingPosition === 'full_corner') _applyFullCornerDefaults(w);
         state.wings.right = w;
         _showWingTab('right');
     } else if (presetId === 'corner-left') {
         const w = _makeWing(160, 'left');
         w.wingPosition = leftPos || 'side';
+        if (w.wingPosition === 'full_corner') _applyFullCornerDefaults(w);
         state.wings.left = w;
         _showWingTab('left');
     } else if (presetId === 'walkin') {
         const wR = _makeWing(160, 'right'); wR.wingPosition = rightPos || 'side';
         const wL = _makeWing(160, 'left'); wL.wingPosition = leftPos || 'side';
+        if (wR.wingPosition === 'full_corner') _applyFullCornerDefaults(wR);
+        if (wL.wingPosition === 'full_corner') _applyFullCornerDefaults(wL);
         state.wings.right = wR;
         state.wings.left = wL;
         _showWingTab('right');
