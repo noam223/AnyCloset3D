@@ -7917,13 +7917,15 @@ function _addOuterShell(group, firstNew) {
         const pid = String((o.userData && o.userData.partId) || '');
         const isFront = /door|drawer_ext/.test(pid) || (o.userData && (o.userData.isCabinetDoor || o.userData.doorLeaf));
         if (isFront) {
-            // The shell is flush with the door face: measure the front panels only — a door group also
-            // carries its handle, which stands proud of the face
+            // The shell is flush with the door face: measure the front panel's own geometry only —
+            // Box3.setFromObject recurses into child handle groups, which stand proud of the face
             o.traverse(function(c) {
-                if (!c.isMesh) return;
+                if (!c.isMesh || !c.geometry) return;
                 const cp = String((c.userData && c.userData.partId) || '');
                 if (!/door|drawer_ext/.test(cp) || /handle|knob|pull/.test(cp)) return;
-                tmp.setFromObject(c);
+                if (!c.geometry.boundingBox) c.geometry.computeBoundingBox();
+                if (!c.geometry.boundingBox) return;
+                tmp.copy(c.geometry.boundingBox).applyMatrix4(c.matrixWorld);
                 if (isFinite(tmp.max.z)) frontZ = Math.max(frontZ, tmp.max.z);
             });
             continue;
