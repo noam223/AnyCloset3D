@@ -240,6 +240,12 @@ function buildDOM() {
 
     el.querySelector('.hc-close').onclick = function() { window._closeHelpChat(); };
     var liveBtn = $('hc-live-support-btn');
+    function resetLiveBtn() {
+        if (!liveBtn) return;
+        liveBtn.disabled = false;
+        liveBtn.innerHTML = '<i class="fa-solid fa-desktop"></i> שתף מסך לנציג';
+    }
+    window.addEventListener('live-support-ended', resetLiveBtn);
     if (liveBtn) {
         liveBtn.onclick = async function() {
             if (!window.LiveSupport || typeof window.LiveSupport.startCustomerSession !== 'function') {
@@ -253,10 +259,11 @@ function buildDOM() {
                 var html =
                     '<b>שיתוף מסך לתמיכה הופעל!</b><br>' +
                     (res.emailSent ? '✅ נשלחה התראה למייל התמיכה.<br>' : '') +
-                    (res.waSent ? '✅ נשלחה התראה לוואטסאפ התמיכה.<br>' : '') +
-                    'לחצו למטה כדי לשלוח את הקישור לנציג בוואטסאפ או להעתיק אותו:<div class="hc-acts" style="margin-top:8px;">' +
-                    '<a class="hc-wa" href="' + esc(res.waUrl) + '" target="_blank" rel="noopener"><i class="fa-brands fa-whatsapp"></i> שלח קישור בוואטסאפ</a>' +
-                    '</div>';
+                    (res.waSent
+                        ? '✅ הקישור נשלח אוטומטית לנציג בוואטסאפ — המתינו לחיבור.'
+                        : 'לחצו למטה כדי לשלוח את הקישור לנציג בוואטסאפ:<div class="hc-acts" style="margin-top:8px;">' +
+                          '<a class="hc-wa" href="' + esc(res.waUrl) + '" target="_blank" rel="noopener"><i class="fa-brands fa-whatsapp"></i> שלח קישור בוואטסאפ</a>' +
+                          '</div>');
                 addMsg('hc-bot', html);
                 liveBtn.innerHTML = '<i class="fa-solid fa-check"></i> שיתוף פעיל';
             } catch (e) {
@@ -264,8 +271,7 @@ function buildDOM() {
                 addMsg('hc-bot', msg === 'not_signed_in'
                     ? 'יש להתחבר לחשבון כדי לשלוח בקשת תמיכה בלייב.'
                     : 'לא הצלחנו לפתוח שיתוף מסך (' + esc(msg) + '). אפשר לפנות ישירות: ' + waLink());
-                liveBtn.disabled = false;
-                liveBtn.innerHTML = '<i class="fa-solid fa-desktop"></i> שתף מסך לנציג';
+                resetLiveBtn();
             }
         };
     }

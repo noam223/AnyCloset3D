@@ -640,6 +640,8 @@ async function endSession(notifyRemote) {
     _session = null;
     _adminConnected = false;
 
+    try { window.dispatchEvent(new CustomEvent('live-support-ended')); } catch (e) { /* ignore */ }
+
     if (notifyRemote && tok) {
         try { await callSupportFn({ action: 'end', token: tok }); } catch (e) { /* ignore */ }
     }
