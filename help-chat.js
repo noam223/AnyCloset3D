@@ -345,8 +345,23 @@ function submit() {
     var q = inp.value.trim();
     if (!q || busy) return;
     inp.value = '';
+    // During a live support session with the agent connected, the chat talks to the agent (not the bot)
+    if (window.LiveSupport && window.LiveSupport.getRole && window.LiveSupport.getRole() === 'customer' &&
+        window.LiveSupport.sendChat && window.LiveSupport.sendChat(q)) {
+        addMsg('hc-user', esc(q));
+        return;
+    }
     ask(q);
 }
+
+// Agent messages arrive in real time during the live session
+window.addEventListener('live-chat-message', function (e) {
+    var d = e.detail || {};
+    if (d.from !== 'admin' || d.self) return;
+    var panel = $('help-chat');
+    if (window._openHelpChat && panel && !panel.classList.contains('open')) window._openHelpChat();
+    addMsg('hc-bot', '<b>נציג AnyCloset:</b><br>' + esc(d.text));
+});
 
 async function ask(q) {
     if (busy) return;

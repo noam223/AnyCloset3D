@@ -333,7 +333,7 @@ function onAdminPointerMove(e) {
 
 function onAdminClick(e) {
     if (_role !== 'admin' || !_channel) return;
-    if (e.target && e.target.closest && e.target.closest('#live-support-banner')) return;
+    if (e.target && e.target.closest && (e.target.closest('#live-support-banner') || e.target.closest('#ls-admin-chat'))) return;
     var sel = getElementSelector(e.target);
     var rx = 0.5, ry = 0.5;
     if (sel) {
@@ -499,6 +499,103 @@ function renderAdminBanner(sess) {
 }
 
 // ── Realtime Channel ────────────────────────────────────────────────────────
+// ── Live chat (real-time, both sides, same channel) ─────────────────────────
+function emitLiveChat(from, text) {
+    try {
+        window.dispatchEvent(new CustomEvent('live-chat-message', {
+            detail: { from: from, text: text, self: from === _role }
+        }));
+    } catch (e) { /* ignore */ }
+}
+
+function sendLiveChat(text) {
+    text = String(text || '').trim().slice(0, 1000);
+    if (!text || !_channel || !_role) return false;
+    if (_role === 'customer' && !_adminConnected) return false;
+    _channel.send({ type: 'broadcast', event: 'chat', payload: { from: _role, text: text, ts: Date.now() } });
+    emitLiveChat(_role, text);
+    return true;
+}
+
+function onIncomingLiveChat(from, text) {
+    if (!from || from === _role || !text) return;
+    emitLiveChat(from, String(text).slice(0, 1000));
+}
+
+function onAdminChatEvent(e) {
+    var d = e.detail || {};
+    var body = document.getElementById('ls-chat-body');
+    if (!body) return;
+    var b = document.createElement('div');
+    b.className = 'ls-m ' + (d.from === _role ? 'me' : 'them');
+    b.textContent = d.text;
+    body.appendChild(b);
+    body.scrollTop = body.scrollHeight;
+}
+
+function ensureAdminChatPanel() {
+    removeAdminChatPanel();
+    if (!document.getElementById('ls-chat-style')) {
+        var st = document.createElement('style');
+        st.id = 'ls-chat-style';
+        st.textContent =
+            '#ls-admin-chat{position:fixed;bottom:16px;left:16px;width:290px;height:340px;z-index:999990;background:#fff;border-radius:14px;box-shadow:0 12px 32px rgba(15,23,42,.25);display:flex;flex-direction:column;overflow:hidden;direction:rtl;font-family:inherit;}' +
+            '#ls-admin-chat .ls-chat-head{background:#4f46e5;color:#fff;font-weight:700;font-size:13px;padding:10px 12px;}' +
+            '#ls-admin-chat .ls-chat-body{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px;background:#f8fafc;}' +
+            '#ls-admin-chat .ls-m{max-width:80%;padding:6px 10px;border-radius:12px;font-size:13px;line-height:1.4;word-wrap:break-word;white-space:pre-wrap;}' +
+            '#ls-admin-chat .ls-m.me{align-self:flex-end;background:#4f46e5;color:#fff;}' +
+            '#ls-admin-chat .ls-m.them{align-self:flex-start;background:#e2e8f0;color:#0f172a;}' +
+            '#ls-admin-chat .ls-chat-foot{display:flex;gap:6px;padding:8px;border-top:1px solid #e2e8f0;background:#fff;}' +
+            '#ls-admin-chat .ls-chat-foot input{flex:1;border:1px solid #cbd5e1;border-radius:8px;padding:6px 8px;font:inherit;font-size:13px;}' +
+            '#ls-admin-chat .ls-chat-foot button{border:none;background:#4f46e5;color:#fff;border-radius:8px;padding:6px 12px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;}';
+        document.head.appendChild(st);
+    }
+    var p = document.createElement('div');
+    p.id = 'ls-admin-chat';
+    var head = document.createElement('div');
+    head.className = 'ls-chat-head';
+    head.textContent = 'צ׳אט עם הלקוח';
+    var body = document.createElement('div');
+    body.className = 'ls-chat-body';
+    body.id = 'ls-chat-body';
+    var foot = document.createElement('div');
+    foot.className = 'ls-chat-foot';
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = 'כתבו ללקוח...';
+    input.autocomplete = 'off';
+    var send = document.createElement('button');
+    send.type = 'button';
+    send.textContent = 'שלח';
+    foot.appendChild(input);
+    foot.appendChild(send);
+    p.appendChild(head);
+    p.appendChild(body);
+    p.appendChild(foot);
+    document.body.appendChild(p);
+
+    function doSend() {
+        var t = input.value.trim();
+        if (t && sendLiveChat(t)) input.value = '';
+        input.focus();
+    }
+    send.onclick = doSend;
+    input.addEventListener('keydown', function (e) {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); doSend(); }
+    });
+    input.addEventListener('keyup', function (e) { e.stopPropagation(); });
+    input.addEventListener('keypress', function (e) { e.stopPropagation(); });
+
+    window.addEventListener('live-chat-message', onAdminChatEvent);
+}
+
+function removeAdminChatPanel() {
+    window.removeEventListener('live-chat-message', onAdminChatEvent);
+    var p = document.getElementById('ls-admin-chat');
+    if (p) p.remove();
+}
+
 function connectChannel(token, role, meta) {
     var sb = window._supabase;
     if (!sb || typeof sb.channel !== 'function') return;
@@ -564,6 +661,10 @@ function connectChannel(token, role, meta) {
             });
     }
 
+    _channel.on('broadcast', { event: 'chat' }, function (msg) {
+        if (msg && msg.payload) onIncomingLiveChat(msg.payload.from, msg.payload.text);
+    });
+
     _channel.subscribe(function (status) {
         if (status === 'SUBSCRIBED' && role === 'admin') {
             _channel.send({ type: 'broadcast', event: 'admin_joined', payload: { ts: Date.now() } });
@@ -607,6 +708,7 @@ async function joinAdminSession(token) {
         }
 
         renderAdminBanner(res.session);
+        ensureAdminChatPanel();
         installAdminHooks();
         connectChannel(token, 'admin', {});
     } catch (e) {
@@ -635,6 +737,7 @@ async function endSession(notifyRemote) {
     removeAdminHooks();
     removeCursorDOM();
     removeBanner();
+    removeAdminChatPanel();
     _role = null;
     _token = null;
     _session = null;
@@ -668,6 +771,7 @@ window.LiveSupport = {
     joinAdminSession: joinAdminSession,
     endSession: endSession,
     isActive: function () { return !!_role; },
+    sendChat: sendLiveChat,
     getRole: function () { return _role; }
 };
 
