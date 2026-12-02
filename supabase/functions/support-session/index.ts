@@ -93,7 +93,9 @@ async function sendSupportWhatsApp(message: string): Promise<boolean> {
     console.warn('[support-session] WhatsApp skipped: GREEN_API_ID_INSTANCE or GREEN_API_TOKEN missing');
     return false;
   }
-  const chatId = Deno.env.get('SUPPORT_WA_CHAT_ID') || `${SUPPORT_WA_PHONE}@c.us`;
+  // Accept "9725XXXXXXXX", "+9725XXXXXXXX", "9725XXXXXXXX@c.us" etc. and normalize to Green API's format.
+  const rawChat = Deno.env.get('SUPPORT_WA_CHAT_ID') || SUPPORT_WA_PHONE;
+  const chatId = `${rawChat.replace(/@c\.us$/i, '').replace(/\D/g, '')}@c.us`;
   try {
     const res = await fetch(
       `https://api.green-api.com/waInstance${idInstance}/sendMessage/${apiToken}`,
