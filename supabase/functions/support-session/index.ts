@@ -89,7 +89,10 @@ async function sendSupportEmail(opts: {
 async function sendSupportWhatsApp(message: string): Promise<boolean> {
   const idInstance = Deno.env.get('GREEN_API_ID_INSTANCE');
   const apiToken = Deno.env.get('GREEN_API_TOKEN');
-  if (!idInstance || !apiToken) return false;
+  if (!idInstance || !apiToken) {
+    console.warn('[support-session] WhatsApp skipped: GREEN_API_ID_INSTANCE or GREEN_API_TOKEN missing');
+    return false;
+  }
   const chatId = Deno.env.get('SUPPORT_WA_CHAT_ID') || `${SUPPORT_WA_PHONE}@c.us`;
   try {
     const res = await fetch(
@@ -100,6 +103,10 @@ async function sendSupportWhatsApp(message: string): Promise<boolean> {
         body: JSON.stringify({ chatId, message }),
       },
     );
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      console.warn('[support-session] green-api sendMessage not ok:', res.status, detail.slice(0, 300));
+    }
     return res.ok;
   } catch (e) {
     console.warn('[support-session] whatsapp failed:', e);
