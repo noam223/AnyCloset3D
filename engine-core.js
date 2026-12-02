@@ -7903,7 +7903,7 @@ function _addOuterShell(group, firstNew) {
     const sh = state.outerShell;
     if (!sh || !sh.enabled || !group || state.viewMode === 'blueprint') return;
     if (['writing-desk', 'corner-unit', 'floating-shelf', 'space-appliance'].indexOf(state.presetId) >= 0) return;
-    const body = new THREE.Box3(), tmp = new THREE.Box3();
+    const body = new THREE.Box3(), fronts = new THREE.Box3(), tmp = new THREE.Box3();
     let frontZ = -Infinity;
     group.updateMatrixWorld(true);
     for (let i = firstNew; i < group.children.length; i++) {
@@ -7914,6 +7914,7 @@ function _addOuterShell(group, firstNew) {
         if (isFront) {
             tmp.setFromObject(o);
             if (isFinite(tmp.max.z)) frontZ = Math.max(frontZ, tmp.max.z);
+            fronts.union(tmp);
             continue;
         }
         // Desks and countertops overhang the carcass — the shell wraps the cabinet body only
@@ -7925,13 +7926,22 @@ function _addOuterShell(group, firstNew) {
     // Box3 is in world space; the wing group may be offset — convert back to the group's local frame
     const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
     body.applyMatrix4(inv);
+    const hasFronts = !fronts.isEmpty();
+    if (hasFronts) fronts.applyMatrix4(inv);
     if (isFinite(frontZ)) frontZ = new THREE.Vector3(0, 0, frontZ).applyMatrix4(inv).z;
     const zBack = body.min.z, zFront = Math.max(body.max.z, isFinite(frontZ) ? frontZ : body.max.z);
     const T = state.thickness || 1.7;
     const D = zFront - zBack, zC = (zBack + zFront) / 2;
     const left = sh.left !== false, right = sh.right !== false, top = sh.top !== false;
+    // The shell ends on the door line: sides run from the lowest to the highest door edge,
+    // and the top / bottom panels sit on those edges (butt joints, no overhang past the doors).
+    const useDoors = hasFronts && fronts.max.y > fronts.min.y;
+    const doorLo = useDoors ? fronts.min.y : body.min.y;
+    const doorHi = useDoors ? fronts.max.y : body.max.y;
     const bottom = !!sh.bottom && body.min.y >= T - 0.01;   // only under a raised / hanging cabinet
-    const yLo = bottom ? body.min.y - T : body.min.y, yHi = top ? body.max.y + T : body.max.y;
+    const yLo = doorLo, yHi = doorHi;
+    const sideLo = bottom ? yLo - T : yLo;
+    const xLo = body.min.x - T, xHi = body.max.x + T;   // top / bottom panels cover the full width incl. sides
     const extKey = (state.activeWing === 'sideCabinetRight' || state.activeWing === 'sideCabinetLeft') && state.wings && state.wings.center
         ? (state.wings.center.materialExternal || 'white_matte') : state.materialExternal;
     const add = function(name, w, h, d, x, y, z) {
@@ -7950,10 +7960,10 @@ function _addOuterShell(group, firstNew) {
         if (window.partMeshes) window.partMeshes.push(m);
         group.add(m);
     };
-    if (left) add('shell_left', T, yHi - yLo, D, body.min.x - T / 2, (yLo + yHi) / 2, zC);
-    if (right) add('shell_right', T, yHi - yLo, D, body.max.x + T / 2, (yLo + yHi) / 2, zC);
-    if (top) add('shell_top', body.max.x - body.min.x, T, D, (body.min.x + body.max.x) / 2, body.max.y + T / 2, zC);
-    if (bottom) add('shell_bottom', body.max.x - body.min.x, T, D, (body.min.x + body.max.x) / 2, body.min.y - T / 2, zC);
+    if (left) add('shell_left', T, yHi - sideLo, D, body.min.x - T / 2, (sideLo + yHi) / 2, zC);
+    if (right) add('shell_right', T, yHi - sideLo, D, body.max.x + T / 2, (sideLo + yHi) / 2, zC);
+    if (top) add('shell_top', xHi - xLo, T, D, (xLo + xHi) / 2, yHi + T / 2, zC);
+    if (bottom) add('shell_bottom', xHi - xLo, T, D, (xLo + xHi) / 2, yLo - T / 2, zC);
 }
 
 function _buildWingGeometry(targetGroup, _offsetX, _offsetY, _offsetZ, isActiveWing) {
