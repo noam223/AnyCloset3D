@@ -1,0 +1,52 @@
+# AnyCloset 3D
+
+> AnyCloset 3D is a browser-based Hebrew tool for designing custom wardrobes and cabinets in 3D. Furniture designers (מעצבות פנים) and carpenters (נגרים) use it to plan a cabinet in minutes, show the client a 3D render, share the project by link for live feedback and digital signature, and get an automatic price estimate. No installation is required.
+
+AnyCloset 3D is built for the Israeli market: Hebrew right-to-left interface, prices in NIS (₪), and local terminology. It is available at https://anycloset3d.com.
+
+## What it does
+
+- Designs wardrobes, corner units, walk-in closets, sliding-door wardrobes, kitchens, TV units, entrance cabinets, laundry units and writing desks in 3D, at real dimensions (cm).
+- Shows a 3D render the client can rotate on a phone, with finishes and handles.
+- Shares a project with the client by link: the client can view it, leave comments, and sign digitally from a phone.
+- Estimates price automatically and produces a quote.
+- Produces production drawings (שרטוט לייצור) for the carpenter.
+
+## Who it is for
+
+- Interior designers who need to close a cabinet quote with a client quickly.
+- Carpenters who want a clear 3D plan and price list for a custom cabinet.
+
+## Pricing (NIS, as shown on the site)
+
+- Designer Basic: ₪229 per month, or ₪199 per month on an annual plan (₪2,388 per year).
+- Designer Premium: ₪299 per month, or ₪269 per month on an annual plan (₪3,228 per year).
+- Carpenter Pro: ₪299 per month, or ₪269 per month on an annual plan (₪3,228 per year). Includes a personal price list and quotes to clients.
+- Every plan starts with a 7-day free trial, no credit card required.
+- Monthly plans can be cancelled at any time. Full terms: https://anycloset3d.com/terms.html
+
+## Comparison
+
+- AnyCloset 3D vs AutoCAD and SketchUp: see https://anycloset3d.com/compare.html
+
+## Key pages
+
+- Home and product overview: https://anycloset3d.com/landing.html
+- Comparison with general CAD and 3D tools: https://anycloset3d.com/compare.html
+- Log in or start the free trial: https://anycloset3d.com/login.html
+- Terms: https://anycloset3d.com/terms.html
+- Privacy policy: https://anycloset3d.com/privacy.html
+- Accessibility statement: https://anycloset3d.com/accessibility.html
+
+## Common questions
+
+- Is there a free trial? Yes, 7 days, no credit card.
+- Does it need installation? No. It runs in the browser (Chrome or Edge recommended). It also works on a tablet.
+- Where are projects stored? In an encrypted cloud database (Supabase over HTTPS). Each project is visible only to its owner unless shared by link.
+- Does it produce drawings for production? Yes, it produces production drawings (שרטוט לייצור) for carpenters.
+
+## Contact
+
+- Website: https://anycloset3d.com
+- Facebook: https://www.facebook.com/profile.php?id=61596163748822
+- Instagram: https://www.instagram.com/anycloset3d/
