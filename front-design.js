@@ -16,7 +16,6 @@
         { id: 'h_grooves', label: 'חריצים אופקיים' },
         { id: 'shaker',   label: 'מסגרת שייקר' },
         { id: 'arch',     label: 'קשת (כמו ליה)' },
-        { id: 'waves',    label: 'גלים' },
         { id: 'rings',      label: 'טבעות מעגליות (כמו גאיה)' },
         { id: 'arch_flutes',    label: 'קשת מלאה בחריצים (כמו אגם)' },
         { id: 'capsule_flutes', label: 'קפסולה מחורצת (ללא מסגרת)' },
@@ -232,16 +231,6 @@
             } else {
                 add(_rectLoop(f, f, w - f, h - f), true);
             }
-        } else if (s.pattern === 'waves') {
-            const amp = Math.min(s.pitch * 0.3, 15), wave = 140, step = 10;
-            const y0 = s.margin, y1 = h - s.margin;
-            _spread(w, s.pitch).forEach(function(x) {
-                if (x - amp < 0 || x + amp > w) return;
-                const pts = [];
-                for (let y = y0; y < y1; y += step) pts.push([x + amp * Math.sin(2 * Math.PI * y / wave), y]);
-                pts.push([x + amp * Math.sin(2 * Math.PI * y1 / wave), y1]);
-                add(pts);
-            });
         } else if (s.pattern === 'rings') {
             // Concentric rings centred on the front (like a round integral pull in the middle)
             const R = Math.min(unit || w, h) * 0.3, step = Math.max(s.grooveWidth + 2, s.pitch / 3), N = 64;
