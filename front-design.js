@@ -288,24 +288,23 @@
         } else if (s.pattern === 'u_reeded' || s.pattern === 'u_reeded_sunk') {
             // Reeded field shaped like a U: round bottom, open through the top edge. The reeding tool stays inside
             // the U, so each reed's centre stops one tool radius short of the curve (rounded reed ends).
-            // _sunk: the U is first pocketed reedSink deep, so a step wall frames the reeds.
+            // _sunk: a closed capsule pocketed reedSink deep first, so a step wall frames the reeds.
             const f = Math.min(s.frame, (w - 60) / 2);
-            const rMax = Math.min((w - 2 * f) / 2, h - 2 * f - 20);
+            const rMax = Math.min((w - 2 * f) / 2, sunk ? (h - 2 * f) / 2 : h - 2 * f - 20);
             // U width = a whole number of reeds
             const r = Math.floor(2 * rMax / s.reedWidth + 1e-6) * s.reedWidth / 2;
             if (f < 15 || r < 30) return { grooves: grooves, pockets: pockets, reliefs: reliefs };
             const cx = w / 2, cy = f + r;
+            // _sunk is a closed capsule: rounded at the top as well, framed on every side
+            const yTop = sunk ? h - f - r : null;
             if (sunk) {
-                const N = 32, u = [[cx + r, h]];
-                for (let i = 0; i <= N; i++) { const a = -Math.PI * i / N; u.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
-                u.push([cx - r, h]);
-                field = u;
-                pockets.push({ pts: u, depth: s.reedSink, tag: 'reed_field', surface: true });
+                if (yTop < cy) return { grooves: grooves, pockets: pockets, reliefs: reliefs };
+                field = _stadiumLoop(cx, cy, yTop, r, 32);
+                pockets.push({ pts: field, depth: s.reedSink, tag: 'reed_field', surface: true });
             }
             reedRow(cx - r, cx + r).forEach(function(rd) {
-                const hw = rd.w / 2, dx = rd.x - cx, rr = r - hw;
-                const y0 = cy - Math.sqrt(Math.max(0, rr * rr - dx * dx));
-                addReed([[rd.x, y0], [rd.x, h]], rd.w);
+                const hw = rd.w / 2, dx = rd.x - cx, rr = r - hw, dy = Math.sqrt(Math.max(0, rr * rr - dx * dx));
+                addReed([[rd.x, cy - dy], [rd.x, sunk ? yTop + dy : h]], rd.w);
             });
         } else if (s.pattern === 'capsule_h_flutes' || s.pattern === 'capsule_h_reeded' || s.pattern === 'capsule_h_reeded_sunk') {
             // Lying stadium (rounded left and right) for wide fronts such as drawers; vertical flutes / reeds inside
