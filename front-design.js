@@ -94,7 +94,8 @@
     function _rectLoop(x0, y0, x1, y1) { return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; }
 
     // Patterns that repeat across a tile (a pair of neighbouring doors) so one motif can straddle the seam
-    const TILE_PATTERNS = { rings: true, arch: true, arch_flutes: true, arch_open: true };
+    // (arch_open stays per door: in the reference each door carries its own open arch)
+    const TILE_PATTERNS = { rings: true, arch: true, arch_flutes: true };
 
     // Liang–Barsky: clip segment a→b to the rectangle. Returns { a, b, t0, t1 } or null when it misses.
     function _clipSeg(a, b, x0, y0, x1, y1) {
