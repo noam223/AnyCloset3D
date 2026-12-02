@@ -15,8 +15,12 @@
         { id: 'v_flutes', label: 'חריצים אנכיים' },
         { id: 'h_grooves', label: 'חריצים אופקיים' },
         { id: 'shaker',   label: 'מסגרת שייקר' },
-        { id: 'arch',     label: 'קשת' },
-        { id: 'waves',    label: 'גלים' }
+        { id: 'arch',     label: 'קשת (כמו ליה)' },
+        { id: 'waves',    label: 'גלים' },
+        { id: 'rings',      label: 'טבעות מעגליות (כמו גאיה)' },
+        { id: 'arch_flutes', label: 'קשת מלאה בחריצים (כמו אגם)' },
+        { id: 'arch_open',  label: 'קשת פתוחה לתחתית (כמו עדי)' },
+        { id: 'v_band',     label: 'רצועת חריצים מרכזית (כמו ברק)' }
     ];
     const HANDLES = [
         { id: 'none',          label: 'ללא ידית מחורצת' },
@@ -136,6 +140,56 @@
                 for (let y = y0; y < y1; y += step) pts.push([x + amp * Math.sin(2 * Math.PI * y / wave), y]);
                 pts.push([x + amp * Math.sin(2 * Math.PI * y1 / wave), y1]);
                 add(pts);
+            });
+        } else if (s.pattern === 'rings') {
+            // Concentric rings centred on the front (like a round integral pull in the middle)
+            const R = Math.min(w, h) * 0.32, step = Math.max(s.grooveWidth + 2, s.pitch / 3), N = 64;
+            const cx = w / 2, cy = h / 2;
+            for (let r = step; r <= R; r += step) {
+                const pts = [];
+                for (let i = 0; i < N; i++) {
+                    const a = 2 * Math.PI * i / N;
+                    pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+                }
+                add(pts, true);
+            }
+        } else if (s.pattern === 'arch_flutes' || s.pattern === 'arch_open') {
+            // Arch outline (closed for arch_flutes, open at the bottom for arch_open) with optional flutes inside
+            const f = Math.min(s.frame, (Math.min(w, h) - 40) / 2);
+            if (f < 20) return out;
+            const r = (w - 2 * f) / 2;
+            const arched = h - 2 * f >= r * 2;          // otherwise the top is a straight line
+            const spring = arched ? h - f - r : h - f;  // height where the arch starts
+            const N = 32, arc = [];
+            if (arched) {
+                for (let i = 0; i <= N; i++) {          // from right side (a=0) over the top to left (a=PI)
+                    const a = Math.PI * i / N;
+                    arc.push([w / 2 + r * Math.cos(a), spring + r * Math.sin(a)]);
+                }
+            } else {
+                arc.push([w - f, spring], [f, spring]);
+            }
+            const topAt = function(x) {
+                if (!arched) return spring;
+                const d = Math.abs(x - w / 2);
+                return spring + Math.sqrt(Math.max(0, r * r - d * d));
+            };
+            if (s.pattern === 'arch_open') {
+                add([[w - f, s.margin]].concat(arc, [[f, s.margin]]), false);
+            } else {
+                const outline = [[f, f], [w - f, f], [w - f, spring]].concat(arc.slice(1, -1), [[f, spring]]);
+                add(outline, true);
+                // Flutes run from the bottom of the outline up to the arch
+                _spread(w - 2 * f, s.pitch).forEach(function(x) {
+                    const xx = f + x;
+                    add([[xx, f], [xx, topAt(xx) - s.grooveWidth / 2]]);
+                });
+            }
+        } else if (s.pattern === 'v_band') {
+            // Vertical flutes in a central band (rest of the front stays flat)
+            const bw = w * 0.45, x0 = (w - bw) / 2;
+            _spread(bw, s.pitch).forEach(function(x) {
+                add([[x0 + x, s.margin], [x0 + x, h - s.margin]]);
             });
         }
         return out;
