@@ -227,6 +227,10 @@ function buildDOM() {
             '<div><div class="hc-head-t">עוזר AnyCloset</div><div class="hc-head-s">שאלו איך עושים כל דבר בתוכנה</div></div>' +
             '<button class="hc-close" type="button" title="סגור" aria-label="סגור">✕</button>' +
         '</div>' +
+        '<div class="hc-live-bar" style="padding:8px 12px;background:#f0f9ff;border-bottom:1px solid #bae6fd;display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+            '<span style="font-size:12px;color:#0c4a6e;font-weight:600;"><i class="fa-solid fa-headset"></i> צריכים הדרכה בלייב?</span>' +
+            '<button type="button" id="hc-live-support-btn" style="border:none;border-radius:999px;background:#0284c7;color:#fff;font-size:12px;font-weight:700;padding:5px 12px;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:5px;"><i class="fa-solid fa-desktop"></i> שתף מסך לנציג</button>' +
+        '</div>' +
         '<div class="hc-body" id="hc-body"></div>' +
         '<div class="hc-foot">' +
             '<textarea class="hc-input" id="hc-input" rows="1" placeholder="למשל: איך מוסיפים מגירות?"></textarea>' +
@@ -235,6 +239,36 @@ function buildDOM() {
     document.body.appendChild(el);
 
     el.querySelector('.hc-close').onclick = function() { window._closeHelpChat(); };
+    var liveBtn = $('hc-live-support-btn');
+    if (liveBtn) {
+        liveBtn.onclick = async function() {
+            if (!window.LiveSupport || typeof window.LiveSupport.startCustomerSession !== 'function') {
+                addMsg('hc-bot', 'שירות התמיכה בלייב עדיין נטען — נסו שוב בעוד שנייה.');
+                return;
+            }
+            liveBtn.disabled = true;
+            liveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> יוצר קישור...';
+            try {
+                var res = await window.LiveSupport.startCustomerSession('');
+                var html =
+                    '<b>שיתוף מסך לתמיכה הופעל!</b><br>' +
+                    (res.emailSent ? '✅ נשלחה התראה למייל התמיכה.<br>' : '') +
+                    (res.waSent ? '✅ נשלחה התראה לוואטסאפ התמיכה.<br>' : '') +
+                    'לחצו למטה כדי לשלוח את הקישור לנציג בוואטסאפ או להעתיק אותו:<div class="hc-acts" style="margin-top:8px;">' +
+                    '<a class="hc-wa" href="' + esc(res.waUrl) + '" target="_blank" rel="noopener"><i class="fa-brands fa-whatsapp"></i> שלח קישור בוואטסאפ</a>' +
+                    '</div>';
+                addMsg('hc-bot', html);
+                liveBtn.innerHTML = '<i class="fa-solid fa-check"></i> שיתוף פעיל';
+            } catch (e) {
+                var msg = String(e && e.message || e);
+                addMsg('hc-bot', msg === 'not_signed_in'
+                    ? 'יש להתחבר לחשבון כדי לשלוח בקשת תמיכה בלייב.'
+                    : 'לא הצלחנו לפתוח שיתוף מסך (' + esc(msg) + '). אפשר לפנות ישירות: ' + waLink());
+                liveBtn.disabled = false;
+                liveBtn.innerHTML = '<i class="fa-solid fa-desktop"></i> שתף מסך לנציג';
+            }
+        };
+    }
     $('hc-send').onclick = submit;
     $('hc-input').addEventListener('keydown', function(e) {
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
