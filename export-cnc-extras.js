@@ -30,11 +30,17 @@
             if (!w) continue;
             if (w.materialBody === k || w.materialExternal === k || w.materialInternal === k ||
                 w.materialBack === k || w.materialDesk === k || w.materialOpenCell === k) {
+                if (w.boardMaterial === 'schleiflack') return _schleiflackSheetType(w, k);
                 return _normalizeSheetType(w.boardMaterial);
             }
         }
         var c = wings.center;
+        if (c && c.boardMaterial === 'schleiflack') return _schleiflackSheetType(c, k);
         return _normalizeSheetType(c && c.boardMaterial);
+    }
+    /** שלייפלאק: painted MDF fronts / shell (external Tambour colour), sandwich carcass. */
+    function _schleiflackSheetType(w, k) {
+        return (k && (k === w.materialExternal || k.indexOf('tambour_') === 0) && k !== w.materialBody) ? 'mdf' : 'sandwich';
     }
 
     /** Prefer carpenter stock-material sheet size; else EGGER / CNC defaults. */
@@ -64,8 +70,8 @@
 
     /** Resolve nest sheet size (mm) for a material key.
      *  Stock materials → their sheetW/H; EGGER → 2800×2070; else CNC cfg (default 2750×1220). */
-    function _nestSheetSize(cfg, matKey) {
-        var stockSz = _stockSheetSize(matKey);
+    function _nestSheetSize(cfg, matKey, sheetType) {
+        var stockSz = _stockSheetSize(matKey, sheetType || null);
         if (stockSz) return { w: stockSz.w, h: stockSz.h };
         if (window.PricingCore && typeof window.PricingCore.sheetSizeForMat === 'function') {
             var sz = window.PricingCore.sheetSizeForMat(matKey);
@@ -97,7 +103,7 @@
         if (typeof dxfFile !== 'function' || typeof entities !== 'function') return nests;
 
         (result.stock || []).forEach(function(stock) {
-            const sheetSz = _nestSheetSize(cfg, stock.matKey);
+            const sheetSz = _nestSheetSize(cfg, stock.matKey, stock.sheetType);
             const sheetW = sheetSz.w;
             const sheetH = sheetSz.h;
             const usableW = Math.max(1, sheetW - 2 * margin);
@@ -250,10 +256,12 @@
                 }
                 const util = Math.round((sheet.usedArea / (sheetW * sheetH)) * 1000) / 10;
                 const file = 'sheets/sheet_' + String(stock.matKey || 'mat').replace(/[^\w.-]+/g, '_') +
+                    (stock.sheetType ? '_' + stock.sheetType : '') +
                     '_' + _fmt(stock.T) + 'mm_' + String(idx + 1).padStart(2, '0') + '.dxf';
                 nests.push({
                     file: file,
                     matKey: stock.matKey,
+                    sheetType: stock.sheetType || null,
                     matLabel: stock.matLabel,
                     T: stock.T,
                     parts: sheet.oversize ? 1 : sheet.placements.length,
@@ -280,6 +288,7 @@
                     '<div class="name">' + _esc(r.name) + '</div>' +
                     '<div class="dim">' + _fmt(r.L) + ' × ' + _fmt(r.W) + ' × ' + _fmt(r.T) + ' מ״מ</div>' +
                     '<div class="mat">' + _esc(r.matLabel || '') + '</div>' +
+                    (r.design ? '<div class="mat">חזית מעוצבת: ' + _esc(r.design) + '</div>' : '') +
                     (cabinetName ? '<div class="cab">' + _esc(cabinetName) + '</div>' : '') +
                     '</div>'
                 );
@@ -382,6 +391,7 @@
                 side, w.width, w.globalHeight, w.depth, w.cabinetModel, w.boardMaterial,
                 w.materialBody, w.materialExternal, w.materialInternal, w.materialBack,
                 w.hasDoors ? 1 : 0,
+                JSON.stringify(w.outerShell || null),
                 (w.columns || []).map(function(c) {
                     return [c.type, c.width, c.shelves, (c.doors || []).length,
                         (c.compartments || []).map(function(x) { return x && x.type; }).join('.')].join(':');
@@ -441,24 +451,27 @@
         var byMat = {};
         nests.forEach(function(n) {
             var mk = n.matKey || 'unknown';
-            if (!byMat[mk]) {
-                byMat[mk] = {
+            var id = mk + (n.sheetType ? '|' + n.sheetType : '');
+            if (!byMat[id]) {
+                byMat[id] = {
                     matKey: mk,
                     matLabel: n.matLabel || mk,
+                    nestSheetType: n.sheetType || null,
                     sheets: 0,
                     sheetPrice: 0,
                     priced: false
                 };
             }
-            byMat[mk].sheets++;
+            byMat[id].sheets++;
         });
 
         var lines = [];
         var cost = 0;
         var missing = [];
-        Object.keys(byMat).forEach(function(mk) {
-            var row = byMat[mk];
-            var boardMat = _boardMaterialForMatKey(mk);
+        Object.keys(byMat).forEach(function(id) {
+            var row = byMat[id];
+            var mk = row.matKey;
+            var boardMat = row.nestSheetType || _boardMaterialForMatKey(mk);
             var hit = null;
             if (window.PricingCore && typeof window.PricingCore.findStockMaterial === 'function') {
                 hit = window.PricingCore.findStockMaterial(pricingCfg, mk, boardMat);

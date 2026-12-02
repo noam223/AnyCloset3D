@@ -1,0 +1,251 @@
+// ==========================================
+// Designed fronts: routed groove patterns and integral (routed) pulls on door / drawer fronts.
+// One geometry source for the 3D preview (engine-core.js) and the CNC export (export-cnc.js).
+// All geometry is in mm, in the front's own plane, seen from OUTSIDE the cabinet:
+// origin = bottom-left corner of the front, +x to the right, +y up.
+//   grooves: { pts: [[x,y],...], closed, width, depth, tag }  — tool centreline, cut `width` wide
+//   pockets: { pts: [[x,y],...], depth, tag }                  — closed outline, cleared to `depth`
+// A pocket may run up to 1 mm past the board edge (open at the edge).
+// ==========================================
+(function() {
+    'use strict';
+
+    const PATTERNS = [
+        { id: 'none',     label: 'חזית חלקה' },
+        { id: 'v_flutes', label: 'חריצים אנכיים' },
+        { id: 'h_grooves', label: 'חריצים אופקיים' },
+        { id: 'shaker',   label: 'מסגרת שייקר' },
+        { id: 'arch',     label: 'קשת' },
+        { id: 'waves',    label: 'גלים' }
+    ];
+    const HANDLES = [
+        { id: 'none',      label: 'ללא ידית מחורצת' },
+        { id: 'edge_slot', label: 'חריץ אחיזה בקצה' },
+        { id: 'full_edge', label: 'חריץ לכל אורך הקצה' },
+        { id: 'pill',      label: 'שקע קפסולה' },
+        { id: 'half_moon', label: 'שקע חצי ירח בקצה' }
+    ];
+    const DEFAULTS = {
+        pattern: 'none',
+        handle: 'none',
+        pitch: 30,          // centre-to-centre spacing of flutes / grooves / waves
+        grooveWidth: 6,     // tool width
+        grooveDepth: 3,     // + 12.5 mm hinge cup on the inside stays under 18 − 2 mm
+        margin: 0,          // 0 = flutes run out through the edges; >0 = stopped flutes
+        frame: 70,          // shaker / arch inset from the edge (to the groove centreline)
+        handleDepth: 10,
+        handleInset: 15     // pocket distance from the opening edge
+    };
+    const MIN_FRONT = 80;   // fronts narrower / shorter than this get no pattern
+
+    function _num(v, d) { const n = Number(v); return isFinite(n) ? n : d; }
+
+    function normalize(spec) {
+        const s = Object.assign({}, DEFAULTS, spec || {});
+        if (!PATTERNS.some(function(p) { return p.id === s.pattern; })) s.pattern = 'none';
+        if (!HANDLES.some(function(h) { return h.id === s.handle; })) s.handle = 'none';
+        s.pitch = Math.max(12, _num(s.pitch, DEFAULTS.pitch));
+        s.grooveWidth = Math.max(2, Math.min(20, _num(s.grooveWidth, DEFAULTS.grooveWidth)));
+        s.grooveDepth = Math.max(1, Math.min(12, _num(s.grooveDepth, DEFAULTS.grooveDepth)));
+        s.margin = Math.max(0, _num(s.margin, DEFAULTS.margin));
+        s.frame = Math.max(20, _num(s.frame, DEFAULTS.frame));
+        s.handleDepth = Math.max(3, Math.min(14, _num(s.handleDepth, DEFAULTS.handleDepth)));
+        s.handleInset = Math.max(0, _num(s.handleInset, DEFAULTS.handleInset));
+        return s;
+    }
+
+    function isActive(spec) {
+        return !!spec && ((spec.pattern && spec.pattern !== 'none') || (spec.handle && spec.handle !== 'none'));
+    }
+
+    function patternLabel(id) { const p = PATTERNS.find(function(x) { return x.id === id; }); return p ? p.label : ''; }
+    function handleLabel(id) { const h = HANDLES.find(function(x) { return x.id === id; }); return h ? h.label : ''; }
+
+    function label(spec) {
+        if (!isActive(spec)) return '';
+        const parts = [];
+        if (spec.pattern && spec.pattern !== 'none') parts.push(patternLabel(spec.pattern));
+        if (spec.handle && spec.handle !== 'none') parts.push('ידית אינטגרלית: ' + handleLabel(spec.handle));
+        return parts.join(' · ');
+    }
+
+    // Evenly spread lines across `span`, at least half a pitch (and 20 mm) clear of both edges
+    function _spread(span, pitch) {
+        const clear = Math.max(pitch / 2, 20);
+        const usable = span - 2 * clear;
+        if (usable < 0) return [];
+        const n = Math.floor(usable / pitch) + 1;
+        const start = (span - (n - 1) * pitch) / 2;
+        const out = [];
+        for (let i = 0; i < n; i++) out.push(start + i * pitch);
+        return out;
+    }
+
+    function _rectLoop(x0, y0, x1, y1) { return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; }
+
+    function _capsule(cx, cy, len, wid, vertical) {
+        const r = wid / 2, half = Math.max(0, len / 2 - r), pts = [], N = 12;
+        for (let i = 0; i <= N; i++) {          // far end cap
+            const a = -Math.PI / 2 + Math.PI * i / N;
+            pts.push([half + r * Math.cos(a), r * Math.sin(a)]);
+        }
+        for (let i = 0; i <= N; i++) {          // near end cap
+            const a = Math.PI / 2 + Math.PI * i / N;
+            pts.push([-half + r * Math.cos(a), r * Math.sin(a)]);
+        }
+        return pts.map(function(p) { return vertical ? [cx + p[1], cy + p[0]] : [cx + p[0], cy + p[1]]; });
+    }
+
+    function _patternGrooves(s, w, h) {
+        const out = [];
+        const add = function(pts, closed) { out.push({ pts: pts, closed: !!closed, width: s.grooveWidth, depth: s.grooveDepth, tag: s.pattern }); };
+        if (w < MIN_FRONT || h < MIN_FRONT) return out;
+        if (s.pattern === 'v_flutes') {
+            _spread(w, s.pitch).forEach(function(x) { add([[x, s.margin], [x, h - s.margin]]); });
+        } else if (s.pattern === 'h_grooves') {
+            _spread(h, s.pitch).forEach(function(y) { add([[s.margin, y], [w - s.margin, y]]); });
+        } else if (s.pattern === 'shaker' || s.pattern === 'arch') {
+            const f = Math.min(s.frame, (Math.min(w, h) - 40) / 2);
+            if (f < 20) return out;
+            const r = (w - 2 * f) / 2;
+            // Arch needs room for the semicircle above a straight part at least as tall as the radius
+            if (s.pattern === 'arch' && h - 2 * f >= r * 2) {
+                const pts = [[f, f], [w - f, f], [w - f, h - f - r]];
+                const N = 32;
+                for (let i = 1; i < N; i++) {
+                    const a = Math.PI * i / N;
+                    pts.push([w / 2 + r * Math.cos(a), h - f - r + r * Math.sin(a)]);
+                }
+                pts.push([f, h - f - r]);
+                add(pts, true);
+            } else {
+                add(_rectLoop(f, f, w - f, h - f), true);
+            }
+        } else if (s.pattern === 'waves') {
+            const amp = Math.min(s.pitch * 0.3, 15), wave = 140, step = 10;
+            const y0 = s.margin, y1 = h - s.margin;
+            _spread(w, s.pitch).forEach(function(x) {
+                if (x - amp < 0 || x + amp > w) return;
+                const pts = [];
+                for (let y = y0; y < y1; y += step) pts.push([x + amp * Math.sin(2 * Math.PI * y / wave), y]);
+                pts.push([x + amp * Math.sin(2 * Math.PI * y1 / wave), y1]);
+                add(pts);
+            });
+        }
+        return out;
+    }
+
+    // openSide: the edge the front is pulled from, seen from outside — 'left' | 'right' | 'top' | 'bottom'
+    function _handlePockets(s, w, h, openSide) {
+        const out = [];
+        if (s.handle === 'none' || w < 60 || h < 60) return out;
+        const side = openSide || 'right';
+        const vertical = side === 'left' || side === 'right';
+        const along = vertical ? h : w;               // length of the opening edge
+        const SLOT_W = 20;
+        // Position perpendicular to the edge: distance of the pocket centre from the board's x=0 / y=0
+        const across = function(offsetFromEdge) {
+            if (side === 'right') return w - offsetFromEdge;
+            if (side === 'left') return offsetFromEdge;
+            if (side === 'top') return h - offsetFromEdge;
+            return offsetFromEdge;
+        };
+        const place = function(loopAlongAcross) {
+            return loopAlongAcross.map(function(p) { return vertical ? [p[1], p[0]] : [p[0], p[1]]; });
+        };
+        const add = function(pts) { out.push({ pts: pts, depth: s.handleDepth, tag: 'handle_' + s.handle }); };
+        const mid = along / 2;
+        if (s.handle === 'edge_slot' || s.handle === 'full_edge') {
+            const len = s.handle === 'full_edge' ? Math.max(40, along - 80) : Math.min(300, along * 0.4);
+            const c = across(s.handleInset + SLOT_W / 2);
+            const a0 = mid - len / 2, a1 = mid + len / 2;
+            add(place(_rectLoop(a0, c - SLOT_W / 2, a1, c + SLOT_W / 2)));
+        } else if (s.handle === 'pill') {
+            const len = Math.min(140, along * 0.5), wid = 30;
+            const c = across(Math.max(s.handleInset, 10) + wid / 2);
+            add(_capsule(vertical ? c : mid, vertical ? mid : c, len, wid, vertical));
+        } else if (s.handle === 'half_moon') {
+            // Half disc with its diameter on the opening edge, open 1 mm past the edge
+            const R = Math.min(40, along * 0.25), N = 24, pts = [];
+            const edge = across(-1), inward = (side === 'right' || side === 'top') ? -1 : 1;
+            for (let i = 0; i <= N; i++) {
+                const t = Math.PI * i / N;
+                pts.push([mid + R * Math.cos(t), edge + inward * R * Math.sin(t)]);
+            }
+            add(place(pts));
+        }
+        return out;
+    }
+
+    /**
+     * Routing operations for one front.
+     * wMm / hMm: finished front size; opts.openSide: pull edge seen from outside.
+     * Returns { grooves: [...], pockets: [...] } (empty when the spec is inactive).
+     */
+    function ops(spec, wMm, hMm, opts) {
+        opts = opts || {};
+        const s = normalize(spec);
+        return {
+            grooves: _patternGrooves(s, wMm, hMm),
+            pockets: _handlePockets(s, wMm, hMm, opts.openSide)
+        };
+    }
+
+    /**
+     * 3D preview of the routing on a front (Three.js). Returns a Group whose local origin is the front's
+     * bottom-left corner on its outer face (engine cm). Pass the front's base material to tint the cuts.
+     */
+    function buildPreview(THREE, spec, wCm, hCm, opts, baseMat) {
+        const g = new THREE.Group();
+        const o = ops(spec, wCm * 10, hCm * 10, opts);
+        if (!o.grooves.length && !o.pockets.length) return g;
+        const tint = function(k) {
+            const m = new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.85, metalness: 0 });
+            if (baseMat && baseMat.color) m.color.copy(baseMat.color).multiplyScalar(k);
+            m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
+            return m;
+        };
+        const Z = 0.03;
+        if (o.grooves.length) {
+            const pos = [];
+            o.grooves.forEach(function(gr) {
+                const pts = gr.closed ? gr.pts.concat([gr.pts[0]]) : gr.pts, hw = gr.width / 20;
+                for (let i = 0; i + 1 < pts.length; i++) {
+                    const ax = pts[i][0] / 10, ay = pts[i][1] / 10, bx = pts[i + 1][0] / 10, by = pts[i + 1][1] / 10;
+                    const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
+                    if (L < 1e-6) continue;
+                    // Extend each segment by half a width so polyline joints stay closed
+                    const ux = dx / L, uy = dy / L, nx = -uy * hw, ny = ux * hw, ex = ux * hw, ey = uy * hw;
+                    const p0 = [ax - ex + nx, ay - ey + ny], p1 = [ax - ex - nx, ay - ey - ny];
+                    const p2 = [bx + ex - nx, by + ey - ny], p3 = [bx + ex + nx, by + ey + ny];
+                    pos.push(p0[0], p0[1], Z, p1[0], p1[1], Z, p2[0], p2[1], Z,
+                             p0[0], p0[1], Z, p2[0], p2[1], Z, p3[0], p3[1], Z);
+                }
+            });
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            geo.computeVertexNormals();
+            const mat = tint(0.62);
+            mat.side = THREE.DoubleSide;
+            g.add(new THREE.Mesh(geo, mat));
+        }
+        o.pockets.forEach(function(pk) {
+            const shape = new THREE.Shape(pk.pts.map(function(p) {
+                return new THREE.Vector2(Math.max(0, Math.min(wCm, p[0] / 10)), Math.max(0, Math.min(hCm, p[1] / 10)));
+            }));
+            const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), tint(0.45));
+            m.material.side = THREE.DoubleSide;
+            m.position.z = Z + 0.005;
+            g.add(m);
+        });
+        g.traverse(function(c) { c.userData.cncSkip = 'frontDesign'; c.userData.frontDesignPreview = true; });
+        return g;
+    }
+
+    window.FrontDesign = {
+        PATTERNS: PATTERNS, HANDLES: HANDLES, DEFAULTS: DEFAULTS,
+        normalize: normalize, isActive: isActive, label: label,
+        patternLabel: patternLabel, handleLabel: handleLabel,
+        ops: ops, buildPreview: buildPreview
+    };
+})();

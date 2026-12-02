@@ -327,6 +327,7 @@
         [/^top_panel/, 'TOP_PANEL', 'פאנל עליון / משטח', 22],
         [/^top_c/, 'TOP', 'גג', 20],
         [/^plinth_external/, 'PLINTH', 'צוקל', 60],
+        [/^shell_/, 'SHELL_PANEL', 'פלטת מעטפת חיצונית', 65],           // also tagged by the engine (userData.cncRole)
         [/^plinth_(floor|c)/, 'BOTTOM', 'רצפה', 21],
         [/^back_c/, 'BACK', 'גב', 50],
         [/^split_c/, 'SPLIT', 'קושרת', 23],
@@ -386,6 +387,8 @@
         parts.forEach(function(part) {
             const mesh = part.mesh, g = mesh.geometry, ud = mesh.userData || {};
             if (part.layer === 'handles' || part.layer === 'furniture' || part.layer === 'room' || part.layer === 'ceiling') return;
+            // 3D preview of routed front designs — the routing itself comes from the front's board
+            if (ud.cncSkip === 'frontDesign' || ud.frontDesignPreview) return;
             let doorRoot = null, noFront = false;
             for (let o = mesh; o && o !== window.cabinetGroup; o = o.parent) {
                 if (!doorRoot && o.userData && o.userData.isCabinetDoor) doorRoot = o;
@@ -436,6 +439,10 @@
                 if (!p.hinge && (leaf.leaf === 'left' || leaf.leaf === 'right')) p.hinge = leaf.leaf;
                 if (!p.style) p.style = (leaf.door && leaf.door.style) || 'solid';
             }
+            // Routed front design (front-design.js): spec + pull edge seen from outside
+            const fdSrc = ud.frontDesign ? ud : ((doorRoot && doorRoot.userData && doorRoot.userData.frontDesign) ? doorRoot.userData : null);
+            p.frontDesign = fdSrc ? fdSrc.frontDesign : null;
+            p.frontOpenSide = fdSrc ? (fdSrc.frontOpenSide || null) : null;
             model.sceneBoards++;
             if (doorRoot && doorRoot.isGroup) {
                 if (!groups.has(doorRoot)) groups.set(doorRoot, []);
@@ -472,6 +479,7 @@
                 else if (/side|wall/.test(n)) p.mesh.userData.cncRole = 'DRAWER_SIDE';
             }
             p.role = _roleOf(p);
+            if (p.role.code === 'SHELL_PANEL') p.notes.push('מעטפת — חיבור בהברגה מבפנים הגוף');
         });
         return model;
     }
@@ -481,12 +489,14 @@
         const cnt = {};
         panels.forEach(function(p) {
             const t = _r1(_thick(p));
-            if (!p.isFront && t >= 12 && t <= 30) cnt[t] = (cnt[t] || 0) + 1;
+            if (!p.isFront && !_isShell(p) && t >= 12 && t <= 30) cnt[t] = (cnt[t] || 0) + 1;
         });
         const best = Object.keys(cnt).sort(function(a, b) { return cnt[b] - cnt[a]; })[0];
         return best ? Number(best) : 17;
     }
-    function _isCarcass(p) { return !p.isFront && p.role.code !== 'BACK'; }
+    /** Painted outer shell around the carcass: plain cut boards, screwed on from inside the body. */
+    function _isShell(p) { return !!p.role && p.role.code === 'SHELL_PANEL'; }
+    function _isCarcass(p) { return !p.isFront && p.role.code !== 'BACK' && !_isShell(p); }
 
     /**
      * The 3D scene is drawn for looks, so some boards overlap. A real board cannot:
@@ -632,7 +642,7 @@
             const hUp = _iv(H, UP);
             let stand = 0, hang = 0;
             out.forEach(function(V) {
-                if (V === H || V.isFront || V.horizontal || V.poly || _thick(V) < 10) return;
+                if (V === H || V.isFront || _isShell(V) || V.horizontal || V.poly || _thick(V) < 10) return;
                 if ([0, 1, 2].some(function(i) { return i !== H.ti && _overlap(_iv(V, H.ax[i]), _iv(H, H.ax[i])) < 5; })) return;
                 const vUp = _iv(V, UP);
                 if (Math.abs(vUp[0] - hUp[1]) <= 2) stand++;
@@ -1206,6 +1216,77 @@
         return model;
     }
 
+    // ---------- designed fronts (front-design.js) ----------
+    function _frontDesignActive(p) {
+        const FD = window.FrontDesign;
+        if (!FD || !p.isFront || !p.frontDesign || p.poly) return false;
+        if (p.role.code !== 'DOOR' && p.role.code !== 'DRAWER_FRONT') return false;
+        try { return !!FD.isActive(p.frontDesign); } catch (e) { return false; }
+    }
+    /** Pull edge seen from outside: engine value, else opposite the hinge. */
+    function _frontOpenSide(p) {
+        const s = p.frontOpenSide;
+        if (s === 'left' || s === 'right' || s === 'top' || s === 'bottom') return s;
+        if (p.hinge === 'left') return 'right';
+        if (p.hinge === 'right') return 'left';
+        if (p.hinge === 'top') return 'bottom';
+        return p.role.code === 'DRAWER_FRONT' ? 'top' : 'right';
+    }
+    /**
+     * Routing of a designed front as 3D ops on its OUTER face. The front's 2D plane (seen from outside:
+     * +x = viewer's right, +y = up, origin bottom-left) is laid on the board's final cut size, so the
+     * flat-record mapping (and the face-B flip) place it on the real board without mirroring.
+     */
+    function _frontDesignOps(p) {
+        const FD = window.FrontDesign, UP = V3(0, 1, 0), f = p.front;
+        const r = V3(0, 0, 0).crossVectors(UP, f).normalize();
+        const ivR = _iv(p, r), ivUp = _iv(p, UP), outer = _iv(p, f)[1];
+        const face = _sgn(f.dot(_normal(p)));
+        const w = ivR[1] - ivR[0], h = ivUp[1] - ivUp[0];
+        let o;
+        try { o = FD.ops(p.frontDesign, w, h, { openSide: _frontOpenSide(p) }); } catch (e) { console.warn('[cnc frontDesign]', e); return 0; }
+        const at = function(q) { return _pt(r, ivR[0] + q[0], UP, ivUp[0] + q[1], f, outer); };
+        let n = 0;
+        (o.grooves || []).forEach(function(g) {
+            if (!g || !g.pts || g.pts.length < 2) return;
+            p.ops.push({ type: 'path', face: face, pts: g.pts.map(at), closed: !!g.closed, width: g.width, depth: g.depth, tag: g.tag || 'front' });
+            n++;
+        });
+        (o.pockets || []).forEach(function(k) {
+            if (!k || !k.pts || k.pts.length < 3) return;
+            p.ops.push({ type: 'pocket', face: face, pts: k.pts.map(at), depth: k.depth, tag: k.tag || 'handle' });
+            n++;
+        });
+        return n;
+    }
+
+    /** Bounding-box corner of a point list (sort key). */
+    function _loopMin(pts) {
+        let x = Infinity, y = Infinity;
+        pts.forEach(function(q) { x = Math.min(x, q[0]); y = Math.min(y, q[1]); });
+        return [x, y];
+    }
+    /** Record grooves: straight rectangle {x0,y0,x1,y1} or tool-centreline path {pts, closed}. */
+    function _grooveStart(g) { return g.pts ? _loopMin(g.pts) : [g.x0, g.y0]; }
+
+    // ---------- sheet type (substrate) ----------
+    function _sheetTypeLabel(t) {
+        if (window.PricingCore && typeof window.PricingCore.sheetTypeLabel === 'function') return window.PricingCore.sheetTypeLabel(t);
+        return t === 'mdf' ? 'MDF' : (t === 'sandwich' ? "סנדביץ'" : 'מלמין');
+    }
+    /**
+     * Only the two-substrate body material needs a per-board sheet type: שלייפלאק = sandwich carcass with
+     * painted MDF fronts and outer shell. Other materials keep null (stock grouped by colour as before).
+     */
+    function _sheetTypeOf(p) {
+        if (typeof state === 'undefined' || !state) return null;
+        const ws = state.wings || {};
+        const w = ws[p.wing] || ws.center || state;
+        const bm = (w && w.boardMaterial) || state.boardMaterial;
+        if (bm !== 'schleiflack') return null;
+        return (p.isFront || _isShell(p) || p.role.code === 'DOOR' || p.role.code === 'DRAWER_FRONT') ? 'mdf' : 'sandwich';
+    }
+
     // ---------- flat 2D records ----------
     function _finalize(model, cfg) {
         const UP = V3(0, 1, 0);
@@ -1213,10 +1294,18 @@
         model.panels.forEach(function(p) {
             const n = _normal(p);
             const isBack = p.role.code === 'BACK';
-            // Face A = the machined face (doors: the back face)
+            // Face A = the machined face (doors: the back face). A designed front with nothing to machine
+            // on its back is drawn from outside, so the routing stays on one face.
+            let design = _frontDesignActive(p);
+            if (design && (p.framed || (p.style && p.style !== 'solid'))) {
+                p.notes.push('חזית מעוצבת לא יוצאה — דלת מסגרת / זכוכית');
+                design = false;
+            }
             let faceA = 1;
-            if (p.isFront) faceA = _sgn(-p.front.dot(n));
-            else {
+            if (p.isFront) {
+                faceA = _sgn(-p.front.dot(n));
+                if (design && !p.ops.some(function(o) { return o.face === faceA; })) faceA = -faceA;
+            } else {
                 let pos = 0, neg = 0;
                 p.ops.forEach(function(o) { if (o.face > 0) pos++; else neg++; });
                 if (neg > pos) faceA = -1;
@@ -1265,6 +1354,14 @@
                     _setIv(p, dir, iv[0], iv[1] - cfg.edgeBandThickness);
                 });
             }
+            // Routing is laid on the final cut size, on the outer face (hinge cups stay on the inner one)
+            let designLabel = '';
+            if (design && _frontDesignOps(p)) {
+                designLabel = window.FrontDesign.label(p.frontDesign) || '';
+                p.notes.push('חזית מעוצבת: ' + designLabel);
+                if (faceA === _sgn(p.front.dot(n))) p.notes.push('פנים A = הצד החיצוני של החזית (ניתוב הדוגמה)');
+            }
+            const sheetType = _sheetTypeOf(p);
 
             const uIv = _iv(p, U), vIv = _iv(p, V);
             const L = uIv[1] - uIv[0], W = vIv[1] - vIv[0];
@@ -1278,11 +1375,13 @@
                 code: p.role.code, name: p.role.name, order: p.role.order,
                 wings: p.wing ? [p.wing] : [], qty: 1,
                 L: _r1(L), W: _r1(W), T: _r1(_thick(p)),
-                matKey: p.matKey, matLabel: _matLabel(p.matKey), grain: !isBack,
+                matKey: p.matKey, matLabel: _matLabel(p.matKey) + (sheetType ? ' · ' + _sheetTypeLabel(sheetType) : ''), grain: !isBack,
+                sheetType: sheetType,
+                design: designLabel,
                 outline: p.poly ? loop(p.poly) : [[0, 0], [_r1(L), 0], [_r1(L), _r1(W)], [0, _r1(W)]],
                 holes: p.poly ? (p.holes || []).map(loop) : [],
                 shaped: !!p.poly,
-                faces: { A: { drills: [], grooves: [] }, B: { drills: [], grooves: [] } },
+                faces: { A: { drills: [], grooves: [], pockets: [] }, B: { drills: [], grooves: [], pockets: [] } },
                 marks: { front: frontEdge, top: topEdge },
                 band: band, notes: p.notes.filter(function(s, i, a) { return a.indexOf(s) === i; }),
                 poses: [{
@@ -1300,6 +1399,10 @@
                     const q = flip(map(o.p));
                     rec.faces[side].drills.push({ x: _r1(q[0]), y: _r1(q[1]), d: o.d, depth: o.depth, tag: o.tag });
                     if (o.tag === 'cup') rec.hinges.push([_r1(o.p.x), _r1(o.p.y), _r1(o.p.z)]);
+                } else if (o.type === 'path' || o.type === 'pocket') {
+                    const pts = o.pts.map(function(pt) { const q = flip(map(pt)); return [_r1(q[0]), _r1(q[1])]; });
+                    if (o.type === 'path') rec.faces[side].grooves.push({ pts: pts, closed: !!o.closed, width: o.width, depth: o.depth, tag: o.tag });
+                    else rec.faces[side].pockets.push({ pts: pts, depth: o.depth, tag: o.tag });
                 } else {
                     const a = flip(map(o.a)), b = flip(map(o.b));
                     rec.faces[side].grooves.push({
@@ -1311,9 +1414,16 @@
             });
             ['A', 'B'].forEach(function(s) {
                 rec.faces[s].drills.sort(function(a, b) { return (a.x - b.x) || (a.y - b.y) || (a.d - b.d); });
-                rec.faces[s].grooves.sort(function(a, b) { return (a.x0 - b.x0) || (a.y0 - b.y0); });
+                rec.faces[s].grooves.sort(function(a, b) {
+                    const ka = _grooveStart(a), kb = _grooveStart(b);
+                    return (ka[0] - kb[0]) || (ka[1] - kb[1]) || ((a.pts ? 1 : 0) - (b.pts ? 1 : 0));
+                });
+                rec.faces[s].pockets.sort(function(a, b) {
+                    const ka = _loopMin(a.pts), kb = _loopMin(b.pts);
+                    return (ka[0] - kb[0]) || (ka[1] - kb[1]);
+                });
             });
-            rec.twoSided = rec.faces.B.drills.length + rec.faces.B.grooves.length > 0;
+            rec.twoSided = rec.faces.B.drills.length + rec.faces.B.grooves.length + rec.faces.B.pockets.length > 0;
             if (rec.twoSided) rec.notes.push('עיבוד משני הצדדים — קובץ נוסף לפנים B (הפיכה סביב ציר Y)');
             recs.push(rec);
         });
@@ -1321,7 +1431,7 @@
         // Identical boards share one id
         const byKey = new Map();
         recs.forEach(function(r) {
-            const key = JSON.stringify([r.code, r.L, r.W, r.T, r.matKey, r.outline, r.holes, r.faces, r.band, r.marks, r.notes]);
+            const key = JSON.stringify([r.code, r.L, r.W, r.T, r.matKey, r.sheetType, r.outline, r.holes, r.faces, r.band, r.marks, r.notes]);
             const hit = byKey.get(key);
             if (hit) {
                 hit.qty++;
@@ -1362,6 +1472,17 @@
         }
         return best;
     }
+    function _distToPath(x, y, pts, closed) {
+        if (closed) return _distToLoop(x, y, pts);
+        let best = Infinity;
+        for (let i = 0; i + 1 < pts.length; i++) {
+            const a = pts[i], b = pts[i + 1];
+            const dx = b[0] - a[0], dy = b[1] - a[1];
+            const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / ((dx * dx + dy * dy) || 1)));
+            best = Math.min(best, Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy));
+        }
+        return best;
+    }
     function _validate(list, model) {
         const w = model.warnings;
         list.forEach(function(r) {
@@ -1377,9 +1498,18 @@
                         if (Math.hypot(d.x - o.x, d.y - o.y) < (d.d + o.d) / 2 + 2) { w.push(who + ': קידוחים חופפים בפנים ' + s); break; }
                     }
                 });
+                const outside = function(pts, tol) {
+                    return pts.some(function(q) { return q[0] < -tol || q[1] < -tol || q[0] > r.L + tol || q[1] > r.W + tol; });
+                };
                 f.grooves.forEach(function(g) {
-                    if (g.x0 < -0.1 || g.y0 < -0.1 || g.x1 > r.L + 0.1 || g.y1 > r.W + 0.1) w.push(who + ': חריץ חורג ממתאר הלוח');
+                    const out = g.pts ? outside(g.pts, 0.1) : (g.x0 < -0.1 || g.y0 < -0.1 || g.x1 > r.L + 0.1 || g.y1 > r.W + 0.1);
+                    if (out) w.push(who + ': חריץ חורג ממתאר הלוח');
                     if (g.depth > r.T - 3) w.push(who + ': חריץ בעומק ' + g.depth + ' בלוח בעובי ' + r.T);
+                });
+                // Integral pulls may run open past the edge by up to 1 mm
+                (f.pockets || []).forEach(function(k) {
+                    if (outside(k.pts, 1.5)) w.push(who + ': כיס ידית חורג ממתאר הלוח');
+                    if (k.depth > r.T - 3) w.push(who + ': כיס ידית בעומק ' + k.depth + ' בלוח בעובי ' + r.T);
                 });
             });
             // Holes from both faces that meet inside the board
@@ -1410,6 +1540,32 @@
             meetKinds.forEach(function(label) {
                 w.push(who + ': קידוחים משני צדי הלוח נפגשים — ' + label + ' — לקדוח חור עובר, להזיז או להקטין עומק');
             });
+            // Front routing on one face over a hinge cup / drill on the other leaves too little material
+            const thin = [];
+            ['A', 'B'].forEach(function(s) {
+                const other = r.faces[s === 'A' ? 'B' : 'A'];
+                const paths = r.faces[s].grooves.filter(function(g) { return g.pts; });
+                const pockets = r.faces[s].pockets || [];
+                if (!paths.length && !pockets.length) return;
+                other.drills.forEach(function(d) {
+                    const x = r.L - d.x, y = d.y, rad = d.d / 2;
+                    const hit = function(depth, what) {
+                        if (depth + d.depth < r.T - 2) return;
+                        const label = _drillKindHe(d.tag, d.d, d.depth) + ' מול ' + what + ' בעומק ' + _fmt(depth) +
+                            ' (סה״כ ' + _fmt(depth + d.depth) + ', עובי ' + _fmt(r.T) + ')';
+                        if (thin.indexOf(label) < 0) thin.push(label);
+                    };
+                    paths.forEach(function(g) {
+                        if (_distToPath(x, y, g.pts, g.closed) < rad + g.width / 2) hit(g.depth, 'חריץ החזית המעוצבת');
+                    });
+                    pockets.forEach(function(k) {
+                        if (_pointInLoop(x, y, k.pts) || _distToLoop(x, y, k.pts) < rad) hit(k.depth, 'כיס הידית האינטגרלית');
+                    });
+                });
+            });
+            thin.forEach(function(label) {
+                w.push(who + ': עיבוד משני צדי החזית נפגש — ' + label + ' — להזיז את הדוגמה / הידית, להקטין עומק או לשנות מיקום ציר');
+            });
         });
         const total = list.reduce(function(s, r) { return s + r.qty; }, 0);
         if (total !== model.sceneBoards) w.push('בדיקת כמות: ' + total + ' לוחות בייצוא מול ' + model.sceneBoards + ' לוחות עץ בהדמיה');
@@ -1427,8 +1583,9 @@
         })) warnings.unshift('הדלתות כבויות בארון זה — דלתות לא נכללות בייצוא');
         const stock = {};
         list.forEach(function(r) {
-            const k = (r.matKey || 'unknown') + '|' + r.T;
-            if (!stock[k]) stock[k] = { matKey: r.matKey || 'unknown', matLabel: r.matLabel, T: r.T, count: 0, area: 0, items: [] };
+            // Sheet type splits stock only when set (שלייפלאק: MDF fronts vs sandwich carcass of one colour)
+            const k = (r.matKey || 'unknown') + '|' + r.T + (r.sheetType ? '|' + r.sheetType : '');
+            if (!stock[k]) stock[k] = { matKey: r.matKey || 'unknown', matLabel: r.matLabel, T: r.T, sheetType: r.sheetType || null, count: 0, area: 0, items: [] };
             stock[k].count += r.qty;
             stock[k].area += r.qty * r.L * r.W / 1e6;
             stock[k].items.push(r);
@@ -1450,9 +1607,11 @@
     const LAYER_COLORS = { CUT_OUT: 7, CUT_IN: 6, INFO: 8, SHEET: 8, SHEET_MARGIN: 4 };
     function _drillLayer(d) { return 'DRILL_D' + _tag(d.d) + '_Z' + _tag(d.depth); }
     function _grooveLayer(g) { return 'GROOVE_W' + _tag(g.width) + '_Z' + _tag(g.depth); }
+    function _pocketLayer(k) { return 'POCKET_Z' + _tag(k.depth); }
     function _layerColor(name) {
         if (LAYER_COLORS[name]) return LAYER_COLORS[name];
         if (/^GROOVE/.test(name)) return 3;
+        if (/^POCKET/.test(name)) return 30;
         const m = /^DRILL_D(\d+)/.exec(name);
         return m ? (Number(m[1]) >= 20 ? 5 : 1) : 4;
     }
@@ -1478,8 +1637,16 @@
         poly('CUT_OUT', r.outline);
         r.holes.forEach(function(hl) { poly('CUT_IN', hl); });
         const f = r.faces[side];
+        // Face data is already in this face's frame: only the outline above is mirrored for face B
         f.grooves.forEach(function(g) {
+            if (g.pts) {
+                ents.push({ t: 'poly', layer: _grooveLayer(g), pts: g.pts.map(function(q) { return [q[0] + ox, q[1] + oy]; }), open: !g.closed, cl: g.width });
+                return;
+            }
             ents.push({ t: 'poly', layer: _grooveLayer(g), pts: [[g.x0 + ox, g.y0 + oy], [g.x1 + ox, g.y0 + oy], [g.x1 + ox, g.y1 + oy], [g.x0 + ox, g.y1 + oy]] });
+        });
+        (f.pockets || []).forEach(function(k) {
+            ents.push({ t: 'poly', layer: _pocketLayer(k), pts: k.pts.map(function(q) { return [q[0] + ox, q[1] + oy]; }) });
         });
         f.drills.forEach(function(d) { ents.push({ t: 'circle', layer: _drillLayer(d), x: d.x + ox, y: d.y + oy, r: d.d / 2 }); });
         const h = Math.max(3, Math.min(16, Math.min(r.L, r.W) / 12));
@@ -1530,7 +1697,7 @@
         w(0, 'SECTION'); w(2, 'ENTITIES');
         ents.forEach(function(e) {
             if (e.t === 'poly') {
-                w(0, 'POLYLINE'); w(8, e.layer); w(66, 1); w(10, 0); w(20, 0); w(30, 0); w(70, 1);
+                w(0, 'POLYLINE'); w(8, e.layer); w(66, 1); w(10, 0); w(20, 0); w(30, 0); w(70, e.open ? 0 : 1);
                 e.pts.forEach(function(p) { w(0, 'VERTEX'); w(8, e.layer); w(10, n(p[0])); w(20, n(p[1])); w(30, 0); });
                 w(0, 'SEQEND'); w(8, e.layer);
             } else if (e.t === 'circle') {
@@ -1573,17 +1740,27 @@
             rows.push([r.id, r.name, r.wings.map(_wingLabel).join(' + '), r.qty, r.L, r.W, r.T, r.matLabel, r.matKey || '',
                 r.grain ? 'לאורך' : 'ללא',
                 r.band.y0 ? 1 : 0, r.band.y1 ? 1 : 0, r.band.x0 ? 1 : 0, r.band.x1 ? 1 : 0,
-                r.faces.A.drills.length + r.faces.B.drills.length, r.faces.A.grooves.length + r.faces.B.grooves.length,
+                r.faces.A.drills.length + r.faces.B.drills.length,
+                r.faces.A.grooves.length + r.faces.B.grooves.length + (r.faces.A.pockets || []).length + (r.faces.B.pockets || []).length,
                 r.file, r.fileB, r.notes.join(' | ')]);
         });
         return '\uFEFF' + rows.map(function(row) { return row.map(esc).join(','); }).join('\r\n') + '\r\n';
     }
     function _layerList(result) {
-        const set = {};
+        const set = {}, kinds = {};
         result.panels.forEach(function(r) {
             ['A', 'B'].forEach(function(s) {
                 r.faces[s].drills.forEach(function(d) { set[_drillLayer(d)] = 'קידוח Ø' + d.d + ' בעומק ' + d.depth + ' מ"מ (מרכז העיגול = מרכז הקידוח)'; });
-                r.faces[s].grooves.forEach(function(g) { set[_grooveLayer(g)] = 'חריץ ברוחב ' + _fmt(g.width) + ' ובעומק ' + g.depth + ' מ"מ (מלבן סגור — כיס)'; });
+                r.faces[s].grooves.forEach(function(g) {
+                    const k = _grooveLayer(g);
+                    const kind = g.pts ? 'פוליליין = קו מרכז הכלי, חזית מעוצבת' : 'מלבן סגור — כיס';
+                    if (!kinds[k]) kinds[k] = [];
+                    if (kinds[k].indexOf(kind) < 0) kinds[k].push(kind);
+                    set[k] = 'חריץ ברוחב ' + _fmt(g.width) + ' ובעומק ' + g.depth + ' מ"מ (' + kinds[k].join(' / ') + ')';
+                });
+                (r.faces[s].pockets || []).forEach(function(k) {
+                    set[_pocketLayer(k)] = 'כיס ידית אינטגרלית בעומק ' + k.depth + ' מ"מ (מתאר סגור — פינוי מלא; כיס בקצה עשוי לחרוג עד 1 מ"מ מהלוח)';
+                });
             });
         });
         return set;
@@ -1603,6 +1780,7 @@
         L.push('ציר X לאורך הסיבים (אורך ברשימת החיתוך), ציר Y לרוחב.');
         L.push('כל לוח משורטט במבט על הפנים המעובדות (דופן — הפנים הפנימיות; דלת — גב הדלת), ללא היפוך מראה.');
         L.push('קובץ _B: הלוח הפוך סביב ציר Y (X מתהפך, Y נשאר).');
+        L.push('חזית מעוצבת (חריצים / ידית אינטגרלית): הניתוב בצד החיצוני של החזית. עם כוסות ציר — בקובץ _B; בלי עיבוד בגב — פנים A הוא הצד החיצוני.');
         L.push('הכיתוב FRONT מסמן את הקצה הקדמי של הלוח, TOP את הקצה העליון של דלת / חזית / גב.', '');
         L.push('שכבות', '------');
         L.push('CUT_OUT           מתאר חיצוני לחיתוך (פוליליין סגור)');
@@ -1685,7 +1863,7 @@
             if (r.fileB) zip.file(root + r.fileB, _panelDxf(r, 'B'));
         });
         result.stock.forEach(function(s) {
-            zip.file(root + 'all_' + String(s.matKey).replace(/[^\w.-]+/g, '_') + '_' + _fmt(s.T) + 'mm.dxf', _stockDxf(s.items));
+            zip.file(root + 'all_' + String(s.matKey).replace(/[^\w.-]+/g, '_') + (s.sheetType ? '_' + s.sheetType : '') + '_' + _fmt(s.T) + 'mm.dxf', _stockDxf(s.items));
         });
         // Nested sheets
         if (result.nests && result.nests.length) {
@@ -1722,6 +1900,7 @@
     function _svgColor(layer) {
         if (SVG_COLORS[layer]) return SVG_COLORS[layer];
         if (/^GROOVE/.test(layer)) return '#16a34a';
+        if (/^POCKET/.test(layer)) return '#ea580c';
         const m = /^DRILL_D(\d+)/.exec(layer);
         return (m && Number(m[1]) >= 20) ? '#2563eb' : '#dc2626';
     }
@@ -1733,9 +1912,16 @@
             '" style="width:100%;height:100%;display:block;" preserveAspectRatio="xMidYMid meet">';
         _entities(r, side, 0, 0).forEach(function(e) {
             const col = _svgColor(e.layer);
-            if (e.t === 'poly') {
+            if (e.t === 'poly' && e.cl) {
+                // Tool centreline drawn at the cut width, plus the centreline itself
+                const pts = e.pts.map(function(p) { return _r1(p[0]) + ',' + _r1(y(p[1])); }).join(' ');
+                const tag = e.open ? 'polyline' : 'polygon';
+                s += '<' + tag + ' points="' + pts + '" fill="none" stroke="' + col + '" stroke-opacity=".3" stroke-width="' + _r1(e.cl) +
+                    '" stroke-linecap="round" stroke-linejoin="round"/>' +
+                    '<' + tag + ' points="' + pts + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '"/>';
+            } else if (e.t === 'poly') {
                 s += '<polygon points="' + e.pts.map(function(p) { return _r1(p[0]) + ',' + _r1(y(p[1])); }).join(' ') + '" fill="' +
-                    (e.layer === 'CUT_OUT' ? '#f8fafc' : (/^GROOVE/.test(e.layer) ? 'rgba(22,163,74,.25)' : '#fff')) +
+                    (e.layer === 'CUT_OUT' ? '#f8fafc' : (/^GROOVE/.test(e.layer) ? 'rgba(22,163,74,.25)' : (/^POCKET/.test(e.layer) ? 'rgba(234,88,12,.3)' : '#fff'))) +
                     '" stroke="' + col + '" stroke-width="' + sw * (e.layer === 'CUT_OUT' ? 1.6 : 1) + '"/>';
             } else if (e.t === 'circle') {
                 s += '<circle cx="' + _r1(e.x) + '" cy="' + _r1(y(e.y)) + '" r="' + Math.max(e.r, sw * 1.5) + '" fill="' + col + '" fill-opacity=".25" stroke="' + col + '" stroke-width="' + sw + '"/>';
@@ -1863,9 +2049,14 @@
                     if (!seen[k]) { seen[k] = 0; legend.push(k); }
                     seen[k]++;
                 });
+                (f.pockets || []).forEach(function(pk) {
+                    const k = _pocketLayer(pk);
+                    if (!seen[k]) { seen[k] = 0; legend.push(k); }
+                    seen[k]++;
+                });
                 return {
                     drills: (f.drills || []).length,
-                    grooves: (f.grooves || []).length,
+                    grooves: (f.grooves || []).length + (f.pockets || []).length,
                     legend: legend.map(function(k) { return { k: k, n: seen[k], c: _svgColor(k) }; })
                 };
             };
@@ -1879,6 +2070,7 @@
                 twoSided: !!r.twoSided,
                 shaped: !!r.shaped,
                 notes: r.notes || [],
+                design: r.design || '',
                 wings: (r.wings || []).map(_wingLabel),
                 band: r.band || {},
                 poses: r.poses || [],
@@ -1983,7 +2175,7 @@
             '  if(!DATA.panels.length) return \'<div style="padding:30px;text-align:center;color:#64748b;">לא נמצאו לוחות.</div>\';\n' +
             '  return \'<table><thead><tr>\'+["מזהה","חלק","אורך","רוחב","עובי","כמות","חומר","עיבוד"].map(function(h){return "<th>"+h+"</th>";}).join("")+\n' +
             '    \'</tr></thead><tbody>\'+DATA.panels.map(function(r,i){\n' +
-            '      var work=[r.faceA.drills+r.faceB.drills? (r.faceA.drills+r.faceB.drills)+" קידוחים":"", r.faceA.grooves+r.faceB.grooves? (r.faceA.grooves+r.faceB.grooves)+" חריצים":"", r.twoSided?"2 פנים":"", r.shaped?"מעוצב":""].filter(Boolean).join(" · ")||"—";\n' +
+            '      var work=[r.faceA.drills+r.faceB.drills? (r.faceA.drills+r.faceB.drills)+" קידוחים":"", r.faceA.grooves+r.faceB.grooves? (r.faceA.grooves+r.faceB.grooves)+" חריצים":"", r.twoSided?"2 פנים":"", r.shaped?"מעוצב":"", r.design?"חזית מעוצבת":""].filter(Boolean).join(" · ")||"—";\n' +
             '      var cls=(i===UI.sel?"sel":"")+(i===UI.hover?" hov":"");\n' +
             '      return \'<tr data-row="\'+i+\'" class="\'+cls+\'"><td style="font-family:monospace;direction:ltr;text-align:right;">\'+esc(r.id)+\n' +
             '        \'</td><td>\'+esc(r.name)+(r.notes.length?\' <span title="\'+esc(r.notes.join(" | "))+\'" style="color:#f59e0b;font-weight:700;">i</span>\':"")+\n' +
@@ -2223,7 +2415,9 @@
             ['מזהה', 'חלק', 'אורך', 'רוחב', 'עובי', 'כמות', 'חומר', 'עיבוד'].map(function(h) { return '<th style="' + th + '">' + h + '</th>'; }).join('') +
             '</tr></thead><tbody>' + res.panels.map(function(r, i) {
                 const dr = r.faces.A.drills.length + r.faces.B.drills.length, gr = r.faces.A.grooves.length + r.faces.B.grooves.length;
-                const work = [dr ? dr + ' קידוחים' : '', gr ? gr + ' חריצים' : '', r.twoSided ? '2 פנים' : '', r.shaped ? 'מעוצב' : ''].filter(Boolean).join(' · ') || '—';
+                const pk = r.faces.A.pockets.length + r.faces.B.pockets.length;
+                const work = [dr ? dr + ' קידוחים' : '', gr ? gr + ' חריצים' : '', pk ? pk + ' כיסי ידית' : '', r.twoSided ? '2 פנים' : '',
+                    r.shaped ? 'מעוצב' : '', r.design ? 'חזית מעוצבת' : ''].filter(Boolean).join(' · ') || '—';
                 return '<tr data-cnc-row="' + i + '" style="cursor:pointer;' + (i === UI.sel ? 'background:#eef2ff;' : '') + '">' +
                     '<td style="' + td + 'font-family:monospace;direction:ltr;text-align:right;">' + r.id + '</td>' +
                     '<td style="' + td + '">' + _esc(r.name) + (r.notes.length ? ' <i class="fa-solid fa-circle-info" style="color:#f59e0b;" title="' + _esc(r.notes.join(' | ')) + '"></i>' : '') + '</td>' +
@@ -2247,6 +2441,7 @@
         const seen = {};
         f.drills.forEach(function(d) { const k = _drillLayer(d); if (!seen[k]) { seen[k] = 0; legend.push(k); } seen[k]++; });
         f.grooves.forEach(function(g) { const k = _grooveLayer(g); if (!seen[k]) { seen[k] = 0; legend.push(k); } seen[k]++; });
+        f.pockets.forEach(function(pk) { const k = _pocketLayer(pk); if (!seen[k]) { seen[k] = 0; legend.push(k); } seen[k]++; });
         const bands = [r.band.y0, r.band.y1, r.band.x0, r.band.x1].filter(Boolean).length;
         return '<div style="flex:1;min-width:0;display:flex;flex-direction:column;">' +
                 '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
@@ -2283,7 +2478,8 @@
         m.querySelector('#cnc-list').innerHTML = _listHtml();
         m.querySelector('#cnc-preview').innerHTML = _previewHtml() || _warningsHtml();
         const ops = res.panels.reduce(function(s, r) {
-            return s + r.qty * (r.faces.A.drills.length + r.faces.B.drills.length + r.faces.A.grooves.length + r.faces.B.grooves.length);
+            return s + r.qty * (r.faces.A.drills.length + r.faces.B.drills.length + r.faces.A.grooves.length + r.faces.B.grooves.length +
+                r.faces.A.pockets.length + r.faces.B.pockets.length);
         }, 0);
         const nestN = (res.nests && res.nests.length) ? (' · ' + res.nests.length + ' פלטות קינון') : '';
         const scopeHint = (UI.cfg && UI.cfg.exportScope === 'order') ? ' · ייצוא: כל ההזמנה' : '';

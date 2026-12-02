@@ -450,6 +450,7 @@ function sheetSizeForMat(matKey) {
 function normalizeSheetType(t) {
     var v = String(t || '').toLowerCase().trim();
     if (v === 'mdf' || v === 'sandwich') return v;
+    if (v === 'schleiflack') return 'sandwich';   // carcass sheets; its MDF fronts pass 'mdf' explicitly
     return 'melamine';
 }
 

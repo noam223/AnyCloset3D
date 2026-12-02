@@ -7298,12 +7298,39 @@ function _mirrorMaterial() {
     return m;
 }
 
+/** Routed front design of the wing being built (front-design.js) — MDF fronts only; null when off. */
+function _activeFrontDesign() {
+    const FD = window.FrontDesign;
+    if (!FD || state.presetId === 'bathroom') return null;
+    if (state.boardMaterial !== 'mdf' && state.boardMaterial !== 'schleiflack') return null;
+    return FD.isActive(state.frontDesign) ? FD.normalize(state.frontDesign) : null;
+}
+window._activeFrontDesign = _activeFrontDesign;
+
+/** An integral routed pull replaces every hardware handle on the wing. */
+function _hasIntegralPull() {
+    const fd = _activeFrontDesign();
+    return !!fd && fd.handle !== 'none';
+}
+
+/** Tag a front board for the CNC export and draw the routing preview on its outer face (mesh is centred, w×h×t). */
+function _applyFrontDesign(mesh, spec, wCm, hCm, t, openSide, baseMat) {
+    if (!spec || !mesh || !window.FrontDesign) return;
+    mesh.userData.frontDesign = spec;
+    mesh.userData.frontOpenSide = openSide;
+    const g = window.FrontDesign.buildPreview(THREE, spec, wCm, hCm, { openSide: openSide }, baseMat);
+    g.position.set(-wCm / 2, -hCm / 2, t / 2);
+    mesh.add(g);
+}
+
 function _doorLeafHandleStyle(door, leaf) {
+    if (_hasIntegralPull()) return 'none';
     if (_doorTouchLeaf(door) === leaf) return 'touch';
     return (door && door.handleStyle) || _getHandleStyle();
 }
 
 function _getHandleStyle() {
+    if (_hasIntegralPull()) return 'none';
     if (state.cabinetModel === 'ab2') return 'touch';
     const s = state.handleStyle || 'pipe';
     // 'none' = no handle chosen yet: fronts are drawn without handles
@@ -7439,7 +7466,7 @@ function _addRidingDrawerHandle(mesh, panelW, panelH) {
 
 /** pairRole 'upper' = upper drawer of a stacked pair: its half-moon sits on the bottom edge so the pair forms a circle. */
 function _addPanelHandleLocal(mesh, panelW, panelH, style, pairRole) {
-    if (style === 'touch' || style === 'none') return;
+    if (style === 'touch' || style === 'none' || _hasIntegralPull()) return;
     const t = state.thickness;
     if (style === 'riding') {
         _addRidingDrawerHandle(mesh, panelW, panelH);
@@ -7800,10 +7827,72 @@ function _centerDepthIncludesFronts() {
 window._centerDepthIncludesFronts = _centerDepthIncludesFronts;
 
 /** Builds the wing, then slides its meshes back by half the front overlay so the back stays on the wall line and the fronts end at +depth/2. */
+/**
+ * Painted outer shell (double wall) around the wing just built: side / top / bottom boards in the fronts' colour,
+ * deep enough to end flush with the front faces. Sized from the carcass boards added since `firstNew`.
+ */
+function _addOuterShell(group, firstNew) {
+    const sh = state.outerShell;
+    if (!sh || !sh.enabled || !group || state.viewMode === 'blueprint') return;
+    if (['writing-desk', 'corner-unit', 'floating-shelf', 'space-appliance'].indexOf(state.presetId) >= 0) return;
+    const body = new THREE.Box3(), tmp = new THREE.Box3();
+    let frontZ = -Infinity;
+    group.updateMatrixWorld(true);
+    for (let i = firstNew; i < group.children.length; i++) {
+        const o = group.children[i];
+        o.updateMatrixWorld(true);
+        const pid = String((o.userData && o.userData.partId) || '');
+        const isFront = /door|drawer_ext/.test(pid) || (o.userData && (o.userData.isCabinetDoor || o.userData.doorLeaf));
+        if (isFront) {
+            tmp.setFromObject(o);
+            if (isFinite(tmp.max.z)) frontZ = Math.max(frontZ, tmp.max.z);
+            continue;
+        }
+        // Desks and countertops overhang the carcass — the shell wraps the cabinet body only
+        if (!o.isMesh || !pid || /desk|top_panel|countertop/.test(pid)) continue;
+        tmp.setFromObject(o);
+        body.union(tmp);
+    }
+    if (body.isEmpty()) return;
+    // Box3 is in world space; the wing group may be offset — convert back to the group's local frame
+    const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+    body.applyMatrix4(inv);
+    if (isFinite(frontZ)) frontZ = new THREE.Vector3(0, 0, frontZ).applyMatrix4(inv).z;
+    const zBack = body.min.z, zFront = Math.max(body.max.z, isFinite(frontZ) ? frontZ : body.max.z);
+    const T = state.thickness || 1.7;
+    const D = zFront - zBack, zC = (zBack + zFront) / 2;
+    const left = sh.left !== false, right = sh.right !== false, top = sh.top !== false;
+    const bottom = !!sh.bottom && body.min.y >= T - 0.01;   // only under a raised / hanging cabinet
+    const yLo = bottom ? body.min.y - T : body.min.y, yHi = top ? body.max.y + T : body.max.y;
+    const extKey = (state.activeWing === 'sideCabinetRight' || state.activeWing === 'sideCabinetLeft') && state.wings && state.wings.center
+        ? (state.wings.center.materialExternal || 'white_matte') : state.materialExternal;
+    const add = function(name, w, h, d, x, y, z) {
+        if (w <= 0 || h <= 0 || d <= 0) return;
+        let mat = materials[extKey] || materials['white_matte'];
+        const over = typeof window._getPartColorOverride === 'function' ? window._getPartColorOverride(_ppWingId, name) : null;
+        if (over && materials[over]) mat = materials[over];
+        const geo = (typeof window._beveledBoxGeometry === 'function') ? window._beveledBoxGeometry(w, h, d) : new THREE.BoxGeometry(w, h, d);
+        if (mat.map && typeof window._applyWoodBoardUVs === 'function') window._applyWoodBoardUVs(geo, w, h, d, x, y, z);
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z);
+        m.receiveShadow = true;
+        m.add(typeof window._boardEdgeLines === 'function' ? window._boardEdgeLines(geo, edgeMat) : new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat));
+        m.userData.cncRole = 'SHELL_PANEL';
+        m.userData.partId = typeof window._scopedPartColorId === 'function' ? window._scopedPartColorId(_ppWingId, name) : name;
+        if (window.partMeshes) window.partMeshes.push(m);
+        group.add(m);
+    };
+    if (left) add('shell_left', T, yHi - yLo, D, body.min.x - T / 2, (yLo + yHi) / 2, zC);
+    if (right) add('shell_right', T, yHi - yLo, D, body.max.x + T / 2, (yLo + yHi) / 2, zC);
+    if (top) add('shell_top', body.max.x - body.min.x, T, D, (body.min.x + body.max.x) / 2, body.max.y + T / 2, zC);
+    if (bottom) add('shell_bottom', body.max.x - body.min.x, T, D, (body.min.x + body.max.x) / 2, body.min.y - T / 2, zC);
+}
+
 function _buildWingGeometry(targetGroup, _offsetX, _offsetY, _offsetZ, isActiveWing) {
     const group = _buildGroup;
     const firstNew = group ? group.children.length : 0;
     _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isActiveWing);
+    _addOuterShell(group, firstNew);
     const shift = _wingFrontOverlayCm(state.thickness) / 2;
     if (!shift || !group || state.viewMode === 'blueprint') return;
     for (let i = firstNew; i < group.children.length; i++) group.children[i].position.z -= shift;
@@ -9949,6 +10038,9 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             _addFramedMelamineProfile(mesh, overlayW, extDrawerH, t, matExternal);
                         }
                         if (!isBP) _addPanelHandleLocal(mesh, overlayW, extDrawerH, compData.handleStyle || _handleStyle, d % 2 === 1 ? 'upper' : 'lower');
+                        if (!isBP && (state.frontFaceStyle || 'solid') !== 'profile') {
+                            _applyFrontDesign(mesh, _activeFrontDesign(), overlayW, extDrawerH, t, 'top', matExternal);
+                        }
                         // ---- Bathroom groove overlay on external drawer ----
                         const _bathGrooveExt = state.presetId === 'bathroom'
                             ? ((state.wings.center && state.wings.center.doorGrooveStyle) || 'plain')
@@ -10021,7 +10113,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                     if (!subType || subType === 'empty' || subType === 'partition') return;
                     doorStyle = doorStyle || 'solid';
                     if ((state.frontFaceStyle || 'solid') === 'profile') doorStyle = 'framed_melamine';
-                    const hs = doorHandleStyle || _handleStyle;
+                    const hs = _hasIntegralPull() ? 'none' : (doorHandleStyle || _handleStyle);
                     const _subDoorMat = () => {
                         if (doorStyle === 'glass_mirror') {
                             const _mirrorIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 2.8;
@@ -10063,6 +10155,9 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         }
                         if (doorStyle === 'framed_melamine') {
                             _addFramedMelamineProfile(mesh, w, h, t, mat);
+                        } else if (!isBP && doorStyle === 'solid' && cncHinge) {
+                            const pull = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }[cncHinge];
+                            _applyFrontDesign(mesh, _activeFrontDesign(), w, h, t, pull, mat);
                         }
                         _registerDoorMesh(mesh);
                         if (cncHinge && !isBP) {
@@ -10224,6 +10319,9 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                                 _addFramedMelamineProfile(mesh, drawerW, extDrawerH, t, matExternal);
                             }
                             if (!isBP) _addPanelHandleLocal(mesh, drawerW, extDrawerH, handleStyle, d % 2 === 1 ? 'upper' : 'lower');
+                            if (!isBP && (state.frontFaceStyle || 'solid') !== 'profile') {
+                                _applyFrontDesign(mesh, _activeFrontDesign(), drawerW, extDrawerH, t, 'top', matExternal);
+                            }
                         }
                     } else if (subType === 'door_right' || subType === 'door_left' || subType === 'door_double') {
                         if (!state.hasDoors) return;
@@ -10944,6 +11042,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                     _buildGroup.add(flapMesh);
                     _ppRegisterMesh(flapMesh, doorPartId);
                     flapMesh.userData.cncHinge = 'top'; // CNC export: hinge cups along the top edge
+                    if (!isBP) _applyFrontDesign(flapMesh, _activeFrontDesign(), flapW, flapH, t, 'bottom', flapMat);
                     _registerDoorMesh(flapMesh);
                     if (!isBP) {
                         _addHingeHardware(_buildGroup, {
@@ -10951,7 +11050,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             doorT: t, boardT: t, bodyD: bodyD, isInset: isInset, doorGap: doorGap, isBP: isBP
                         });
                     }
-                    const _flapHandleStyle = door.handleStyle || _handleStyle;
+                    const _flapHandleStyle = _hasIntegralPull() ? 'none' : (door.handleStyle || _handleStyle);
                     if (!isBP && _flapHandleStyle === 'pipe' && _isHalfMoonHandle()) {
                         _registerDoorMesh(_placeHalfMoon(_buildGroup, _handleMat3D(), flapCenterX, flapBaseY, flapZ + t / 2, 'up'));
                     } else if (!isBP && _flapHandleStyle === 'pipe') {
@@ -11096,6 +11195,10 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         }
                         doorGroup.add(mesh);
                         _ppRegisterMesh(mesh, partIdSuffix);
+                        if (!isBP && style === 'solid' && !mirrorOut) {
+                            // isLeft = hinge on the left, so the pull edge is on the right
+                            _applyFrontDesign(mesh, _activeFrontDesign(), w, dH, t, isLeft ? 'right' : 'left', doorMat);
+                        }
                         if (mirrorOut) {
                             const sheet = new THREE.Mesh(new THREE.BoxGeometry(w, dH, 0.4), _mirrorMaterial());
                             sheet.position.set(doorLocalX, 0, t / 2 + 0.2);
@@ -11263,7 +11366,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                 const _bareSide = door.type === 'double'
                     ? (_bareLeaf('left') ? (_bareLeaf('right') ? 'both' : 'left') : (_bareLeaf('right') ? 'right' : null))
                     : (_bareLeaf(door.type) ? 'both' : null);
-                if (!isBP && (door.handleStyle || _handleStyle) === 'riding' && doorStyle !== 'glass_mirror' && _bareSide !== 'both') {
+                if (!isBP && !_hasIntegralPull() && (door.handleStyle || _handleStyle) === 'riding' && doorStyle !== 'glass_mirror' && _bareSide !== 'both') {
                     // A bare leaf has no handle — slide the seam profile onto the other leaf's edge
                     const rx = door.type === 'double'
                         ? _doorOverlayCenterX + (_bareSide === 'left' ? 1 : _bareSide === 'right' ? -1 : 0) * (doorGap / 2 + 0.5)

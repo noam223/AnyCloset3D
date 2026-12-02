@@ -25,6 +25,7 @@ function _sheetType(t) {
     if (_pc() && typeof _pc().normalizeSheetType === 'function') return _pc().normalizeSheetType(t);
     var v = String(t || '').toLowerCase().trim();
     if (v === 'mdf' || v === 'sandwich') return v;
+    if (v === 'schleiflack') return 'sandwich';
     return 'melamine';
 }
 
@@ -88,6 +89,11 @@ function _activeBoardMaterial() {
         w = global.state.wings[global.state.activeWingIndex];
     }
     var bm = (w && w.boardMaterial) || (global.state && global.state.boardMaterial) || 'melamine';
+    // Schleiflack: sandwich carcass, painted MDF fronts
+    if (bm === 'schleiflack') {
+        var part = (global.state && global.state.activeColorPart) || 'materialBody';
+        return part === 'materialExternal' ? 'mdf' : 'sandwich';
+    }
     return _sheetType(bm);
 }
 

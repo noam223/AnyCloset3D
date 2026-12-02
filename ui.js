@@ -4784,7 +4784,7 @@ function _rebuildFCSplitDragHandle(fcRealSide, wingData, fc) {
         const colH = wd2.globalHeight || 240;
         const threshold = typeof getSplitThreshold === 'function'
             ? getSplitThreshold(wd2)
-            : ((wd2.boardMaterial || 'melamine') === 'sandwich' ? 240 : 270);
+            : (['sandwich', 'schleiflack'].indexOf(wd2.boardMaterial || 'melamine') >= 0 ? 240 : 270);
         let newSplitY = _dragStartSplitY - (e.clientY - _dragStartY) / _pxPerCm;
         // The board occupies splitY-t..splitY+t and must leave MIN_GAP to the carcass boards
         const minSplitY = plinthH + t + 2 * t + MIN_GAP;
@@ -11118,10 +11118,18 @@ function bindUI() {
 
     // Show/hide colors not available in sandwich board material
     window._updateSandwichColorVisibility = function() {
-        const isSandwich = state.boardMaterial === 'sandwich';
+        // Schleiflack (epoxy): sandwich carcass + painted MDF fronts in Tambour colours only
+        const isSchleiflack = state.boardMaterial === 'schleiflack';
+        const isSandwich = state.boardMaterial === 'sandwich' || isSchleiflack;
         // On the "חזיתות" (external fronts) tab, show ALL colors even in sandwich mode
         // because sandwich cabinet fronts are melamine and can use any melamine color
         const isExternalTab = state.activeColorPart === 'materialExternal';
+        const tambourOnly = isSchleiflack && isExternalTab;
+        document.body.classList.toggle('sl-tambour-only', tambourOnly);
+        document.querySelectorAll('.mat-item[data-sl-hidden]').forEach(el => {
+            el.removeAttribute('data-sl-hidden');
+            el.style.display = '';
+        });
 
         // Colors marked data-no-sandwich: hide on non-external tabs when sandwich is active;
         // show on ALL tabs when melamine is active, and also show on external tab even in sandwich mode
@@ -11132,6 +11140,25 @@ function bindUI() {
             const hideMdf = isMdf && el.getAttribute('data-no-mdf') === 'true';
             el.style.display = (hideSandwich || hideMdf) ? 'none' : '';
         });
+        if (tambourOnly) {
+            document.querySelectorAll('.mat-item').forEach(el => {
+                const b = el.querySelector('.material-btn');
+                if (!b || String(b.getAttribute('data-mat') || '').indexOf('tambour_') === 0) return;
+                el.setAttribute('data-sl-hidden', '1');
+                el.style.display = 'none';
+            });
+        }
+        if (isSchleiflack && String(state.materialExternal || '').indexOf('tambour_') !== 0
+            && typeof window._registerTambourMaterial === 'function') {
+            // Fronts must be a Tambour colour — default to Snow White
+            const key = window._registerTambourMaterial('OW201P', '#F5EFE1');
+            state.tambourPalette = state.tambourPalette || {};
+            state.tambourPalette[key] = { id: 'OW201P', hex: '#F5EFE1', name: 'Snow White' };
+            state.materialExternal = key;
+            if (state.wings && state.wings.center && typeof window._syncSideCabinetDoorMaterial === 'function') {
+                window._syncSideCabinetDoorMaterial(state.wings.center);
+            }
+        }
 
         // If sandwich is active and a no-sandwich color is currently selected on any part, reset it
         // Exception: materialExternal is allowed to keep any color (fronts are melamine in sandwich)
@@ -11156,11 +11183,14 @@ function bindUI() {
     document.getElementById('inp-board-mat').addEventListener('change', (e) => {
         state.boardMaterial = e.target.value; state.manualPrice = null;
         _updateSandwichColorVisibility();
+        window._syncBoardMatExtrasUI();
+        if (typeof window._syncTambourPaletteButton === 'function') window._syncTambourPaletteButton();
         if (window.StockMaterials && typeof window.StockMaterials.refresh === 'function') {
             window.StockMaterials.refresh();
         }
         checkSplits(); buildCabinet(); updateCameraView(); calculatePrice(); saveHistoryState();
     });
+    window._syncBoardMatExtrasUI();
 
     document.getElementById('inp-has-doors').addEventListener('change', (e) => {
         const val = e.target.checked;
@@ -16770,8 +16800,16 @@ const preview = (typeof window._captureCabinetPreviewImages === 'function')
             isFloatingShelf: _isFloatingShelfCart,
             floatingShelfThicknessMm: _isFloatingShelfCart ? _fsThickMmCart : undefined,
             isSpaceAppliance: state.presetId === 'space-appliance',
-            material: state.boardMaterial === 'mdf' ? 'MDF' : state.boardMaterial === 'melamine' ? 'מלמין' : "סנדביץ'",
-            handle: window._handleStyleLabel(state.handleStyle, state.handleVariant, state.handleType, state.ridingColor),
+            material: (state.boardMaterial === 'mdf' ? 'MDF'
+                : state.boardMaterial === 'melamine' ? 'מלמין'
+                : state.boardMaterial === 'schleiflack' ? "שלייפלאק (אפוקסי) — גוף סנדביץ', חזיתות MDF"
+                : "סנדביץ'")
+                + (state.outerShell && state.outerShell.enabled ? ' · מעטפת חיצונית צבועה' : '')
+                + (window.FrontDesign && window._wingAllowsFrontDesign(getWing()) && state.frontDesign && state.frontDesign.pattern && state.frontDesign.pattern !== 'none'
+                    ? ' · עיצוב חזית: ' + window.FrontDesign.patternLabel(state.frontDesign.pattern) : ''),
+            handle: (window.FrontDesign && window._wingAllowsFrontDesign(getWing()) && state.frontDesign && state.frontDesign.handle && state.frontDesign.handle !== 'none')
+                ? 'ידית אינטגרלית מחורצת — ' + window.FrontDesign.handleLabel(state.frontDesign.handle)
+                : window._handleStyleLabel(state.handleStyle, state.handleVariant, state.handleType, state.ridingColor),
             desk: deskInfo,
             deskDims: deskDimsInfo,
             colorBody: _colorKeyLabel(state.materialBody),
@@ -23851,3 +23889,65 @@ async function saveUserPricingConfig() {
         else alert('שגיאה בשמירה: ' + e.message);
     }
 }
+
+// ---- Board material extras: schleiflack note, outer shell, routed front design ----
+window._wingAllowsFrontDesign = function(w) {
+    const m = w && w.boardMaterial;
+    return m === 'mdf' || m === 'schleiflack';
+};
+
+window._syncBoardMatExtrasUI = function() {
+    const w = (typeof getWing === 'function') ? getWing() : null;
+    if (!w) return;
+    const show = function(id, on, disp) { const el = document.getElementById(id); if (el) el.style.display = on ? (disp || '') : 'none'; };
+    show('schleiflack-note', w.boardMaterial === 'schleiflack', 'block');
+
+    const sh = w.outerShell || {};
+    const setChk = function(id, v) { const el = document.getElementById(id); if (el) el.checked = !!v; };
+    setChk('inp-outer-shell', sh.enabled);
+    setChk('inp-outer-shell-left', sh.left !== false);
+    setChk('inp-outer-shell-right', sh.right !== false);
+    setChk('inp-outer-shell-top', sh.top !== false);
+    setChk('inp-outer-shell-bottom', !!sh.bottom);
+    show('outer-shell-sides', !!sh.enabled, 'flex');
+
+    const FD = window.FrontDesign;
+    const allowed = !!FD && window._wingAllowsFrontDesign(w);
+    show('front-design-row', allowed, 'block');
+    if (!FD) return;
+    const fill = function(id, list, val) {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        if (sel.options.length !== list.length) {
+            sel.innerHTML = list.map(function(o) { return '<option value="' + o.id + '">' + o.label + '</option>'; }).join('');
+        }
+        sel.value = val;
+    };
+    const fd = w.frontDesign || {};
+    fill('inp-front-pattern', FD.PATTERNS, fd.pattern || 'none');
+    fill('inp-front-handle', FD.HANDLES, fd.handle || 'none');
+};
+
+window.setOuterShell = function(patch) {
+    const w = (typeof getWing === 'function') ? getWing() : null;
+    if (!w) return;
+    w.outerShell = Object.assign({ enabled: false, left: true, right: true, top: true, bottom: false }, w.outerShell || {}, patch || {});
+    state.manualPrice = null;
+    window._syncBoardMatExtrasUI();
+    buildCabinet(); calculatePrice(); saveHistoryState();
+};
+
+window.setFrontDesign = function(patch) {
+    const w = (typeof getWing === 'function') ? getWing() : null;
+    if (!w) return;
+    const next = Object.assign({ pattern: 'none', handle: 'none' }, w.frontDesign || {}, patch || {});
+    // One design for the whole cabinet: every wing shares the fronts' look
+    Object.keys(state.wings || {}).forEach(function(k) {
+        const wing = state.wings[k];
+        if (wing && typeof wing === 'object' && Array.isArray(wing.columns)) wing.frontDesign = JSON.parse(JSON.stringify(next));
+    });
+    w.frontDesign = next;
+    state.manualPrice = null;
+    window._syncBoardMatExtrasUI();
+    buildCabinet(); calculatePrice(); saveHistoryState();
+};

@@ -154,6 +154,10 @@ function createWingData(overrides) {
         },
         sideCabinet: null,
         manualPrice: null,
+        // Painted double wall around the carcass (fronts end up flush inside it); boards use materialExternal
+        outerShell: { enabled: false, left: true, right: true, top: true, bottom: false },
+        // Routed front design (see front-design.js) — MDF fronts only (boardMaterial mdf | schleiflack)
+        frontDesign: { pattern: 'none', handle: 'none' },
         // ---- Bathroom cabinet data (enabled only when presetId === 'bathroom') ----
         bathroomStyle: 'standing',    // 'standing' | 'hanging'
         countertopType: 'integral',   // 'integral' | 'butcher26' | 'butcher40' | 'corian12'
@@ -439,7 +443,7 @@ const _wingFields = [
     'materialBackByType',
     'materialSideCabinet','materialTopPanel','glassTint',
     'activeColorPart','columns','desk','corner','fullCorner','sideCabinet','manualPrice','manualInstallPrice',
-    'slidingDoor'
+    'slidingDoor','outerShell','frontDesign'
 ];
 
 /** Column back types used in quick-edit + 3D + color tabs */
@@ -621,6 +625,7 @@ window.addWing = function(side) {
     newWing.hingeTypeId = center.hingeTypeId || 'std';
     newWing.plinthHeight = center.plinthHeight;
     newWing.boardMaterial = center.boardMaterial;
+    if (center.frontDesign) newWing.frontDesign = JSON.parse(JSON.stringify(center.frontDesign));
     newWing.materialBody = center.materialBody;
     newWing.materialInternal = center.materialInternal;
     newWing.materialExternal = center.materialExternal;
@@ -1177,6 +1182,7 @@ function _makeWing(widthCm, side) {
     w.thickness = c.thickness;
     w.plinthHeight = c.plinthHeight;
     w.boardMaterial = c.boardMaterial;
+    if (c.frontDesign) w.frontDesign = JSON.parse(JSON.stringify(c.frontDesign));
     w.materialBody = c.materialBody;
     w.materialInternal = c.materialInternal;
     w.materialExternal = c.materialExternal;
@@ -2034,6 +2040,7 @@ window.syncSidebarToWing = function() {
     setVal('inp-placement', w.placement || 'wall');
     if (typeof window._syncPlinthFrontStyleUI === 'function') window._syncPlinthFrontStyleUI();
     setVal('inp-board-mat', w.boardMaterial);
+    if (typeof window._syncBoardMatExtrasUI === 'function') window._syncBoardMatExtrasUI();
     setVal('inp-columns', w.columns.length);
     const valCols = document.getElementById('val-columns'); if (valCols) valCols.innerText = w.columns.length;
     // For sliding wardrobes: hide the column slider (columns are auto-managed = 1 per door)
@@ -3833,7 +3840,7 @@ function _materialAllowsExtendedMelamineHeight(materialKey) {
 function getSplitThreshold(wingData) {
     const w = wingData || (typeof getWing === 'function' ? getWing() : null);
     const mat = (w && w.boardMaterial) || state.boardMaterial || 'melamine';
-    if (mat === 'sandwich') return 240;
+    if (mat === 'sandwich' || mat === 'schleiflack') return 240;
     const bodyColor = w ? w.materialBody : state.materialBody;
     if (_materialAllowsExtendedMelamineHeight(bodyColor)) return 275;
     return 270;
