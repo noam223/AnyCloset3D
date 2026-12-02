@@ -5156,6 +5156,7 @@ window._doorHandleRoot = _doorHandleRoot;
 /** Restore a door mesh after hover preview — never leave shared materials translucent. */
 function _clearDoorHoverOpacity(mesh) {
     if (!_isDoorHoverTarget(mesh)) return;
+    if (mesh.userData) mesh.userData._doorHoverActive = false;
     if (mesh.userData && mesh.userData._doorHoverCloned) {
         const orig = mesh.userData._doorHoverOrigMat;
         if (orig) mesh.material = orig;
@@ -5177,8 +5178,24 @@ function _applyDoorHoverOpacity(mesh) {
         mesh.material = mesh.material.clone();
         mesh.userData._doorHoverCloned = true;
     }
+    if (mesh.userData) mesh.userData._doorHoverActive = true;
     mesh.material.transparent = true;
     mesh.material.opacity = 0.15;
+}
+
+/** Clear any active door hover transparency (e.g. before CNC / 3D export). */
+function _clearAllDoorHover() {
+    if (currentHoveredDoor) {
+        _clearDoorHoverOpacity(currentHoveredDoor);
+        currentHoveredDoor = null;
+    }
+    if (Array.isArray(doorMeshes)) {
+        doorMeshes.forEach(function(m) {
+            if (m && m.userData && (m.userData._doorHoverActive || m.userData._doorHoverCloned)) {
+                _clearDoorHoverOpacity(m);
+            }
+        });
+    }
 }
 
 /** Reset shared library materials that were left translucent (e.g. after rebuild mid-hover). */
@@ -5204,6 +5221,7 @@ function _resetSharedMaterialOpacity() {
 }
 
 window._clearDoorHoverOpacity = _clearDoorHoverOpacity;
+window._clearAllDoorHover = _clearAllDoorHover;
 window._applyDoorHoverOpacity = _applyDoorHoverOpacity;
 window._resetSharedMaterialOpacity = _resetSharedMaterialOpacity;
 window._pickDoorHoverMesh = _pickDoorHoverMesh;

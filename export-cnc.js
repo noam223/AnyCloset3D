@@ -180,10 +180,13 @@
     }
     /** Only boards finished in a library colour are wood; hardware, glass and mirrors use their own materials. */
     function _woodKey(lib, mesh, mat) {
+        const ud = mesh && mesh.userData;
+        if (ud && ud._doorHoverCloned && ud._doorHoverOrigMat) mat = ud._doorHoverOrigMat;
         if (!mat) return null;
         const direct = lib.byObj.get(mat);
         if (direct) return { key: direct };
-        if ((mat.transparent && (mat.opacity == null ? 1 : mat.opacity) < 0.9) || (mat.metalness || 0) > 0.6) return null;
+        const isHoverFade = !!(ud && ud._doorHoverActive);
+        if ((!isHoverFade && mat.transparent && (mat.opacity == null ? 1 : mat.opacity) < 0.9) || (mat.metalness || 0) > 0.6) return null;
         const cand = lib.bySig.get(_sig(mat));
         if (cand) return { key: cand.find(function(k) { return lib.pref.has(k); }) || cand[0] };
         // Re-tinted clone of a library colour (e.g. grooved bathroom fronts)
@@ -377,6 +380,7 @@
 
     function _collect(cfg) {
         cfg = cfg || {};
+        if (typeof window._clearAllDoorHover === 'function') window._clearAllDoorHover();
         const parts = (X3().collect ? X3().collect() : []);
         const lib = _materialIndex();
         const UP = V3(0, 1, 0);
@@ -1364,11 +1368,26 @@
                 });
             }
             // Routing is laid on the final cut size, on the outer face (hinge cups stay on the inner one)
-            let designLabel = '';
+            let designLabel = '', fdPose = null;
             if (design && _frontDesignOps(p)) {
                 designLabel = window.FrontDesign.label(p.frontDesign) || '';
                 p.notes.push('חזית מעוצבת: ' + designLabel);
                 if (faceA === _sgn(p.front.dot(n))) p.notes.push('פנים A = הצד החיצוני של החזית (ניתוב הדוגמה)');
+                const fDir = p.front;
+                const rDir = V3(0, 0, 0).crossVectors(UP, fDir).normalize();
+                const ivR = _iv(p, rDir), ivUp = _iv(p, UP), outer = _iv(p, fDir)[1];
+                const orig = _pt(rDir, ivR[0], UP, ivUp[0], fDir, outer);
+                fdPose = {
+                    spec: p.frontDesign,
+                    openSide: _frontOpenSide(p),
+                    tile: p.frontTile || null,
+                    w: (ivR[1] - ivR[0]) / 10,
+                    h: (ivUp[1] - ivUp[0]) / 10,
+                    o: [orig.x / 10, orig.y / 10, orig.z / 10],
+                    r: [rDir.x, rDir.y, rDir.z],
+                    u: [UP.x, UP.y, UP.z],
+                    f: [fDir.x, fDir.y, fDir.z]
+                };
             }
             const sheetType = _sheetTypeOf(p);
 
@@ -1396,7 +1415,8 @@
                 poses: [{
                     c: [p.c.x, p.c.y, p.c.z],
                     ax: p.ax.map(function(a) { return [a.x, a.y, a.z]; }),
-                    half: p.half.slice()
+                    half: p.half.slice(),
+                    fd: fdPose
                 }],
                 hinges: []
             };
@@ -2790,20 +2810,35 @@
             });
         });
     }
+    function _clearFrontPreviews(v) {
+        if (!v || !v.frontPreviews) return;
+        v.frontPreviews.forEach(function(g) {
+            g.traverse(function(c) {
+                if (c.geometry) c.geometry.dispose();
+                if (c.material && c.material !== v.mats.door) {
+                    if (Array.isArray(c.material)) c.material.forEach(function(m) { if (m && m !== v.mats.door) m.dispose(); });
+                    else c.material.dispose();
+                }
+            });
+        });
+        v.frontPreviews = [];
+    }
     function _sync3d() {
         _mount3d();
         const v = UI.view;
         if (!v || !UI.result) return;
         const token = UI.result.panels.map(function(r) {
-            return r.id + ':' + (r.poses || []).map(function(p) { return p.c.map(function(n) { return Math.round(n); }).join(','); }).join(';') +
+            return r.id + ':' + (r.design || '') + ':' + (r.poses || []).map(function(p) { return p.c.map(function(n) { return Math.round(n); }).join(','); }).join(';') +
                 '#' + (r.hinges || []).map(function(h) { return h.map(function(n) { return Math.round(n); }).join(','); }).join(';');
         }).join('|');
         if (token !== v.token) {
             const refit = !v.token;
             v.token = token;
             _clearAnno(v);
+            _clearFrontPreviews(v);
             while (v.group.children.length) v.group.remove(v.group.children[0]);
             v.meshes = [];
+            v.frontPreviews = [];
             if (v.boxGeo) v.boxGeo.dispose();
             if (v.edgeGeo) v.edgeGeo.dispose();
             const geo = new THREE.BoxGeometry(1, 1, 1);
@@ -2828,6 +2863,23 @@
                     mesh.add(edge);
                     v.group.add(mesh);
                     v.meshes.push(mesh);
+                    if (pose.fd && window.FrontDesign && typeof window.FrontDesign.buildPreview === 'function') {
+                        try {
+                            const fd = pose.fd;
+                            const prev = window.FrontDesign.buildPreview(THREE, fd.spec, fd.w, fd.h,
+                                { openSide: fd.openSide, tile: fd.tile || undefined }, v.mats.door);
+                            const fm = new THREE.Matrix4().makeBasis(
+                                new THREE.Vector3(fd.r[0], fd.r[1], fd.r[2]),
+                                new THREE.Vector3(fd.u[0], fd.u[1], fd.u[2]),
+                                new THREE.Vector3(fd.f[0], fd.f[1], fd.f[2])
+                            ).setPosition(fd.o[0], fd.o[1], fd.o[2]);
+                            prev.matrix.copy(fm);
+                            prev.matrixAutoUpdate = false;
+                            prev.userData.door = r.code === 'DOOR';
+                            v.group.add(prev);
+                            v.frontPreviews.push(prev);
+                        } catch (e) { console.warn('[cnc 3d frontDesign]', e); }
+                    }
                 });
             });
             _add3dAnno(v);
@@ -2840,6 +2892,7 @@
         const v = UI.view;
         if (!v) return;
         v.meshes.forEach(function(mesh) { mesh.visible = !(UI.hideDoors && mesh.userData.door); });
+        (v.frontPreviews || []).forEach(function(g) { g.visible = !(UI.hideDoors && g.userData.door); });
         const btn = document.getElementById('cnc-3d-doors');
         if (!btn) return;
         btn.innerHTML = '<i class="fa-solid fa-door-open" style="margin-left:6px;"></i>' + (UI.hideDoors ? 'הצג דלתות' : 'הסתר דלתות');
@@ -2858,6 +2911,7 @@
         const v = UI.view;
         if (!v) return;
         _clearAnno(v);
+        _clearFrontPreviews(v);
         if (v.raf) cancelAnimationFrame(v.raf);
         if (v.ro) v.ro.disconnect();
         if (v.boxGeo) v.boxGeo.dispose();
