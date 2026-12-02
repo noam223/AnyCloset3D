@@ -497,70 +497,424 @@
         };
     }
 
-    function _ribbonGeo(THREE, items, zVal, widthScale) {
-        const pos = [];
-        items.forEach(function(gr) {
-            const pts = gr.closed ? gr.pts.concat([gr.pts[0]]) : gr.pts;
-            const hw = (gr.width / 20) * (widthScale || 1);
-            for (let i = 0; i + 1 < pts.length; i++) {
-                const ax = pts[i][0] / 10, ay = pts[i][1] / 10, bx = pts[i + 1][0] / 10, by = pts[i + 1][1] / 10;
-                const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
-                if (L < 1e-6) continue;
-                // Extend each segment by half a width so polyline joints stay closed
-                const ux = dx / L, uy = dy / L, nx = -uy * hw, ny = ux * hw, ex = ux * hw, ey = uy * hw;
-                const p0 = [ax - ex + nx, ay - ey + ny], p1 = [ax - ex - nx, ay - ey - ny];
-                const p2 = [bx + ex - nx, by + ey - ny], p3 = [bx + ex + nx, by + ey + ny];
-                pos.push(p0[0], p0[1], zVal, p1[0], p1[1], zVal, p2[0], p2[1], zVal,
-                         p0[0], p0[1], zVal, p2[0], p2[1], zVal, p3[0], p3[1], zVal);
+    // ---------- 3D preview: the cuts are real geometry below the outer face ----------
+    // Preview space is cm, origin at the front's bottom-left corner, z = 0 on the outer face, -z into the board.
+    // The board itself is a solid box whose face would hide anything below it, so the cut shader keeps each
+    // fragment's true position for lighting but writes the depth of the point where its view ray crosses the face:
+    // the cut wins over the face exactly where it is seen through it, and anything in front of the door still hides it.
+    // Back faces of the cut walls are drawn as the surface they were cut from (lip colour, lit with the face normal),
+    // which is what the lip of a real cut hides. Fragments seen through the face outside the board are dropped.
+    const CUT_LIP = 0.04;           // cm: small round-over on every cut edge, catches the light
+    const SURF_FLOOR_C = 0.96;      // shade of a wide pocketed field (capsule_beaded) relative to the paint
+    const HANDLE_FLOOR_C = 0.74;    // shade of a deep handle recess floor
+
+    const _CUT_VERT = [
+        '#include <project_vertex>',
+        'vFdL = transformed;',
+        '{',
+        '\tvec3 fdC0 = modelViewMatrix[0].xyz, fdC1 = modelViewMatrix[1].xyz, fdC2 = modelViewMatrix[2].xyz, fdT = modelViewMatrix[3].xyz;',
+        '\tvec3 fdS = vec3(dot(fdC0, fdC0), dot(fdC1, fdC1), dot(fdC2, fdC2));',
+        '\tbool fdOrtho = projectionMatrix[3][3] > 0.5;',
+        '\tvec3 fdCam = -vec3(dot(fdC0, fdT), dot(fdC1, fdT), dot(fdC2, fdT)) / fdS;',
+        '\tvec3 fdDir = -vec3(fdC0.z, fdC1.z, fdC2.z) / fdS;',
+        '\tvFdRay = fdOrtho ? fdDir : transformed - fdCam;',
+        '\tif ((fdOrtho || fdCam.z > 0.0) && vFdRay.z < -1e-6) {',
+        '\t\tvec4 fdClip = projectionMatrix * modelViewMatrix * vec4(transformed - vFdRay * (transformed.z / vFdRay.z), 1.0);',
+        '\t\tif (fdClip.w > 0.0) gl_Position.z = clamp(fdClip.z / fdClip.w, -1.0, 1.0) * gl_Position.w;',
+        '\t}',
+        '}'
+    ].join('\n');
+    const _CUT_WORLDPOS = [
+        '#include <worldpos_vertex>',
+        '#ifdef USE_SHADOWMAP',
+        '\tworldPosition = modelMatrix * vec4(transformed.xy, 0.0, 1.0);',
+        '#endif'
+    ].join('\n');
+    const _CUT_FRAG = [
+        '{',
+        '\tif (vFdRay.z > -1e-6) discard;',
+        '\tvec2 fdHit = vFdL.xy - vFdRay.xy * (vFdL.z / vFdRay.z);',
+        '\tif (fdHit.x < -0.02 || fdHit.y < -0.02 || fdHit.x > fdSize.x + 0.02 || fdHit.y > fdSize.y + 0.02) discard;',
+        '}',
+        '#include <clipping_planes_fragment>'
+    ].join('\n');
+
+    // Painted-board material for the cuts: the door's own material, shaded per vertex
+    function _cutMaterial(THREE, baseMat, wCm, hCm, side, offset, envK) {
+        const m = (baseMat && !Array.isArray(baseMat) && baseMat.isMeshStandardMaterial && typeof baseMat.clone === 'function')
+            ? baseMat.clone()
+            : new THREE.MeshStandardMaterial({ color: (baseMat && baseMat.color) ? baseMat.color : 0xdddddd, roughness: 0.8, metalness: 0 });
+        m.vertexColors = true;
+        m.side = side;
+        m.transparent = false;
+        m.opacity = 1;
+        m.polygonOffset = true;
+        m.polygonOffsetFactor = -offset;
+        m.polygonOffsetUnits = -offset;
+        if (envK != null && typeof m.envMapIntensity === 'number') m.envMapIntensity *= envK;
+        const sizeU = { value: new THREE.Vector2(wCm, hCm) };
+        m.onBeforeCompile = function(sh) {
+            sh.uniforms.fdSize = sizeU;
+            sh.vertexShader = 'varying vec3 vFdL;\nvarying vec3 vFdRay;\n' + sh.vertexShader
+                .replace('#include <project_vertex>', _CUT_VERT)
+                .replace('#include <worldpos_vertex>', _CUT_WORLDPOS);
+            sh.fragmentShader = 'uniform vec2 fdSize;\nvarying vec3 vFdL;\nvarying vec3 vFdRay;\n' + sh.fragmentShader
+                .replace('#include <clipping_planes_fragment>', _CUT_FRAG);
+        };
+        return m;
+    }
+
+    // Geometry accumulator: position / normal / shade (c) / occluder shade (oc) / uv (front-relative, like the box face)
+    function _cutBuf(wCm, hCm) { return { p: [], n: [], c: [], oc: [], uv: [], ix: [], W: wCm, H: hCm }; }
+
+    function _cutVert(b, x, y, z, nx, ny, nz, c, oc) {
+        const l = Math.hypot(nx, ny, nz) || 1;
+        b.p.push(x, y, z);
+        b.n.push(nx / l, ny / l, nz / l);
+        b.c.push(c);
+        b.oc.push(oc);
+        b.uv.push(x / b.W, y / b.H);
+        return b.p.length / 3 - 1;
+    }
+
+    // Wind every triangle so its front side faces along its vertex normals (into the cut / up out of the floor)
+    function _cutTri(b, i0, i1, i2) {
+        const p = b.p, n = b.n;
+        const ax = p[3 * i1] - p[3 * i0], ay = p[3 * i1 + 1] - p[3 * i0 + 1], az = p[3 * i1 + 2] - p[3 * i0 + 2];
+        const bx = p[3 * i2] - p[3 * i0], by = p[3 * i2 + 1] - p[3 * i0 + 1], bz = p[3 * i2 + 2] - p[3 * i0 + 2];
+        const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+        if (Math.hypot(cx, cy, cz) < 1e-9) return;
+        const sx = n[3 * i0] + n[3 * i1] + n[3 * i2], sy = n[3 * i0 + 1] + n[3 * i1 + 1] + n[3 * i2 + 1], sz = n[3 * i0 + 2] + n[3 * i1 + 2] + n[3 * i2 + 2];
+        if (cx * sx + cy * sy + cz * sz >= 0) b.ix.push(i0, i1, i2);
+        else b.ix.push(i0, i2, i1);
+    }
+
+    function _cutQuad(b, a, c, d, e) { _cutTri(b, a, c, d); _cutTri(b, a, d, e); }
+
+    // Sweep a cross-section along a path. Profile points: { o (along the path's left normal), z, no, nz, c, oc }
+    function _cutSweep(b, path, closed, prof) {
+        const n = path.length;
+        if (n < 2) return;
+        const rows = [];
+        for (let i = 0; i < n; i++) {
+            const prev = i > 0 ? path[i - 1] : (closed ? path[n - 1] : null);
+            const next = i < n - 1 ? path[i + 1] : (closed ? path[0] : null);
+            const unitN = function(a, c) {
+                const dx = c[0] - a[0], dy = c[1] - a[1], L = Math.hypot(dx, dy) || 1;
+                return [-dy / L, dx / L];
+            };
+            const nIn = prev ? unitN(prev, path[i]) : null, nOut = next ? unitN(path[i], next) : null;
+            const ref = nOut || nIn;
+            let m = (nIn && nOut) ? [nIn[0] + nOut[0], nIn[1] + nOut[1]] : ref;
+            let ml = Math.hypot(m[0], m[1]);
+            if (ml < 1e-6) { m = ref; ml = 1; }
+            m = [m[0] / ml, m[1] / ml];
+            const sc = 1 / Math.max(0.35, m[0] * ref[0] + m[1] * ref[1]);
+            const x = path[i][0], y = path[i][1];
+            rows.push(prof.map(function(q) {
+                return _cutVert(b, x + m[0] * q.o * sc, y + m[1] * q.o * sc, q.z, m[0] * q.no, m[1] * q.no, q.nz, q.c, q.oc);
+            }));
+        }
+        const segs = closed ? n : n - 1;
+        for (let i = 0; i < segs; i++) {
+            const r0 = rows[i], r1 = rows[(i + 1) % n];
+            for (let j = 0; j + 1 < prof.length; j++) _cutQuad(b, r0[j], r1[j], r1[j + 1], r0[j + 1]);
+        }
+    }
+
+    // Round end of a stopped groove: the half profile (lip → centre) turned half a circle around the end point.
+    // u = outward direction along the groove, nL = the groove's left normal at that end.
+    function _cutCap(b, end, u, nL, half) {
+        const K = 10, rows = [];
+        for (let k = 0; k <= K; k++) {
+            const phi = -Math.PI / 2 + Math.PI * k / K;
+            const vx = u[0] * Math.cos(phi) + nL[0] * Math.sin(phi), vy = u[1] * Math.cos(phi) + nL[1] * Math.sin(phi);
+            rows.push(half.map(function(q) {
+                return _cutVert(b, end[0] + vx * q.o, end[1] + vy * q.o, q.z, vx * q.no, vy * q.no, q.nz, q.c, q.oc);
+            }));
+        }
+        for (let k = 0; k < K; k++) {
+            for (let j = 0; j + 1 < half.length; j++) _cutQuad(b, rows[k][j], rows[k + 1][j], rows[k + 1][j + 1], rows[k][j + 1]);
+        }
+    }
+
+    // Groove cross-section (round-nose tool): lip round-over, straight wall, cove into the floor.
+    // Returns { half: left lip → centre, full: left lip → right lip }. z0 = level of the surface it is cut from.
+    function _grooveProfile(hw, d, z0, hostC) {
+        const lip = Math.min(CUT_LIP, d * 0.3, hw * 0.3);
+        const r = Math.max(0.01, Math.min(hw, d - lip));
+        const shade = function(z) {
+            const f = Math.max(0, Math.min(1, (z0 - z) / d));
+            return hostC * (1 - 0.42 * Math.pow(f, 0.8));
+        };
+        const half = [{ o: hw + lip, z: z0, no: 0, nz: 1 }];
+        for (let k = 1; k <= 2; k++) {
+            const a = Math.PI / 2 + (Math.PI / 2) * k / 2;
+            half.push({ o: hw + lip + lip * Math.cos(a), z: z0 - lip + lip * Math.sin(a), no: Math.cos(a), nz: Math.sin(a) });
+        }
+        if (d - r > lip + 1e-4) half.push({ o: hw, z: z0 - d + r, no: -1, nz: 0 });
+        for (let k = 1; k <= 5; k++) {
+            const a = -(Math.PI / 2) * k / 5;
+            half.push({ o: hw - r + r * Math.cos(a), z: z0 - d + r + r * Math.sin(a), no: -Math.cos(a), nz: -Math.sin(a) });
+        }
+        if (hw - r > 1e-4) half.push({ o: 0, z: z0 - d, no: 0, nz: 1 });
+        half.forEach(function(q) { q.c = shade(q.z); q.oc = hostC; });
+        const right = half.filter(function(q) { return q.o > 1e-6; }).reverse().map(function(q) {
+            return { o: -q.o, z: q.z, no: -q.no, nz: q.nz, c: q.c, oc: q.oc };
+        });
+        return { half: half, full: half.concat(right) };
+    }
+
+    // Pocket wall cross-section along the inward normal: lip round-over, wall, corner cove, shaded skirt on the floor
+    function _pocketProfile(d, wallC, floorC) {
+        const lip = Math.min(CUT_LIP + 0.01, d * 0.3);
+        const rc = Math.max(0.01, Math.min(0.25, d * 0.4, d - lip));
+        const skirt = Math.min(0.5, d);
+        const shade = function(z) { return 1 - (1 - wallC) * Math.pow(Math.max(0, Math.min(1, -z / d)), 0.8); };
+        const out = [{ o: -lip, z: 0, no: 0, nz: 1 }];
+        for (let k = 1; k <= 2; k++) {
+            const a = (Math.PI / 2) * (1 - k / 2);
+            out.push({ o: -lip + lip * Math.cos(a), z: -lip + lip * Math.sin(a), no: Math.cos(a), nz: Math.sin(a) });
+        }
+        if (d - rc > lip + 1e-4) out.push({ o: 0, z: -d + rc, no: 1, nz: 0 });
+        for (let k = 1; k <= 4; k++) {
+            const a = Math.PI + (Math.PI / 2) * k / 4;
+            out.push({ o: rc + rc * Math.cos(a), z: -d + rc + rc * Math.sin(a), no: -Math.cos(a), nz: -Math.sin(a) });
+        }
+        out.forEach(function(q) { q.c = shade(q.z); q.oc = 1; });
+        out.push({ o: rc + skirt, z: -d, no: 0, nz: 1, c: floorC, oc: 1 });
+        return out;
+    }
+
+    function _dedupe(pts, closed) {
+        const out = [];
+        pts.forEach(function(p) {
+            const q = out[out.length - 1];
+            if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-3) out.push(p);
+        });
+        if (closed && out.length > 2 && Math.hypot(out[0][0] - out[out.length - 1][0], out[0][1] - out[out.length - 1][1]) <= 1e-3) out.pop();
+        return out;
+    }
+
+    function _signedArea(pts) {
+        let a = 0;
+        for (let i = 0; i < pts.length; i++) {
+            const p = pts[i], q = pts[(i + 1) % pts.length];
+            a += p[0] * q[1] - q[0] * p[1];
+        }
+        return a / 2;
+    }
+
+    function _inPoly(p, poly) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const a = poly[i], c = poly[j];
+            if ((a[1] > p[1]) !== (c[1] > p[1]) && p[0] < (c[0] - a[0]) * (p[1] - a[1]) / (c[1] - a[1]) + a[0]) inside = !inside;
+        }
+        return inside;
+    }
+
+    function _distToPath(p, pts, closed) {
+        let best = Infinity;
+        const n = closed ? pts.length : pts.length - 1;
+        for (let i = 0; i < n; i++) {
+            const a = pts[i], c = pts[(i + 1) % pts.length];
+            const dx = c[0] - a[0], dy = c[1] - a[1], L2 = dx * dx + dy * dy;
+            const t = L2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)) : 0;
+            best = Math.min(best, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy));
+        }
+        return best;
+    }
+
+    // Parts of a groove path that lie outside every polygon (a deep handle recess removes the groove inside it)
+    function _pathOutside(pts, closed, polys) {
+        if (!polys.length) return [{ pts: pts, closed: closed }];
+        const path = closed ? pts.concat([pts[0]]) : pts;
+        const out = [];
+        let cur = null, cutAny = false, firstKept = false;
+        for (let i = 0; i + 1 < path.length; i++) {
+            const a = path[i], b = path[i + 1], rx = b[0] - a[0], ry = b[1] - a[1];
+            const ts = [0, 1];
+            polys.forEach(function(poly) {
+                for (let k = 0; k < poly.length; k++) {
+                    const c = poly[k], d = poly[(k + 1) % poly.length], sx = d[0] - c[0], sy = d[1] - c[1];
+                    const den = rx * sy - ry * sx;
+                    if (Math.abs(den) < 1e-12) continue;
+                    const qx = c[0] - a[0], qy = c[1] - a[1];
+                    const t = (qx * sy - qy * sx) / den, u = (qx * ry - qy * rx) / den;
+                    if (t > 0 && t < 1 && u >= 0 && u <= 1) ts.push(t);
+                }
+            });
+            ts.sort(function(x, y) { return x - y; });
+            const at = function(t) { return [a[0] + rx * t, a[1] + ry * t]; };
+            for (let k = 0; k + 1 < ts.length; k++) {
+                if (ts[k + 1] - ts[k] < 1e-9) continue;
+                const mid = at((ts[k] + ts[k + 1]) / 2);
+                if (polys.some(function(poly) { return _inPoly(mid, poly); })) {
+                    cutAny = true;
+                    if (cur) { out.push(cur); cur = null; }
+                    continue;
+                }
+                if (i === 0 && ts[k] === 0) firstKept = true;
+                if (!cur) cur = [at(ts[k])];
+                cur.push(at(ts[k + 1]));
             }
+        }
+        if (!cutAny) return [{ pts: pts, closed: closed }];
+        // A loop cut open somewhere: its last and first runs meet at the loop's start point
+        if (closed && cur && firstKept && out.length) out[0] = cur.concat(out[0].slice(1));
+        else if (cur) out.push(cur);
+        return out.map(function(p) { return { pts: _dedupe(p, false), closed: false }; })
+            .filter(function(p) { return p.pts.length >= 2; });
+    }
+
+    // Wall runs of a pocket: edges on the board edge or shared with a neighbouring pocket get no wall
+    function _pocketWallRuns(pk, idx, pockets, wCm, hCm) {
+        const pts = pk.pts, n = pts.length, keep = [];
+        for (let i = 0; i < n; i++) {
+            const a = pts[i], b = pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+            if (L < 1e-4) { keep.push(false); continue; }
+            const probe = [(a[0] + b[0]) / 2 + (dy / L) * 0.05, (a[1] + b[1]) / 2 - (dx / L) * 0.05];
+            let k = probe[0] > 0 && probe[0] < wCm && probe[1] > 0 && probe[1] < hCm;
+            for (let j = 0; k && j < pockets.length; j++) {
+                if (j !== idx && pockets[j].d >= pk.d - 1e-6 && _inPoly(probe, pockets[j].pts)) k = false;
+            }
+            keep.push(k);
+        }
+        const start = keep.indexOf(false);
+        if (start < 0) return [{ pts: pts, closed: true }];
+        const runs = [];
+        let cur = null;
+        for (let s = 1; s <= n; s++) {
+            const i = (start + s) % n;
+            if (keep[i]) {
+                if (!cur) cur = [pts[i]];
+                cur.push(pts[(i + 1) % n]);
+            } else if (cur) { runs.push(cur); cur = null; }
+        }
+        if (cur) runs.push(cur);
+        return runs.map(function(r) { return { pts: r, closed: false }; });
+    }
+
+    function _pocketFloor(THREE, b, pk, floorC) {
+        const pts = _dedupe(pk.pts.map(function(p) {
+            return [Math.max(0, Math.min(b.W, p[0])), Math.max(0, Math.min(b.H, p[1]))];
+        }), true);
+        if (pts.length < 3 || Math.abs(_signedArea(pts)) < 1e-4) return;
+        const faces = THREE.ShapeUtils.triangulateShape(pts.map(function(p) { return new THREE.Vector2(p[0], p[1]); }), []);
+        const ids = pts.map(function(p) { return _cutVert(b, p[0], p[1], -pk.d, 0, 0, 1, floorC, floorC); });
+        faces.forEach(function(f) { _cutTri(b, ids[f[0]], ids[f[1]], ids[f[2]]); });
+    }
+
+    // occluder: same triangles, face normal (flipped by BackSide), shaded as the surface the cut was made in
+    function _cutGeo(THREE, bufs, occluder) {
+        const p = [], n = [], c = [], uv = [], ix = [];
+        let base = 0;
+        bufs.forEach(function(b) {
+            for (let t = 0; t < b.ix.length; t += 3) {
+                const i0 = b.ix[t], i1 = b.ix[t + 1], i2 = b.ix[t + 2];
+                // Floors and flat lips face any viewer in front of the door, so they never act as an occluder
+                if (occluder && b.n[3 * i0 + 2] + b.n[3 * i1 + 2] + b.n[3 * i2 + 2] > 2.85) continue;
+                ix.push(i0 + base, i1 + base, i2 + base);
+            }
+            for (let i = 0; i < b.p.length; i++) p.push(b.p[i]);
+            for (let i = 0; i < b.uv.length; i++) uv.push(b.uv[i]);
+            const nv = b.p.length / 3;
+            for (let i = 0; i < nv; i++) {
+                if (occluder) n.push(0, 0, -1); else n.push(b.n[3 * i], b.n[3 * i + 1], b.n[3 * i + 2]);
+                const k = occluder ? b.oc[i] : b.c[i];
+                c.push(k, k, k);
+            }
+            base += nv;
         });
         const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        geo.computeVertexNormals();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        geo.setIndex(ix);
         return geo;
     }
 
     /**
      * 3D preview of the routing on a front (Three.js). Returns a Group whose local origin is the front's
-     * bottom-left corner on its outer face (engine cm). Pass the front's base material to tint the cuts.
+     * bottom-left corner on its outer face (engine cm). Pass the front's base material: the cuts use its paint.
+     * Raised reliefs (capsule_beaded rim) need no geometry: the rim is the uncut face between its pockets.
      */
     function buildPreview(THREE, spec, wCm, hCm, opts, baseMat) {
         const g = new THREE.Group();
         const o = ops(spec, wCm * 10, hCm * 10, opts);
-        if (!o.grooves.length && !o.pockets.length && !(o.reliefs && o.reliefs.length)) return g;
-        const tint = function(k) {
-            const m = new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.85, metalness: 0 });
-            if (baseMat && baseMat.color) m.color.copy(baseMat.color).multiplyScalar(k);
-            m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
-            return m;
-        };
-        const Z = 0.03;
-        // Surface pockets (shallow field pocketing for raised rim) sit underneath grooves
-        o.pockets.forEach(function(pk) {
-            const shape = new THREE.Shape(pk.pts.map(function(p) {
-                return new THREE.Vector2(Math.max(0, Math.min(wCm, p[0] / 10)), Math.max(0, Math.min(hCm, p[1] / 10)));
-            }));
-            const isSurf = !!pk.surface;
-            const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), tint(isSurf ? 0.91 : 0.45));
-            m.material.side = THREE.DoubleSide;
-            m.position.z = isSurf ? (Z - 0.008) : (Z + 0.008);
-            g.add(m);
+        if (!o.grooves.length && !o.pockets.length) return g;
+        const toCm = function(pts) { return pts.map(function(p) { return [p[0] / 10, p[1] / 10]; }); };
+        // Surface pockets (wide shallow fields) and handle recesses (deep, may sit inside a field) stay on separate layers
+        const floorsS = _cutBuf(wCm, hCm), wallsS = _cutBuf(wCm, hCm);
+        const floorsH = _cutBuf(wCm, hCm), wallsH = _cutBuf(wCm, hCm), cuts = _cutBuf(wCm, hCm);
+
+        const pockets = o.pockets.map(function(pk) {
+            let pts = _dedupe(toCm(pk.pts), true);
+            if (_signedArea(pts) < 0) pts = pts.slice().reverse();
+            return { pts: pts, d: pk.depth / 10, surface: !!pk.surface };
+        }).filter(function(pk) { return pk.pts.length >= 3 && pk.d > 0 && Math.abs(_signedArea(pk.pts)) > 1e-3; });
+        pockets.forEach(function(pk, i) {
+            const floorC = pk.surface ? SURF_FLOOR_C : HANDLE_FLOOR_C;
+            _pocketFloor(THREE, pk.surface ? floorsS : floorsH, pk, floorC);
+            const prof = _pocketProfile(pk.d, pk.surface ? 0.8 : 0.6, floorC);
+            _pocketWallRuns(pk, i, pockets, wCm, hCm).forEach(function(run) {
+                _cutSweep(pk.surface ? wallsS : wallsH, run.pts, run.closed, prof);
+            });
         });
-        if (o.grooves.length) {
-            const mat = tint(0.62);
-            mat.side = THREE.DoubleSide;
-            g.add(new THREE.Mesh(_ribbonGeo(THREE, o.grooves, Z, 1), mat));
-        }
-        // Raised rim strips (e.g. capsule_beaded): shadow halo + proud bright bead
-        if (o.reliefs && o.reliefs.length) {
-            const shadowMat = tint(0.68);
-            shadowMat.side = THREE.DoubleSide;
-            g.add(new THREE.Mesh(_ribbonGeo(THREE, o.reliefs, Z + 0.04, 1.28), shadowMat));
-            const rimMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0 });
-            if (baseMat && baseMat.color) rimMat.color.copy(baseMat.color).lerp(new THREE.Color(0xffffff), 0.18);
-            rimMat.side = THREE.DoubleSide;
-            g.add(new THREE.Mesh(_ribbonGeo(THREE, o.reliefs, Z + 0.16, 1), rimMat));
-        }
+
+        const surf = pockets.filter(function(pk) { return pk.surface; });
+        const handles = pockets.filter(function(pk) { return !pk.surface; }).map(function(pk) { return pk.pts; });
+        const pieces = [];
+        o.grooves.forEach(function(gr) {
+            const pts = _dedupe(toCm(gr.pts), gr.closed);
+            if (pts.length < 2) return;
+            const k = Math.floor((pts.length - 1) / 2), q = pts[k], r = pts[(k + 1) % pts.length];
+            const mid = [(q[0] + r[0]) / 2, (q[1] + r[1]) / 2];
+            let host = 0;
+            surf.forEach(function(pk) { if (_inPoly(mid, pk.pts)) host = Math.max(host, pk.d); });
+            const d = gr.depth / 10 - host;
+            if (d < 0.02) return;
+            _pathOutside(pts, gr.closed, handles).forEach(function(pc) {
+                pieces.push({ pts: pc.pts, closed: pc.closed, hw: gr.width / 20, d: d, host: host });
+            });
+        });
+        const capWanted = function(p, self) {
+            if (p[0] < 0.05 || p[1] < 0.05 || p[0] > wCm - 0.05 || p[1] > hCm - 0.05) return false;
+            if (handles.some(function(poly) { return _inPoly(p, poly) || _distToPath(p, poly, true) < 0.05; })) return false;
+            return !pieces.some(function(pc, j) { return j !== self && _distToPath(p, pc.pts, pc.closed) < pc.hw + 0.05; });
+        };
+        pieces.forEach(function(pc, i) {
+            const prof = _grooveProfile(pc.hw, pc.d, -pc.host, pc.host > 0 ? SURF_FLOOR_C : 1);
+            _cutSweep(cuts, pc.pts, pc.closed, prof.full);
+            if (pc.closed) return;
+            const n = pc.pts.length;
+            [[pc.pts[0], pc.pts[1], -1], [pc.pts[n - 1], pc.pts[n - 2], 1]].forEach(function(e) {
+                if (!capWanted(e[0], i)) return;
+                const dx = e[0][0] - e[1][0], dy = e[0][1] - e[1][1], L = Math.hypot(dx, dy) || 1;
+                const u = [dx / L, dy / L];
+                // groove direction at this end, for its left normal
+                const dir = e[2] > 0 ? u : [-u[0], -u[1]];
+                _cutCap(cuts, e[0], u, [-dir[1], dir[0]], prof.half);
+            });
+        });
+
+        const add = function(bufs, side, offset, envK, occluder) {
+            const geo = _cutGeo(THREE, bufs, occluder);
+            if (!geo.index || !geo.index.count) { geo.dispose(); return; }
+            const m = new THREE.Mesh(geo, _cutMaterial(THREE, baseMat, wCm, hCm, side, offset, envK));
+            m.receiveShadow = true;
+            m.castShadow = false;
+            g.add(m);
+        };
+        // Larger polygon offset wins where cuts overlap: field < handle recess < grooves < lips (occluders)
+        add([floorsS], THREE.FrontSide, 1, 0.75, false);
+        add([wallsS], THREE.FrontSide, 2, 0.6, false);
+        add([floorsH], THREE.FrontSide, 3, 0.75, false);
+        add([wallsH], THREE.FrontSide, 4, 0.6, false);
+        add([cuts], THREE.FrontSide, 5, 0.6, false);
+        add([wallsS, wallsH, cuts], THREE.BackSide, 6, 1, true);
         g.traverse(function(c) { c.userData.cncSkip = 'frontDesign'; c.userData.frontDesignPreview = true; });
         return g;
     }
