@@ -1238,7 +1238,7 @@
      * +x = viewer's right, +y = up, origin bottom-left) is laid on the board's final cut size, so the
      * flat-record mapping (and the face-B flip) place it on the real board without mirroring.
      */
-    function _frontDesignOps(p) {
+    function _frontDesignOps(p, dryRun) {
         const FD = window.FrontDesign, UP = V3(0, 1, 0), f = p.front;
         const r = V3(0, 0, 0).crossVectors(UP, f).normalize();
         const ivR = _iv(p, r), ivUp = _iv(p, UP), outer = _iv(p, f)[1];
@@ -1250,16 +1250,18 @@
         let n = 0;
         (o.grooves || []).forEach(function(g) {
             if (!g || !g.pts || g.pts.length < 2) return;
-            p.ops.push({ type: 'path', face: face, pts: g.pts.map(at), closed: !!g.closed, width: g.width, depth: g.depth, tag: g.tag || 'front' });
+            if (!dryRun) p.ops.push({ type: 'path', face: face, pts: g.pts.map(at), closed: !!g.closed, width: g.width, depth: g.depth, tag: g.tag || 'front' });
             n++;
         });
         (o.pockets || []).forEach(function(k) {
             if (!k || !k.pts || k.pts.length < 3) return;
-            p.ops.push({ type: 'pocket', face: face, pts: k.pts.map(at), depth: k.depth, tag: k.tag || 'handle' });
+            if (!dryRun) p.ops.push({ type: 'pocket', face: face, pts: k.pts.map(at), depth: k.depth, tag: k.tag || 'handle' });
             n++;
         });
         return n;
     }
+    /** Pockets of an integral pull (tag handle_*) vs. pattern pockets (e.g. the lowered field of capsule_beaded). */
+    function _isHandlePocket(k) { return !k.tag || /^handle/.test(k.tag); }
 
     /** Bounding-box corner of a point list (sort key). */
     function _loopMin(pts) {
@@ -1295,11 +1297,15 @@
         model.panels.forEach(function(p) {
             const n = _normal(p);
             const isBack = p.role.code === 'BACK';
-            // Face A = the machined face (doors: the back face). A designed front with nothing to machine
-            // on its back is drawn from outside, so the routing stays on one face.
+            // Face A = the machined face (doors: the back face; designed fronts: the routed outer face).
             let design = _frontDesignActive(p);
             if (design && (p.framed || (p.style && p.style !== 'solid'))) {
                 p.notes.push('חזית מעוצבת לא יוצאה — דלת מסגרת / זכוכית');
+                design = false;
+            }
+            // A pattern that does not fit this size yields no routing: keep the plain front's face A (cups)
+            if (design && !_frontDesignOps(p, true)) {
+                p.notes.push('חזית מעוצבת: הדוגמה לא נכנסת בחזית בגודל זה — יוצאה כחזית חלקה');
                 design = false;
             }
             let faceA = 1;
@@ -1511,8 +1517,9 @@
                 });
                 // Integral pulls may run open past the edge by up to 1 mm
                 (f.pockets || []).forEach(function(k) {
-                    if (outside(k.pts, 1.5)) w.push(who + ': כיס ידית חורג ממתאר הלוח');
-                    if (k.depth > r.T - 3) w.push(who + ': כיס ידית בעומק ' + k.depth + ' בלוח בעובי ' + r.T);
+                    const what = _isHandlePocket(k) ? 'כיס ידית' : 'כיס הדוגמה';
+                    if (outside(k.pts, 1.5)) w.push(who + ': ' + what + ' חורג ממתאר הלוח');
+                    if (k.depth > r.T - 3) w.push(who + ': ' + what + ' בעומק ' + k.depth + ' בלוח בעובי ' + r.T);
                 });
             });
             // Holes from both faces that meet inside the board
@@ -1562,7 +1569,7 @@
                         if (_distToPath(x, y, g.pts, g.closed) < rad + g.width / 2) hit(g.depth, 'חריץ החזית המעוצבת');
                     });
                     pockets.forEach(function(k) {
-                        if (_pointInLoop(x, y, k.pts) || _distToLoop(x, y, k.pts) < rad) hit(k.depth, 'כיס הידית האינטגרלית');
+                        if (_pointInLoop(x, y, k.pts) || _distToLoop(x, y, k.pts) < rad) hit(k.depth, _isHandlePocket(k) ? 'כיס הידית האינטגרלית' : 'כיס הדוגמה (שטח מונמך)');
                     });
                 });
             });
@@ -1762,7 +1769,10 @@
                     set[k] = 'חריץ ברוחב ' + _fmt(g.width) + ' ובעומק ' + g.depth + ' מ"מ (' + kinds[k].join(' / ') + ')';
                 });
                 (r.faces[s].pockets || []).forEach(function(k) {
-                    set[_pocketLayer(k)] = 'כיס ידית אינטגרלית בעומק ' + k.depth + ' מ"מ (מתאר סגור — פינוי מלא; כיס בקצה עשוי לחרוג עד 1 מ"מ מהלוח)';
+                    const lk = _pocketLayer(k), kind = _isHandlePocket(k) ? 'ידית אינטגרלית' : 'שטח מונמך של הדוגמה';
+                    if (!kinds[lk]) kinds[lk] = [];
+                    if (kinds[lk].indexOf(kind) < 0) kinds[lk].push(kind);
+                    set[lk] = 'כיס (' + kinds[lk].join(' / ') + ') בעומק ' + k.depth + ' מ"מ (מתאר סגור — פינוי מלא; כיס בקצה עשוי לחרוג עד 1 מ"מ מהלוח)';
                 });
             });
         });
@@ -1781,7 +1791,7 @@
         L.push('מוסכמות', '-------');
         L.push('DXF R12, יחידות מ"מ, קנה מידה 1:1. ראשית הצירים בפינה השמאלית-תחתונה של הלוח.');
         L.push('ציר X לאורך הסיבים (אורך ברשימת החיתוך), ציר Y לרוחב.');
-        L.push('כל לוח משורטט במבט על הפנים המעובדות (דופן — הפנים הפנימיות; דלת — גב הדלת), ללא היפוך מראה.');
+        L.push('כל לוח משורטט במבט על הפנים המעובדות (דופן — הפנים הפנימיות; דלת — גב הדלת; חזית מעוצבת — הצד החיצוני), ללא היפוך מראה.');
         L.push('קובץ _B: הלוח הפוך סביב ציר Y (X מתהפך, Y נשאר).');
         L.push('חזית מעוצבת (חריצים / ידית אינטגרלית): הניתוב בצד החיצוני של החזית = פנים A (ברירת המחדל). כוסות הציר (מהצד הפנימי) — בקובץ _B.');
         L.push('הכיתוב FRONT מסמן את הקצה הקדמי של הלוח, TOP את הקצה העליון של דלת / חזית / גב.', '');
@@ -2419,7 +2429,7 @@
             '</tr></thead><tbody>' + res.panels.map(function(r, i) {
                 const dr = r.faces.A.drills.length + r.faces.B.drills.length, gr = r.faces.A.grooves.length + r.faces.B.grooves.length;
                 const pk = r.faces.A.pockets.length + r.faces.B.pockets.length;
-                const work = [dr ? dr + ' קידוחים' : '', gr ? gr + ' חריצים' : '', pk ? pk + ' כיסי ידית' : '', r.twoSided ? '2 פנים' : '',
+                const work = [dr ? dr + ' קידוחים' : '', gr ? gr + ' חריצים' : '', pk ? pk + ' כיסים' : '', r.twoSided ? '2 פנים' : '',
                     r.shaped ? 'מעוצב' : '', r.design ? 'חזית מעוצבת' : ''].filter(Boolean).join(' · ') || '—';
                 return '<tr data-cnc-row="' + i + '" style="cursor:pointer;' + (i === UI.sel ? 'background:#eef2ff;' : '') + '">' +
                     '<td style="' + td + 'font-family:monospace;direction:ltr;text-align:right;">' + r.id + '</td>' +
