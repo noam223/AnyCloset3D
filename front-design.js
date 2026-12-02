@@ -18,9 +18,11 @@
         { id: 'arch',     label: 'קשת (כמו ליה)' },
         { id: 'waves',    label: 'גלים' },
         { id: 'rings',      label: 'טבעות מעגליות (כמו גאיה)' },
-        { id: 'arch_flutes', label: 'קשת מלאה בחריצים (כמו אגם)' },
-        { id: 'arch_open',  label: 'קשת פתוחה לתחתית (כמו עדי)' },
-        { id: 'v_band',     label: 'רצועת חריצים מרכזית (כמו ברק)' }
+        { id: 'arch_flutes',    label: 'קשת מלאה בחריצים (כמו אגם)' },
+        { id: 'capsule_flutes', label: 'קפסולה מחורצת (ללא מסגרת)' },
+        { id: 'capsule_beaded', label: 'קפסולה מחורצת + מסגרת בולטת' },
+        { id: 'arch_open',      label: 'קשת פתוחה לתחתית (כמו עדי)' },
+        { id: 'v_band',         label: 'רצועת חריצים מרכזית (כמו ברק)' }
     ];
     const HANDLES = [
         { id: 'none',          label: 'ללא ידית מחורצת' },
@@ -95,7 +97,7 @@
 
     // Patterns that repeat across a tile (a pair of neighbouring doors) so one motif can straddle the seam
     // (arch_open stays per door: in the reference each door carries its own open arch)
-    const TILE_PATTERNS = { rings: true, arch: true, arch_flutes: true };
+    const TILE_PATTERNS = { rings: true, arch: true, arch_flutes: true, capsule_flutes: true, capsule_beaded: true };
 
     // Liang–Barsky: clip segment a→b to the rectangle. Returns { a, b, t0, t1 } or null when it misses.
     function _clipSeg(a, b, x0, y0, x1, y1) {
@@ -140,6 +142,54 @@
         }).map(function(p) { return { pts: p, closed: false }; });
     }
 
+    // Sutherland–Hodgman: clip a closed polygon to the axis-aligned rectangle [x0, x1] × [y0, y1]
+    function _clipPoly(pts, x0, y0, x1, y1) {
+        const edges = [
+            { ins: function(p) { return p[0] >= x0; }, inter: function(a, b) { const t = (x0 - a[0]) / (b[0] - a[0]); return [x0, a[1] + t * (b[1] - a[1])]; } },
+            { ins: function(p) { return p[0] <= x1; }, inter: function(a, b) { const t = (x1 - a[0]) / (b[0] - a[0]); return [x1, a[1] + t * (b[1] - a[1])]; } },
+            { ins: function(p) { return p[1] >= y0; }, inter: function(a, b) { const t = (y0 - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), y0]; } },
+            { ins: function(p) { return p[1] <= y1; }, inter: function(a, b) { const t = (y1 - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), y1]; } }
+        ];
+        let poly = pts;
+        for (let e = 0; e < edges.length; e++) {
+            if (!poly.length) return [];
+            const ed = edges[e], next = [];
+            for (let i = 0; i < poly.length; i++) {
+                const cur = poly[i], prev = poly[(i + poly.length - 1) % poly.length];
+                const cIn = ed.ins(cur), pIn = ed.ins(prev);
+                if (cIn) {
+                    if (!pIn) next.push(ed.inter(prev, cur));
+                    next.push(cur);
+                } else if (pIn) {
+                    next.push(ed.inter(prev, cur));
+                }
+            }
+            poly = next;
+        }
+        // Drop degenerate / zero-area clips
+        if (poly.length < 3) return [];
+        let area = 0;
+        for (let i = 0; i < poly.length; i++) {
+            const a = poly[i], b = poly[(i + 1) % poly.length];
+            area += a[0] * b[1] - b[0] * a[1];
+        }
+        return Math.abs(area) * 0.5 >= 10 ? poly : [];
+    }
+
+    // Closed vertical stadium (capsule) outline: semicircle top (yTop) + semicircle bottom (yBot), radius r
+    function _stadiumLoop(cx, yBot, yTop, r, N) {
+        const pts = [];
+        for (let i = 0; i <= N; i++) {          // top semicircle: right (0) → left (PI)
+            const a = Math.PI * i / N;
+            pts.push([cx + r * Math.cos(a), yTop + r * Math.sin(a)]);
+        }
+        for (let i = 0; i <= N; i++) {          // bottom semicircle: left (PI) → right (2*PI)
+            const a = Math.PI + Math.PI * i / N;
+            pts.push([cx + r * Math.cos(a), yBot + r * Math.sin(a)]);
+        }
+        return pts;
+    }
+
     function _capsule(cx, cy, len, wid, vertical) {
         const r = wid / 2, half = Math.max(0, len / 2 - r), pts = [], N = 12;
         for (let i = 0; i <= N; i++) {          // far end cap
@@ -154,17 +204,20 @@
     }
 
     // unit: width of one door inside the tile (sizes the rings); defaults to the front's own width
-    function _patternGrooves(s, w, h, unit) {
-        const out = [];
-        const add = function(pts, closed) { out.push({ pts: pts, closed: !!closed, width: s.grooveWidth, depth: s.grooveDepth, tag: s.pattern }); };
-        if (w < MIN_FRONT || h < MIN_FRONT) return out;
+    // Returns { grooves: [...], pockets: [...], reliefs: [...] }
+    function _patternOps(s, w, h, unit) {
+        const grooves = [], pockets = [], reliefs = [];
+        const add = function(pts, closed, depthOverride) {
+            grooves.push({ pts: pts, closed: !!closed, width: s.grooveWidth, depth: depthOverride != null ? depthOverride : s.grooveDepth, tag: s.pattern });
+        };
+        if (w < MIN_FRONT || h < MIN_FRONT) return { grooves: grooves, pockets: pockets, reliefs: reliefs };
         if (s.pattern === 'v_flutes') {
             _spread(w, s.pitch).forEach(function(x) { add([[x, s.margin], [x, h - s.margin]]); });
         } else if (s.pattern === 'h_grooves') {
             _spread(h, s.pitch).forEach(function(y) { add([[s.margin, y], [w - s.margin, y]]); });
         } else if (s.pattern === 'shaker' || s.pattern === 'arch') {
             const f = Math.min(s.frame, (Math.min(w, h) - 40) / 2);
-            if (f < 20) return out;
+            if (f < 20) return { grooves: grooves, pockets: pockets, reliefs: reliefs };
             const r = (w - 2 * f) / 2;
             // Arch needs room for the semicircle above a straight part at least as tall as the radius
             if (s.pattern === 'arch' && h - 2 * f >= r * 2) {
@@ -204,7 +257,7 @@
         } else if (s.pattern === 'arch_flutes' || s.pattern === 'arch_open') {
             // Arch outline (closed for arch_flutes, open at the bottom for arch_open) with optional flutes inside
             const f = Math.min(s.frame, (Math.min(w, h) - 40) / 2);
-            if (f < 20) return out;
+            if (f < 20) return { grooves: grooves, pockets: pockets, reliefs: reliefs };
             const r = (w - 2 * f) / 2;
             const arched = h - 2 * f >= r * 2;          // otherwise the top is a straight line
             const spring = arched ? h - f - r : h - f;  // height where the arch starts
@@ -233,6 +286,62 @@
                     add([[xx, f], [xx, topAt(xx) - s.grooveWidth / 2]]);
                 });
             }
+        } else if (s.pattern === 'capsule_flutes' || s.pattern === 'capsule_beaded') {
+            // Full stadium (capsule) rounded at BOTH top and bottom, filled with vertical flutes.
+            // capsule_beaded: pockets both the outer field and inner field (depth = grooveDepth) so a 14 mm raised rim stands proud.
+            const f = Math.min(s.frame, (Math.min(w, h) - 40) / 2);
+            if (f < 20) return { grooves: grooves, pockets: pockets, reliefs: reliefs };
+            const cx = w / 2, N = 32;
+            const rOut = Math.min((w - 2 * f) / 2, (h - 2 * f) / 2);
+            if (rOut < 25) return { grooves: grooves, pockets: pockets, reliefs: reliefs };
+            const yBot = f + rOut, yTop = h - f - rOut;
+            const isBeaded = s.pattern === 'capsule_beaded';
+            const RIM = isBeaded ? Math.min(14, rOut * 0.25) : 0;
+            const rIn = rOut - RIM;
+            const fluteDepth = isBeaded ? Math.min(10, s.grooveDepth + 2) : s.grooveDepth;
+            if (!isBeaded) {
+                add(_stadiumLoop(cx, yBot, yTop, rOut, N), true);
+            } else {
+                // Inner capsule pocket (inside the raised rim)
+                pockets.push({ pts: _stadiumLoop(cx, yBot, yTop, rIn, N), depth: s.grooveDepth, tag: 'capsule_beaded_inner', surface: true });
+                // Outer field pockets split into left [0..cx] and right [cx..w] hole-free polygons
+                const leftOuter = [[cx, 0], [0, 0], [0, h], [cx, h]];
+                for (let i = 0; i <= N / 2; i++) {      // top-left arc: top (PI/2) → left (PI)
+                    const a = Math.PI / 2 + (Math.PI / 2) * i / (N / 2);
+                    leftOuter.push([cx + rOut * Math.cos(a), yTop + rOut * Math.sin(a)]);
+                }
+                for (let i = 0; i <= N / 2; i++) {      // bottom-left arc: left (PI) → bottom (3*PI/2)
+                    const a = Math.PI + (Math.PI / 2) * i / (N / 2);
+                    leftOuter.push([cx + rOut * Math.cos(a), yBot + rOut * Math.sin(a)]);
+                }
+                pockets.push({ pts: leftOuter, depth: s.grooveDepth, tag: 'capsule_beaded_outer', surface: true });
+
+                const rightOuter = [[cx, 0], [w, 0], [w, h], [cx, h]];
+                for (let i = 0; i <= N / 2; i++) {      // top-right arc: top (PI/2) → right (0)
+                    const a = Math.PI / 2 - (Math.PI / 2) * i / (N / 2);
+                    rightOuter.push([cx + rOut * Math.cos(a), yTop + rOut * Math.sin(a)]);
+                }
+                for (let i = 0; i <= N / 2; i++) {      // bottom-right arc: right (0) → bottom (-PI/2)
+                    const a = -(Math.PI / 2) * i / (N / 2);
+                    rightOuter.push([cx + rOut * Math.cos(a), yBot + rOut * Math.sin(a)]);
+                }
+                pockets.push({ pts: rightOuter, depth: s.grooveDepth, tag: 'capsule_beaded_outer', surface: true });
+
+                // Raised rim ribbon for 3D preview & SVG thumbnail (CNC leaves it proud via the pockets above)
+                const rMid = (rOut + rIn) / 2;
+                reliefs.push({ pts: _stadiumLoop(cx, yBot, yTop, rMid, N), closed: true, width: RIM, tag: 'capsule_beaded_rim' });
+            }
+            // Vertical flutes clipped to the inner capsule's top & bottom semicircles
+            const innerLeft = cx - rIn;
+            _spread(2 * rIn, s.pitch).forEach(function(x) {
+                const xx = innerLeft + x;
+                const d = Math.abs(xx - cx);
+                if (d >= rIn - 1) return;
+                const dy = Math.sqrt(Math.max(0, rIn * rIn - d * d));
+                const y0 = yBot - dy + s.grooveWidth / 2;
+                const y1 = yTop + dy - s.grooveWidth / 2;
+                if (y1 - y0 >= 10) add([[xx, y0], [xx, y1]], false, fluteDepth);
+            });
         } else if (s.pattern === 'v_band') {
             // Vertical flutes in a central band (rest of the front stays flat)
             const bw = w * 0.45, x0 = (w - bw) / 2;
@@ -240,7 +349,7 @@
                 add([[x0 + x, s.margin], [x0 + x, h - s.margin]]);
             });
         }
-        return out;
+        return { grooves: grooves, pockets: pockets, reliefs: reliefs };
     }
 
     // openSide: the edge the front is pulled from, seen from outside — 'left' | 'right' | 'top' | 'bottom'
@@ -357,31 +466,69 @@
     // opts.tile (optional, mm, relative to the tile's bottom-left): { x0, y0, W, H, unit }
     //   the front sits at (x0, y0) inside a tile of size W×H. Tile patterns are laid out on the whole tile and
     //   only the part that falls on this front is kept, so the motif continues across the seam between doors.
-    function _tileGrooves(s, w, h, t) {
-        const all = _patternGrooves(s, t.W, t.H, t.unit);
-        const out = [];
-        const right = t.x0 + w;
-        all.forEach(function(g) {
-            _clipPath(g.pts, g.closed, t.x0, t.y0, right, t.y0 + h).forEach(function(piece) {
-                // A cut lying exactly on the right edge belongs to the door on the other side of the seam
-                if (piece.pts.every(function(q) { return Math.abs(q[0] - right) < 1e-6; })) return;
-                out.push({
-                    pts: piece.pts.map(function(q) { return [q[0] - t.x0, q[1] - t.y0]; }),
-                    closed: piece.closed, width: g.width, depth: g.depth, tag: g.tag
+    function _tilePatternOps(s, w, h, t) {
+        const all = _patternOps(s, t.W, t.H, t.unit);
+        const grooves = [], pockets = [], reliefs = [];
+        const right = t.x0 + w, top = t.y0 + h;
+        const clipPaths = function(list, target) {
+            list.forEach(function(g) {
+                _clipPath(g.pts, g.closed, t.x0, t.y0, right, top).forEach(function(piece) {
+                    // A cut lying exactly on the right edge belongs to the door on the other side of the seam
+                    if (piece.pts.every(function(q) { return Math.abs(q[0] - right) < 1e-6; })) return;
+                    target.push({
+                        pts: piece.pts.map(function(q) { return [q[0] - t.x0, q[1] - t.y0]; }),
+                        closed: piece.closed, width: g.width, depth: g.depth, tag: g.tag
+                    });
                 });
             });
+        };
+        clipPaths(all.grooves, grooves);
+        clipPaths(all.reliefs, reliefs);
+        all.pockets.forEach(function(pk) {
+            const clipped = _clipPoly(pk.pts, t.x0, t.y0, right, top);
+            if (clipped.length >= 3) {
+                pockets.push({
+                    pts: clipped.map(function(q) { return [q[0] - t.x0, q[1] - t.y0]; }),
+                    depth: pk.depth, tag: pk.tag, surface: !!pk.surface
+                });
+            }
         });
-        return out;
+        return { grooves: grooves, pockets: pockets, reliefs: reliefs };
     }
 
     function ops(spec, wMm, hMm, opts) {
         opts = opts || {};
         const s = normalize(spec);
         const useTile = !!opts.tile && TILE_PATTERNS[s.pattern] && opts.tile.W > 0 && opts.tile.H > 0;
+        const pat = useTile ? _tilePatternOps(s, wMm, hMm, opts.tile) : _patternOps(s, wMm, hMm);
         return {
-            grooves: useTile ? _tileGrooves(s, wMm, hMm, opts.tile) : _patternGrooves(s, wMm, hMm),
-            pockets: _handlePockets(s, wMm, hMm, opts.openSide)
+            grooves: pat.grooves,
+            pockets: pat.pockets.concat(_handlePockets(s, wMm, hMm, opts.openSide)),
+            reliefs: pat.reliefs
         };
+    }
+
+    function _ribbonGeo(THREE, items, zVal, widthScale) {
+        const pos = [];
+        items.forEach(function(gr) {
+            const pts = gr.closed ? gr.pts.concat([gr.pts[0]]) : gr.pts;
+            const hw = (gr.width / 20) * (widthScale || 1);
+            for (let i = 0; i + 1 < pts.length; i++) {
+                const ax = pts[i][0] / 10, ay = pts[i][1] / 10, bx = pts[i + 1][0] / 10, by = pts[i + 1][1] / 10;
+                const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
+                if (L < 1e-6) continue;
+                // Extend each segment by half a width so polyline joints stay closed
+                const ux = dx / L, uy = dy / L, nx = -uy * hw, ny = ux * hw, ex = ux * hw, ey = uy * hw;
+                const p0 = [ax - ex + nx, ay - ey + ny], p1 = [ax - ex - nx, ay - ey - ny];
+                const p2 = [bx + ex - nx, by + ey - ny], p3 = [bx + ex + nx, by + ey + ny];
+                pos.push(p0[0], p0[1], zVal, p1[0], p1[1], zVal, p2[0], p2[1], zVal,
+                         p0[0], p0[1], zVal, p2[0], p2[1], zVal, p3[0], p3[1], zVal);
+            }
+        });
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.computeVertexNormals();
+        return geo;
     }
 
     /**
@@ -391,7 +538,7 @@
     function buildPreview(THREE, spec, wCm, hCm, opts, baseMat) {
         const g = new THREE.Group();
         const o = ops(spec, wCm * 10, hCm * 10, opts);
-        if (!o.grooves.length && !o.pockets.length) return g;
+        if (!o.grooves.length && !o.pockets.length && !(o.reliefs && o.reliefs.length)) return g;
         const tint = function(k) {
             const m = new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.85, metalness: 0 });
             if (baseMat && baseMat.color) m.color.copy(baseMat.color).multiplyScalar(k);
@@ -399,38 +546,32 @@
             return m;
         };
         const Z = 0.03;
-        if (o.grooves.length) {
-            const pos = [];
-            o.grooves.forEach(function(gr) {
-                const pts = gr.closed ? gr.pts.concat([gr.pts[0]]) : gr.pts, hw = gr.width / 20;
-                for (let i = 0; i + 1 < pts.length; i++) {
-                    const ax = pts[i][0] / 10, ay = pts[i][1] / 10, bx = pts[i + 1][0] / 10, by = pts[i + 1][1] / 10;
-                    const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
-                    if (L < 1e-6) continue;
-                    // Extend each segment by half a width so polyline joints stay closed
-                    const ux = dx / L, uy = dy / L, nx = -uy * hw, ny = ux * hw, ex = ux * hw, ey = uy * hw;
-                    const p0 = [ax - ex + nx, ay - ey + ny], p1 = [ax - ex - nx, ay - ey - ny];
-                    const p2 = [bx + ex - nx, by + ey - ny], p3 = [bx + ex + nx, by + ey + ny];
-                    pos.push(p0[0], p0[1], Z, p1[0], p1[1], Z, p2[0], p2[1], Z,
-                             p0[0], p0[1], Z, p2[0], p2[1], Z, p3[0], p3[1], Z);
-                }
-            });
-            const geo = new THREE.BufferGeometry();
-            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-            geo.computeVertexNormals();
-            const mat = tint(0.62);
-            mat.side = THREE.DoubleSide;
-            g.add(new THREE.Mesh(geo, mat));
-        }
+        // Surface pockets (shallow field pocketing for raised rim) sit underneath grooves
         o.pockets.forEach(function(pk) {
             const shape = new THREE.Shape(pk.pts.map(function(p) {
                 return new THREE.Vector2(Math.max(0, Math.min(wCm, p[0] / 10)), Math.max(0, Math.min(hCm, p[1] / 10)));
             }));
-            const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), tint(0.45));
+            const isSurf = !!pk.surface;
+            const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), tint(isSurf ? 0.91 : 0.45));
             m.material.side = THREE.DoubleSide;
-            m.position.z = Z + 0.005;
+            m.position.z = isSurf ? (Z - 0.008) : (Z + 0.008);
             g.add(m);
         });
+        if (o.grooves.length) {
+            const mat = tint(0.62);
+            mat.side = THREE.DoubleSide;
+            g.add(new THREE.Mesh(_ribbonGeo(THREE, o.grooves, Z, 1), mat));
+        }
+        // Raised rim strips (e.g. capsule_beaded): shadow halo + proud bright bead
+        if (o.reliefs && o.reliefs.length) {
+            const shadowMat = tint(0.68);
+            shadowMat.side = THREE.DoubleSide;
+            g.add(new THREE.Mesh(_ribbonGeo(THREE, o.reliefs, Z + 0.04, 1.28), shadowMat));
+            const rimMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0 });
+            if (baseMat && baseMat.color) rimMat.color.copy(baseMat.color).lerp(new THREE.Color(0xffffff), 0.18);
+            rimMat.side = THREE.DoubleSide;
+            g.add(new THREE.Mesh(_ribbonGeo(THREE, o.reliefs, Z + 0.16, 1), rimMat));
+        }
         g.traverse(function(c) { c.userData.cncSkip = 'frontDesign'; c.userData.frontDesignPreview = true; });
         return g;
     }
@@ -452,20 +593,35 @@
             { ox: pad, tile: { x0: 0, y0: 0, W: W, H: dh, unit: dw } },
             { ox: pad + dw + gap, tile: { x0: dw + gap, y0: 0, W: W, H: dh, unit: dw } }
         ];
-        const paths = [];
+        const paths = [], surfPolys = [], reliefPaths = [];
         leaves.forEach(function(lf) {
             const o = ops(spec, dw, dh, { tile: lf.tile });
+            (o.pockets || []).forEach(function(pk) {
+                if (!pk.surface || !pk.pts || pk.pts.length < 3) return;
+                const s = _svgPts(pk.pts, lf.ox, pad, dh, dw, dh);
+                surfPolys.push('<polygon points="' + s.join(' ') + '"/>');
+            });
             o.grooves.forEach(function(g) {
                 if (!g.pts || g.pts.length < 2) return;
                 const s = _svgPts(g.pts, lf.ox, pad, dh, dw, dh);
                 paths.push('<path d="M' + s.join('L') + (g.closed ? 'Z' : '') + '"/>');
+            });
+            (o.reliefs || []).forEach(function(rl) {
+                if (!rl.pts || rl.pts.length < 2) return;
+                const s = _svgPts(rl.pts, lf.ox, pad, dh, dw, dh);
+                reliefPaths.push('<path d="M' + s.join('L') + (rl.closed ? 'Z' : '') + '"/>');
             });
         });
         return '<svg class="fd-thumb-svg" viewBox="0 0 ' + vw + ' ' + vh + '" aria-hidden="true">'
             + '<rect x="' + (pad - 6) + '" y="' + (pad - 6) + '" width="' + (W + 12) + '" height="' + (dh + 12) + '" rx="16" fill="#e2e8f0"/>'
             + '<rect x="' + pad + '" y="' + pad + '" width="' + dw + '" height="' + dh + '" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="5"/>'
             + '<rect x="' + (pad + dw + gap) + '" y="' + pad + '" width="' + dw + '" height="' + dh + '" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="5"/>'
+            + (surfPolys.length ? '<g fill="#e2e8f0" opacity="0.75">' + surfPolys.join('') + '</g>' : '')
             + '<g fill="none" stroke="#475569" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">' + paths.join('') + '</g>'
+            + (reliefPaths.length
+                ? '<g fill="none" stroke="#64748b" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">' + reliefPaths.join('') + '</g>'
+                + '<g fill="none" stroke="#ffffff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">' + reliefPaths.join('') + '</g>'
+                : '')
             + '</svg>';
     }
 
