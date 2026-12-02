@@ -7318,9 +7318,77 @@ function _applyFrontDesign(mesh, spec, wCm, hCm, t, openSide, baseMat) {
     if (!spec || !mesh || !window.FrontDesign) return;
     mesh.userData.frontDesign = spec;
     mesh.userData.frontOpenSide = openSide;
-    const g = window.FrontDesign.buildPreview(THREE, spec, wCm, hCm, { openSide: openSide }, baseMat);
-    g.position.set(-wCm / 2, -hCm / 2, t / 2);
+    mesh.userData.frontDesignSize = { w: wCm, h: hCm, t: t };
+    mesh.userData.frontBaseMat = baseMat;
+    _refreshFrontPreview(mesh, null);
+}
+
+/** (Re)draw the routing preview of a designed front. tile (mm) = motif layout across neighbouring doors, or null. */
+function _refreshFrontPreview(mesh, tile) {
+    const ud = mesh.userData;
+    ud.frontTile = tile || null;
+    if (ud.frontPreview) {
+        mesh.remove(ud.frontPreview);
+        ud.frontPreview.traverse(function(c) {
+            if (c.geometry) c.geometry.dispose();
+            if (c.material) c.material.dispose();
+        });
+        ud.frontPreview = null;
+    }
+    const sz = ud.frontDesignSize;
+    const g = window.FrontDesign.buildPreview(THREE, ud.frontDesign, sz.w, sz.h,
+        { openSide: ud.frontOpenSide, tile: tile || undefined }, ud.frontBaseMat);
+    g.position.set(-sz.w / 2, -sz.h / 2, sz.t / 2);
     mesh.add(g);
+    ud.frontPreview = g;
+}
+
+/**
+ * Routed fronts whose motif repeats across a row (rings, arches) are laid out per pair of neighbouring doors,
+ * so one motif straddles the seam between two doors. Runs once per wing, after its geometry exists.
+ */
+function _assignFrontTiles(group, firstNew) {
+    if (!group || !window.FrontDesign || typeof THREE === 'undefined') return;
+    if (!_activeFrontDesign()) return;
+    group.updateMatrixWorld(true);
+    const items = [], v = new THREE.Vector3();
+    for (let i = firstNew; i < group.children.length; i++) {
+        group.children[i].traverse(function(o) {
+            const ud = o.userData;
+            if (!o.isMesh || !ud || !ud.frontDesign || !ud.frontDesignSize) return;
+            o.getWorldPosition(v);
+            const sz = ud.frontDesignSize;
+            items.push({ mesh: o, left: v.x - sz.w / 2, right: v.x + sz.w / 2, bottom: v.y - sz.h / 2, top: v.y + sz.h / 2, z: v.z, w: sz.w, h: sz.h });
+        });
+    }
+    // Fronts in the same row: same plane, same bottom and height
+    const rows = new Map();
+    items.forEach(function(it) {
+        const key = [Math.round(it.z * 10), Math.round(it.bottom * 5), Math.round(it.h * 5)].join('|');
+        if (!rows.has(key)) rows.set(key, []);
+        rows.get(key).push(it);
+    });
+    const GAP = 3; // cm: fronts closer than this are neighbours
+    rows.forEach(function(list) {
+        list.sort(function(a, b) { return a.left - b.left; });
+        let i = 0;
+        while (i < list.length) {
+            const a = list[i], b = list[i + 1];
+            const pair = (b && b.left - a.right < GAP) ? [a, b] : [a];
+            i += pair.length;
+            if (pair.length < 2) continue;   // a lone front is laid out on its own
+            const L = pair[0].left, R = pair[pair.length - 1].right;
+            const B = Math.min.apply(null, pair.map(function(m) { return m.bottom; }));
+            const T = Math.max.apply(null, pair.map(function(m) { return m.top; }));
+            const unit = pair[0].w * 10;
+            pair.forEach(function(m) {
+                _refreshFrontPreview(m.mesh, {
+                    x0: (m.left - L) * 10, y0: (m.bottom - B) * 10,
+                    W: (R - L) * 10, H: (T - B) * 10, unit: unit
+                });
+            });
+        }
+    });
 }
 
 function _doorLeafHandleStyle(door, leaf) {
@@ -7893,6 +7961,7 @@ function _buildWingGeometry(targetGroup, _offsetX, _offsetY, _offsetZ, isActiveW
     const firstNew = group ? group.children.length : 0;
     _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isActiveWing);
     _addOuterShell(group, firstNew);
+    _assignFrontTiles(group, firstNew);
     const shift = _wingFrontOverlayCm(state.thickness) / 2;
     if (!shift || !group || state.viewMode === 'blueprint') return;
     for (let i = firstNew; i < group.children.length; i++) group.children[i].position.z -= shift;

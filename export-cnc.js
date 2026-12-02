@@ -443,6 +443,7 @@
             const fdSrc = ud.frontDesign ? ud : ((doorRoot && doorRoot.userData && doorRoot.userData.frontDesign) ? doorRoot.userData : null);
             p.frontDesign = fdSrc ? fdSrc.frontDesign : null;
             p.frontOpenSide = fdSrc ? (fdSrc.frontOpenSide || null) : null;
+            p.frontTile = fdSrc ? (fdSrc.frontTile || null) : null;
             model.sceneBoards++;
             if (doorRoot && doorRoot.isGroup) {
                 if (!groups.has(doorRoot)) groups.set(doorRoot, []);
@@ -1244,7 +1245,7 @@
         const face = _sgn(f.dot(_normal(p)));
         const w = ivR[1] - ivR[0], h = ivUp[1] - ivUp[0];
         let o;
-        try { o = FD.ops(p.frontDesign, w, h, { openSide: _frontOpenSide(p) }); } catch (e) { console.warn('[cnc frontDesign]', e); return 0; }
+        try { o = FD.ops(p.frontDesign, w, h, { openSide: _frontOpenSide(p), tile: p.frontTile || undefined }); } catch (e) { console.warn('[cnc frontDesign]', e); return 0; }
         const at = function(q) { return _pt(r, ivR[0] + q[0], UP, ivUp[0] + q[1], f, outer); };
         let n = 0;
         (o.grooves || []).forEach(function(g) {

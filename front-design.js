@@ -93,6 +93,52 @@
 
     function _rectLoop(x0, y0, x1, y1) { return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; }
 
+    // Patterns that repeat across a tile (a pair of neighbouring doors) so one motif can straddle the seam
+    const TILE_PATTERNS = { rings: true, arch: true, arch_flutes: true, arch_open: true };
+
+    // Liang–Barsky: clip segment a→b to the rectangle. Returns { a, b, t0, t1 } or null when it misses.
+    function _clipSeg(a, b, x0, y0, x1, y1) {
+        const dx = b[0] - a[0], dy = b[1] - a[1];
+        const p = [-dx, dx, -dy, dy], q = [a[0] - x0, x1 - a[0], a[1] - y0, y1 - a[1]];
+        let t0 = 0, t1 = 1;
+        for (let i = 0; i < 4; i++) {
+            if (p[i] === 0) { if (q[i] < 0) return null; continue; }
+            const t = q[i] / p[i];
+            if (p[i] < 0) { if (t > t1) return null; if (t > t0) t0 = t; }
+            else { if (t < t0) return null; if (t < t1) t1 = t; }
+        }
+        return { a: [a[0] + t0 * dx, a[1] + t0 * dy], b: [a[0] + t1 * dx, a[1] + t1 * dy], t0: t0, t1: t1 };
+    }
+
+    // Clip a polyline (or closed loop) to a rectangle. Returns open pieces: [{ pts, closed: false }].
+    function _clipPath(pts, closed, x0, y0, x1, y1) {
+        const inside = function(q) { return q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1; };
+        if (closed) {
+            if (pts.every(inside)) return [{ pts: pts, closed: true }];
+            // Start the loop at a point outside the rectangle so no piece wraps around the start
+            let k = pts.findIndex(function(q) { return !inside(q); });
+            if (k < 0) return [];
+            const rot = pts.slice(k).concat(pts.slice(0, k));
+            pts = rot.concat([rot[0]]);
+            closed = false;
+        }
+        const out = [];
+        let cur = null;
+        for (let i = 0; i + 1 < pts.length; i++) {
+            const c = _clipSeg(pts[i], pts[i + 1], x0, y0, x1, y1);
+            if (!c) { if (cur) { out.push(cur); cur = null; } continue; }
+            if (!cur || c.t0 > 0) { if (cur) out.push(cur); cur = [c.a]; }
+            cur.push(c.b);
+            if (c.t1 < 1) { out.push(cur); cur = null; }
+        }
+        if (cur) out.push(cur);
+        return out.filter(function(p) {
+            let L = 0;
+            for (let i = 0; i + 1 < p.length; i++) L += Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]);
+            return p.length >= 2 && L >= 1;
+        }).map(function(p) { return { pts: p, closed: false }; });
+    }
+
     function _capsule(cx, cy, len, wid, vertical) {
         const r = wid / 2, half = Math.max(0, len / 2 - r), pts = [], N = 12;
         for (let i = 0; i <= N; i++) {          // far end cap
@@ -106,7 +152,8 @@
         return pts.map(function(p) { return vertical ? [cx + p[1], cy + p[0]] : [cx + p[0], cy + p[1]]; });
     }
 
-    function _patternGrooves(s, w, h) {
+    // unit: width of one door inside the tile (sizes the rings); defaults to the front's own width
+    function _patternGrooves(s, w, h, unit) {
         const out = [];
         const add = function(pts, closed) { out.push({ pts: pts, closed: !!closed, width: s.grooveWidth, depth: s.grooveDepth, tag: s.pattern }); };
         if (w < MIN_FRONT || h < MIN_FRONT) return out;
@@ -143,7 +190,7 @@
             });
         } else if (s.pattern === 'rings') {
             // Concentric rings centred on the front (like a round integral pull in the middle)
-            const R = Math.min(w, h) * 0.32, step = Math.max(s.grooveWidth + 2, s.pitch / 3), N = 64;
+            const R = Math.min(unit || w, h) * 0.3, step = Math.max(s.grooveWidth + 2, s.pitch / 3), N = 64;
             const cx = w / 2, cy = h / 2;
             for (let r = step; r <= R; r += step) {
                 const pts = [];
@@ -306,11 +353,32 @@
      * wMm / hMm: finished front size; opts.openSide: pull edge seen from outside.
      * Returns { grooves: [...], pockets: [...] } (empty when the spec is inactive).
      */
+    // opts.tile (optional, mm, relative to the tile's bottom-left): { x0, y0, W, H, unit }
+    //   the front sits at (x0, y0) inside a tile of size W×H. Tile patterns are laid out on the whole tile and
+    //   only the part that falls on this front is kept, so the motif continues across the seam between doors.
+    function _tileGrooves(s, w, h, t) {
+        const all = _patternGrooves(s, t.W, t.H, t.unit);
+        const out = [];
+        const right = t.x0 + w;
+        all.forEach(function(g) {
+            _clipPath(g.pts, g.closed, t.x0, t.y0, right, t.y0 + h).forEach(function(piece) {
+                // A cut lying exactly on the right edge belongs to the door on the other side of the seam
+                if (piece.pts.every(function(q) { return Math.abs(q[0] - right) < 1e-6; })) return;
+                out.push({
+                    pts: piece.pts.map(function(q) { return [q[0] - t.x0, q[1] - t.y0]; }),
+                    closed: piece.closed, width: g.width, depth: g.depth, tag: g.tag
+                });
+            });
+        });
+        return out;
+    }
+
     function ops(spec, wMm, hMm, opts) {
         opts = opts || {};
         const s = normalize(spec);
+        const useTile = !!opts.tile && TILE_PATTERNS[s.pattern] && opts.tile.W > 0 && opts.tile.H > 0;
         return {
-            grooves: _patternGrooves(s, wMm, hMm),
+            grooves: useTile ? _tileGrooves(s, wMm, hMm, opts.tile) : _patternGrooves(s, wMm, hMm),
             pockets: _handlePockets(s, wMm, hMm, opts.openSide)
         };
     }
