@@ -1560,7 +1560,7 @@
                 other.drills.forEach(function(d) {
                     const x = r.L - d.x, y = d.y, rad = d.d / 2;
                     const hit = function(depth, what) {
-                        if (depth + d.depth < r.T - 2) return;
+                        if (depth + d.depth < r.T - 3) return;
                         const label = _drillKindHe(d.tag, d.d, d.depth) + ' מול ' + what + ' בעומק ' + _fmt(depth) +
                             ' (סה״כ ' + _fmt(depth + d.depth) + ', עובי ' + _fmt(r.T) + ')';
                         if (thin.indexOf(label) < 0) thin.push(label);
