@@ -10264,6 +10264,68 @@ function _initDoorHandleDrag() {
     container.addEventListener('wheel', hideReset, { passive: true });
 }
 
+// ---- Board material extras: schleiflack note, outer shell, routed front design ----
+window._wingAllowsFrontDesign = function(w) {
+    const m = w && w.boardMaterial;
+    return m === 'mdf' || m === 'schleiflack';
+};
+
+window._syncBoardMatExtrasUI = function() {
+    const w = (typeof getWing === 'function') ? getWing() : null;
+    if (!w) return;
+    const show = function(id, on, disp) { const el = document.getElementById(id); if (el) el.style.display = on ? (disp || '') : 'none'; };
+    show('schleiflack-note', w.boardMaterial === 'schleiflack', 'block');
+
+    const sh = w.outerShell || {};
+    const setChk = function(id, v) { const el = document.getElementById(id); if (el) el.checked = !!v; };
+    setChk('inp-outer-shell', sh.enabled);
+    setChk('inp-outer-shell-left', sh.left !== false);
+    setChk('inp-outer-shell-right', sh.right !== false);
+    setChk('inp-outer-shell-top', sh.top !== false);
+    setChk('inp-outer-shell-bottom', !!sh.bottom);
+    show('outer-shell-sides', !!sh.enabled, 'flex');
+
+    const FD = window.FrontDesign;
+    const allowed = !!FD && window._wingAllowsFrontDesign(w);
+    show('front-design-row', allowed, 'block');
+    if (!FD) return;
+    const fill = function(id, list, val) {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        if (sel.options.length !== list.length) {
+            sel.innerHTML = list.map(function(o) { return '<option value="' + o.id + '">' + o.label + '</option>'; }).join('');
+        }
+        sel.value = val;
+    };
+    const fd = w.frontDesign || {};
+    fill('inp-front-pattern', FD.PATTERNS, fd.pattern || 'none');
+    fill('inp-front-handle', FD.HANDLES, fd.handle || 'none');
+};
+
+window.setOuterShell = function(patch) {
+    const w = (typeof getWing === 'function') ? getWing() : null;
+    if (!w) return;
+    w.outerShell = Object.assign({ enabled: false, left: true, right: true, top: true, bottom: false }, w.outerShell || {}, patch || {});
+    state.manualPrice = null;
+    window._syncBoardMatExtrasUI();
+    buildCabinet(); calculatePrice(); saveHistoryState();
+};
+
+window.setFrontDesign = function(patch) {
+    const w = (typeof getWing === 'function') ? getWing() : null;
+    if (!w) return;
+    const next = Object.assign({ pattern: 'none', handle: 'none' }, w.frontDesign || {}, patch || {});
+    // One design for the whole cabinet: every wing shares the fronts' look
+    Object.keys(state.wings || {}).forEach(function(k) {
+        const wing = state.wings[k];
+        if (wing && typeof wing === 'object' && Array.isArray(wing.columns)) wing.frontDesign = JSON.parse(JSON.stringify(next));
+    });
+    w.frontDesign = next;
+    state.manualPrice = null;
+    window._syncBoardMatExtrasUI();
+    buildCabinet(); calculatePrice(); saveHistoryState();
+};
+
 function bindUI() {
     // In viewer mode the editor DOM elements don't exist — skip all bindings
     if (window._VIEWER_MODE) return;
@@ -23889,65 +23951,3 @@ async function saveUserPricingConfig() {
         else alert('שגיאה בשמירה: ' + e.message);
     }
 }
-
-// ---- Board material extras: schleiflack note, outer shell, routed front design ----
-window._wingAllowsFrontDesign = function(w) {
-    const m = w && w.boardMaterial;
-    return m === 'mdf' || m === 'schleiflack';
-};
-
-window._syncBoardMatExtrasUI = function() {
-    const w = (typeof getWing === 'function') ? getWing() : null;
-    if (!w) return;
-    const show = function(id, on, disp) { const el = document.getElementById(id); if (el) el.style.display = on ? (disp || '') : 'none'; };
-    show('schleiflack-note', w.boardMaterial === 'schleiflack', 'block');
-
-    const sh = w.outerShell || {};
-    const setChk = function(id, v) { const el = document.getElementById(id); if (el) el.checked = !!v; };
-    setChk('inp-outer-shell', sh.enabled);
-    setChk('inp-outer-shell-left', sh.left !== false);
-    setChk('inp-outer-shell-right', sh.right !== false);
-    setChk('inp-outer-shell-top', sh.top !== false);
-    setChk('inp-outer-shell-bottom', !!sh.bottom);
-    show('outer-shell-sides', !!sh.enabled, 'flex');
-
-    const FD = window.FrontDesign;
-    const allowed = !!FD && window._wingAllowsFrontDesign(w);
-    show('front-design-row', allowed, 'block');
-    if (!FD) return;
-    const fill = function(id, list, val) {
-        const sel = document.getElementById(id);
-        if (!sel) return;
-        if (sel.options.length !== list.length) {
-            sel.innerHTML = list.map(function(o) { return '<option value="' + o.id + '">' + o.label + '</option>'; }).join('');
-        }
-        sel.value = val;
-    };
-    const fd = w.frontDesign || {};
-    fill('inp-front-pattern', FD.PATTERNS, fd.pattern || 'none');
-    fill('inp-front-handle', FD.HANDLES, fd.handle || 'none');
-};
-
-window.setOuterShell = function(patch) {
-    const w = (typeof getWing === 'function') ? getWing() : null;
-    if (!w) return;
-    w.outerShell = Object.assign({ enabled: false, left: true, right: true, top: true, bottom: false }, w.outerShell || {}, patch || {});
-    state.manualPrice = null;
-    window._syncBoardMatExtrasUI();
-    buildCabinet(); calculatePrice(); saveHistoryState();
-};
-
-window.setFrontDesign = function(patch) {
-    const w = (typeof getWing === 'function') ? getWing() : null;
-    if (!w) return;
-    const next = Object.assign({ pattern: 'none', handle: 'none' }, w.frontDesign || {}, patch || {});
-    // One design for the whole cabinet: every wing shares the fronts' look
-    Object.keys(state.wings || {}).forEach(function(k) {
-        const wing = state.wings[k];
-        if (wing && typeof wing === 'object' && Array.isArray(wing.columns)) wing.frontDesign = JSON.parse(JSON.stringify(next));
-    });
-    w.frontDesign = next;
-    state.manualPrice = null;
-    window._syncBoardMatExtrasUI();
-    buildCabinet(); calculatePrice(); saveHistoryState();
-};

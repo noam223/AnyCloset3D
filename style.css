@@ -8326,3 +8326,13 @@ body.room-plan-mode #led-icons-layer { display: none; }
     color: #fff;
 }
 #tb-btn-honeycomb.is-removable:hover .tb-remove-ic { color: #fff; }
+
+/* Schleiflack on Fronts tab: only Tambour palette is allowed */
+body.sl-tambour-only .sl-tambour-note { display: block !important; }
+body.sl-tambour-only .mat-grid-title,
+body.sl-tambour-only #mat-solid-grid,
+body.sl-tambour-only #mat-texture-grid,
+body.sl-tambour-only #mob-mat-texture-grid,
+body.sl-tambour-only .btn-open-bluran-palette,
+body.sl-tambour-only .btn-open-formex-palette,
+body.sl-tambour-only .egger-palette-wrap { display: none !important; }
