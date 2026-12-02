@@ -133,6 +133,7 @@ serve(async (req) => {
     const note = String(body.note || '').slice(0, 500);
     let customerPhone = String(body.customerPhone || '').slice(0, 40);
     let customerName = String(body.customerName || '').slice(0, 120);
+    let businessName = '';
 
     // Enrich from profiles table if available
     const { data: prof } = await sb
@@ -143,9 +144,13 @@ serve(async (req) => {
     if (prof) {
       if (!customerName) customerName = prof.full_name || prof.business_name || '';
       if (!customerPhone) customerPhone = prof.phone || '';
+      businessName = prof.business_name || '';
     }
     if (!customerName) {
       customerName = (user.user_metadata?.full_name as string) || user.email || 'לקוח';
+    }
+    if (!customerPhone) {
+      customerPhone = (user.user_metadata?.phone as string) || (user.phone as string) || '';
     }
 
     const token = randomToken(20);
@@ -173,8 +178,11 @@ serve(async (req) => {
     const joinUrl = `${origin}/index.html?support=${token}`;
 
     const waText = [
-      'שלום, אשמח לתמיכה בלייב ב-AnyCloset 3D:',
+      'בקשת תמיכה בלייב — AnyCloset 3D',
       `לקוח: ${customerName}`,
+      businessName && businessName !== customerName ? `עסק: ${businessName}` : '',
+      `טלפון: ${customerPhone || 'לא הוזן'}`,
+      user.email ? `מייל: ${user.email}` : '',
       projectName ? `פרויקט: ${projectName}` : '',
       note ? `הערה: ${note}` : '',
       `קישור לשליטה בלייב:\n${joinUrl}`,
