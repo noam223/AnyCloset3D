@@ -1305,7 +1305,9 @@
             let faceA = 1;
             if (p.isFront) {
                 faceA = _sgn(-p.front.dot(n));
-                if (design && !p.ops.some(function(o) { return o.face === faceA; })) faceA = -faceA;
+                // Designed front: the routing is cut on the OUTER face and that face is A (the default view).
+                // Hinge cups (drilled from the inside) then fall on face B. Decided before the ops are added.
+                if (design) faceA = _sgn(p.front.dot(n));
             } else {
                 let pos = 0, neg = 0;
                 p.ops.forEach(function(o) { if (o.face > 0) pos++; else neg++; });
@@ -1781,7 +1783,7 @@
         L.push('ציר X לאורך הסיבים (אורך ברשימת החיתוך), ציר Y לרוחב.');
         L.push('כל לוח משורטט במבט על הפנים המעובדות (דופן — הפנים הפנימיות; דלת — גב הדלת), ללא היפוך מראה.');
         L.push('קובץ _B: הלוח הפוך סביב ציר Y (X מתהפך, Y נשאר).');
-        L.push('חזית מעוצבת (חריצים / ידית אינטגרלית): הניתוב בצד החיצוני של החזית. עם כוסות ציר — בקובץ _B; בלי עיבוד בגב — פנים A הוא הצד החיצוני.');
+        L.push('חזית מעוצבת (חריצים / ידית אינטגרלית): הניתוב בצד החיצוני של החזית = פנים A (ברירת המחדל). כוסות הציר (מהצד הפנימי) — בקובץ _B.');
         L.push('הכיתוב FRONT מסמן את הקצה הקדמי של הלוח, TOP את הקצה העליון של דלת / חזית / גב.', '');
         L.push('שכבות', '------');
         L.push('CUT_OUT           מתאר חיצוני לחיתוך (פוליליין סגור)');
