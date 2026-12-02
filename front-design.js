@@ -5,7 +5,8 @@
 // origin = bottom-left corner of the front, +x to the right, +y up.
 //   grooves: { pts: [[x,y],...], closed, width, depth, tag }  — tool centreline, cut `width` wide
 //            profile: 'reed' — reeding (convex bead) tool: leaves a rounded hill `width` wide, `depth` high,
-//            crest on the face; neighbouring reeds touch at their bases
+//            crest on the face; neighbouring reeds touch at their bases. `top` (sunk fields): the crest sits
+//            `top` mm below the face, on the floor of a surface pocket; `depth` is still measured from the face
 //   pockets: { pts: [[x,y],...], depth, tag }                  — closed outline, cleared to `depth`
 // A pocket may run up to 1 mm past the board edge (open at the edge).
 // ==========================================
@@ -25,7 +26,8 @@
         { id: 'arch_open',      label: 'קשת פתוחה לתחתית (כמו עדי)' },
         { id: 'v_band',         label: 'רצועת חריצים מרכזית (כמו ברק)' },
         { id: 'reed_full',      label: 'חריצים גליים על כל החזית' },
-        { id: 'u_reeded',       label: 'קפסולה גלית פתוחה למעלה' }
+        { id: 'u_reeded',       label: 'קפסולה גלית פתוחה למעלה' },
+        { id: 'u_reeded_sunk',  label: 'קפסולה שקועה מלאה בגליים' }
     ];
     // Drawer fronts choose separately; 'auto' follows the door pattern through DRAWER_MATCH
     const DRAWER_PATTERNS = [
@@ -37,13 +39,14 @@
         { id: 'shaker',           label: 'מסגרת שייקר' },
         { id: 'v_band',           label: 'רצועת חריצים מרכזית' },
         { id: 'capsule_h_flutes', label: 'קפסולה שוכבת עם חריצים' },
-        { id: 'capsule_h_reeded', label: 'קפסולה שוכבת גלית' }
+        { id: 'capsule_h_reeded', label: 'קפסולה שוכבת גלית' },
+        { id: 'capsule_h_reeded_sunk', label: 'קפסולה שוכבת שקועה גלית' }
     ];
     const DRAWER_MATCH = {
         none: 'none', v_flutes: 'v_flutes', h_grooves: 'h_grooves', shaker: 'shaker', arch: 'shaker',
         rings: 'none', arch_flutes: 'capsule_h_flutes', capsule_flutes: 'capsule_h_flutes',
         capsule_beaded: 'capsule_h_flutes', arch_open: 'shaker', v_band: 'v_band',
-        reed_full: 'reed_full', u_reeded: 'capsule_h_reeded'
+        reed_full: 'reed_full', u_reeded: 'capsule_h_reeded', u_reeded_sunk: 'capsule_h_reeded_sunk'
     };
     const _validPattern = function(id) {
         return PATTERNS.some(function(p) { return p.id === id; }) || (id !== 'auto' && DRAWER_PATTERNS.some(function(p) { return p.id === id; }));
@@ -71,6 +74,7 @@
         handleDia: 80,      // half_moon diameter along the edge (mm)
         handleClearance: 10, // flat face kept between an integral pull and the pattern's grooves (mm)
         reedWidth: 12,      // width of one reed (hill) for the reeded patterns
+        reedSink: 2,        // sunk patterns: the field is pocketed this deep first, the reeds' crests sit on its floor
         drawerPattern: 'auto',
         handleY: 0          // vertical position from bottom of door (mm); 0 = auto center (or 52% for bottom_recess)
     };
@@ -83,6 +87,7 @@
         if (!_validPattern(s.pattern)) s.pattern = 'none';
         if (!DRAWER_PATTERNS.some(function(p) { return p.id === s.drawerPattern; })) s.drawerPattern = 'auto';
         s.reedWidth = Math.max(6, Math.min(30, _num(s.reedWidth, DEFAULTS.reedWidth)));
+        s.reedSink = Math.max(1, Math.min(4, _num(s.reedSink, DEFAULTS.reedSink)));
         if (!HANDLES.some(function(h) { return h.id === s.handle; })) s.handle = 'none';
         s.pitch = Math.max(12, _num(s.pitch, DEFAULTS.pitch));
         s.grooveWidth = Math.max(2, Math.min(20, _num(s.grooveWidth, DEFAULTS.grooveWidth)));
@@ -261,8 +266,11 @@
         const add = function(pts, closed, depthOverride) {
             grooves.push({ pts: pts, closed: !!closed, width: s.grooveWidth, depth: depthOverride != null ? depthOverride : s.grooveDepth, tag: s.pattern });
         };
+        const sunk = /_sunk$/.test(s.pattern);
         const addReed = function(pts, width) {
-            grooves.push({ pts: pts, closed: false, width: width, depth: s.grooveDepth, tag: s.pattern, profile: 'reed' });
+            const g = { pts: pts, closed: false, width: width, depth: s.grooveDepth, tag: s.pattern, profile: 'reed' };
+            if (sunk) { g.top = s.reedSink; g.depth = s.reedSink + s.grooveDepth; }
+            grooves.push(g);
         };
         // Reeds side by side, centred in [x0, x1]: as many as fit at reedWidth (the reeding tool has one fixed width)
         const reedRow = function(x0, x1) {
@@ -274,21 +282,28 @@
         if (s.pattern === 'reed_full') {
             // Reeds run out through the top and bottom edges (tool centre on the edge cuts the full profile there)
             reedRow(0, w).forEach(function(rd) { addReed([[rd.x, s.margin], [rd.x, h - s.margin]], rd.w); });
-        } else if (s.pattern === 'u_reeded') {
+        } else if (s.pattern === 'u_reeded' || s.pattern === 'u_reeded_sunk') {
             // Reeded field shaped like a U: round bottom, open through the top edge. The reeding tool stays inside
             // the U, so each reed's centre stops one tool radius short of the curve (rounded reed ends).
+            // _sunk: the U is first pocketed reedSink deep, so a step wall frames the reeds.
             const f = Math.min(s.frame, (w - 60) / 2);
             const rMax = Math.min((w - 2 * f) / 2, h - 2 * f - 20);
             // U width = a whole number of reeds
             const r = Math.floor(2 * rMax / s.reedWidth + 1e-6) * s.reedWidth / 2;
             if (f < 15 || r < 30) return { grooves: grooves, pockets: pockets, reliefs: reliefs };
             const cx = w / 2, cy = f + r;
+            if (sunk) {
+                const N = 32, u = [[cx + r, h]];
+                for (let i = 0; i <= N; i++) { const a = -Math.PI * i / N; u.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+                u.push([cx - r, h]);
+                pockets.push({ pts: u, depth: s.reedSink, tag: 'reed_field', surface: true });
+            }
             reedRow(cx - r, cx + r).forEach(function(rd) {
                 const hw = rd.w / 2, dx = rd.x - cx, rr = r - hw;
                 const y0 = cy - Math.sqrt(Math.max(0, rr * rr - dx * dx));
                 addReed([[rd.x, y0], [rd.x, h]], rd.w);
             });
-        } else if (s.pattern === 'capsule_h_flutes' || s.pattern === 'capsule_h_reeded') {
+        } else if (s.pattern === 'capsule_h_flutes' || s.pattern === 'capsule_h_reeded' || s.pattern === 'capsule_h_reeded_sunk') {
             // Lying stadium (rounded left and right) for wide fronts such as drawers; vertical flutes / reeds inside
             const f = Math.max(15, Math.min(s.frame, Math.min(w, h) * 0.16));
             const r = (Math.min(w, h) - 2 * f) / 2;
@@ -313,6 +328,12 @@
                     if (dy >= 8) add([[x0 + x, cy - dy], [x0 + x, cy + dy]]);
                 });
             } else {
+                if (sunk) {
+                    const N = 24, loop = [];
+                    for (let i = 0; i <= N; i++) { const a = -Math.PI / 2 + Math.PI * i / N; loop.push([xR + r * Math.cos(a), cy + r * Math.sin(a)]); }
+                    for (let i = 0; i <= N; i++) { const a = Math.PI / 2 + Math.PI * i / N; loop.push([xL + r * Math.cos(a), cy + r * Math.sin(a)]); }
+                    pockets.push({ pts: loop, depth: s.reedSink, tag: 'reed_field', surface: true });
+                }
                 reedRow(xL - r, xR + r).forEach(function(rd) {
                     const dy = halfAt(rd.x, rd.w / 2);
                     if (dy >= 1) addReed([[rd.x, cy - dy], [rd.x, cy + dy]], rd.w);

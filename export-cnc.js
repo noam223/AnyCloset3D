@@ -1250,7 +1250,7 @@
         let n = 0;
         (o.grooves || []).forEach(function(g) {
             if (!g || !g.pts || g.pts.length < 2) return;
-            if (!dryRun) p.ops.push({ type: 'path', face: face, pts: g.pts.map(at), closed: !!g.closed, width: g.width, depth: g.depth, tag: g.tag || 'front', profile: g.profile });
+            if (!dryRun) p.ops.push({ type: 'path', face: face, pts: g.pts.map(at), closed: !!g.closed, width: g.width, depth: g.depth, tag: g.tag || 'front', profile: g.profile, top: g.top });
             n++;
         });
         (o.pockets || []).forEach(function(k) {
@@ -1410,7 +1410,7 @@
                     if (o.tag === 'cup') rec.hinges.push([_r1(o.p.x), _r1(o.p.y), _r1(o.p.z)]);
                 } else if (o.type === 'path' || o.type === 'pocket') {
                     const pts = o.pts.map(function(pt) { const q = flip(map(pt)); return [_r1(q[0]), _r1(q[1])]; });
-                    if (o.type === 'path') rec.faces[side].grooves.push({ pts: pts, closed: !!o.closed, width: o.width, depth: o.depth, tag: o.tag, profile: o.profile });
+                    if (o.type === 'path') rec.faces[side].grooves.push({ pts: pts, closed: !!o.closed, width: o.width, depth: o.depth, tag: o.tag, profile: o.profile, top: o.top });
                     else rec.faces[side].pockets.push({ pts: pts, depth: o.depth, tag: o.tag });
                 } else {
                     const a = flip(map(o.a)), b = flip(map(o.b));
@@ -1765,8 +1765,10 @@
                 r.faces[s].grooves.forEach(function(g) {
                     const k = _grooveLayer(g);
                     if (g.profile === 'reed') {
-                        set[k] = 'חריץ גלי (Reeding): סכין פרופיל קמור ברוחב ' + _fmt(g.width) + ' — משאירה "גבעה" מעוגלת בגובה ' + g.depth +
-                            ' מ"מ. פוליליין = מרכז הגבעה (קו מרכז הכלי); הגבעות הסמוכות נוגעות זו בזו בבסיס. קצה גבעה בתוך החזית מעוגל ברדיוס הכלי.';
+                        const top = g.top || 0;
+                        set[k] = 'חריץ גלי (Reeding): סכין פרופיל קמור ברוחב ' + _fmt(g.width) + ' — משאירה "גבעה" מעוגלת בגובה ' + _fmt(g.depth - top) +
+                            (top ? ' מ"מ, על קרקעית שקע בעומק ' + _fmt(top) + ' מ"מ (לכרסם קודם את הכיס, אחר כך את הגבעות; בסיס הגבעה בעומק ' + g.depth + ' מ"מ מפני החזית)' : ' מ"מ') +
+                            '. פוליליין = מרכז הגבעה (קו מרכז הכלי); הגבעות הסמוכות נוגעות זו בזו בבסיס. קצה גבעה בתוך החזית מעוגל ברדיוס הכלי.';
                         return;
                     }
                     const kind = g.pts ? 'פוליליין = קו מרכז הכלי, חזית מעוצבת' : 'מלבן סגור — כיס';
