@@ -4,6 +4,8 @@
 // All geometry is in mm, in the front's own plane, seen from OUTSIDE the cabinet:
 // origin = bottom-left corner of the front, +x to the right, +y up.
 //   grooves: { pts: [[x,y],...], closed, width, depth, tag }  — tool centreline, cut `width` wide
+//            profile: 'reed' — reeding (convex bead) tool: leaves a rounded hill `width` wide, `depth` high,
+//            crest on the face; neighbouring reeds touch at their bases
 //   pockets: { pts: [[x,y],...], depth, tag }                  — closed outline, cleared to `depth`
 // A pocket may run up to 1 mm past the board edge (open at the edge).
 // ==========================================
@@ -21,8 +23,31 @@
         { id: 'capsule_flutes', label: 'קפסולה מחורצת (ללא מסגרת)' },
         { id: 'capsule_beaded', label: 'קפסולה מחורצת + מסגרת בולטת' },
         { id: 'arch_open',      label: 'קשת פתוחה לתחתית (כמו עדי)' },
-        { id: 'v_band',         label: 'רצועת חריצים מרכזית (כמו ברק)' }
+        { id: 'v_band',         label: 'רצועת חריצים מרכזית (כמו ברק)' },
+        { id: 'reed_full',      label: 'חריצים גליים על כל החזית' },
+        { id: 'u_reeded',       label: 'קפסולה גלית פתוחה למעלה' }
     ];
+    // Drawer fronts choose separately; 'auto' follows the door pattern through DRAWER_MATCH
+    const DRAWER_PATTERNS = [
+        { id: 'auto',             label: 'מתאים לדלתות (אוטומטי)' },
+        { id: 'none',             label: 'מגירה חלקה' },
+        { id: 'v_flutes',         label: 'חריצים אנכיים' },
+        { id: 'h_grooves',        label: 'חריצים אופקיים' },
+        { id: 'reed_full',        label: 'חריצים גליים' },
+        { id: 'shaker',           label: 'מסגרת שייקר' },
+        { id: 'v_band',           label: 'רצועת חריצים מרכזית' },
+        { id: 'capsule_h_flutes', label: 'קפסולה שוכבת עם חריצים' },
+        { id: 'capsule_h_reeded', label: 'קפסולה שוכבת גלית' }
+    ];
+    const DRAWER_MATCH = {
+        none: 'none', v_flutes: 'v_flutes', h_grooves: 'h_grooves', shaker: 'shaker', arch: 'shaker',
+        rings: 'none', arch_flutes: 'capsule_h_flutes', capsule_flutes: 'capsule_h_flutes',
+        capsule_beaded: 'capsule_h_flutes', arch_open: 'shaker', v_band: 'v_band',
+        reed_full: 'reed_full', u_reeded: 'capsule_h_reeded'
+    };
+    const _validPattern = function(id) {
+        return PATTERNS.some(function(p) { return p.id === id; }) || (id !== 'auto' && DRAWER_PATTERNS.some(function(p) { return p.id === id; }));
+    };
     const HANDLES = [
         { id: 'none',          label: 'ללא ידית מחורצת' },
         { id: 'bottom_recess', label: 'שקע קצה עד חצי גובה (מעוגל)' },
@@ -44,6 +69,8 @@
         handleInset: 15,    // pocket distance from the opening edge
         handleLen: 280,     // handle length along the edge (mm) for mid_recess / edge_slot / pill
         handleDia: 80,      // half_moon diameter along the edge (mm)
+        reedWidth: 12,      // width of one reed (hill) for the reeded patterns
+        drawerPattern: 'auto',
         handleY: 0          // vertical position from bottom of door (mm); 0 = auto center (or 52% for bottom_recess)
     };
     const MIN_FRONT = 80;   // fronts narrower / shorter than this get no pattern
@@ -52,7 +79,9 @@
 
     function normalize(spec) {
         const s = Object.assign({}, DEFAULTS, spec || {});
-        if (!PATTERNS.some(function(p) { return p.id === s.pattern; })) s.pattern = 'none';
+        if (!_validPattern(s.pattern)) s.pattern = 'none';
+        if (!DRAWER_PATTERNS.some(function(p) { return p.id === s.drawerPattern; })) s.drawerPattern = 'auto';
+        s.reedWidth = Math.max(6, Math.min(30, _num(s.reedWidth, DEFAULTS.reedWidth)));
         if (!HANDLES.some(function(h) { return h.id === s.handle; })) s.handle = 'none';
         s.pitch = Math.max(12, _num(s.pitch, DEFAULTS.pitch));
         s.grooveWidth = Math.max(2, Math.min(20, _num(s.grooveWidth, DEFAULTS.grooveWidth)));
@@ -68,10 +97,29 @@
     }
 
     function isActive(spec) {
-        return !!spec && ((spec.pattern && spec.pattern !== 'none') || (spec.handle && spec.handle !== 'none'));
+        return !!spec && ((spec.pattern && spec.pattern !== 'none') || (spec.handle && spec.handle !== 'none')
+            || (spec.drawerPattern && spec.drawerPattern !== 'auto' && spec.drawerPattern !== 'none'));
     }
 
-    function patternLabel(id) { const p = PATTERNS.find(function(x) { return x.id === id; }); return p ? p.label : ''; }
+    /** Pattern a drawer front gets: its own choice, or the match of the door pattern. */
+    function drawerPatternOf(spec) {
+        const s = normalize(spec);
+        return s.drawerPattern === 'auto' ? (DRAWER_MATCH[s.pattern] || 'none') : s.drawerPattern;
+    }
+
+    /** Spec for one front kind ('door' | 'drawer'): the pattern resolved, or null when that front stays plain. */
+    function forFront(spec, kind) {
+        if (!spec) return null;
+        const s = normalize(spec);
+        const out = Object.assign({}, s, { pattern: kind === 'drawer' ? drawerPatternOf(s) : s.pattern, drawerPattern: 'auto' });
+        return isActive(out) ? out : null;
+    }
+
+    function patternLabel(id) {
+        const p = PATTERNS.find(function(x) { return x.id === id; }) || DRAWER_PATTERNS.find(function(x) { return x.id === id; });
+        return p ? p.label : '';
+    }
+    function drawerPatternLabel(id) { const p = DRAWER_PATTERNS.find(function(x) { return x.id === id; }); return p ? p.label : ''; }
     function handleLabel(id) { const h = HANDLES.find(function(x) { return x.id === id; }); return h ? h.label : ''; }
 
     function label(spec) {
@@ -211,8 +259,64 @@
         const add = function(pts, closed, depthOverride) {
             grooves.push({ pts: pts, closed: !!closed, width: s.grooveWidth, depth: depthOverride != null ? depthOverride : s.grooveDepth, tag: s.pattern });
         };
+        const addReed = function(pts, width) {
+            grooves.push({ pts: pts, closed: false, width: width, depth: s.grooveDepth, tag: s.pattern, profile: 'reed' });
+        };
+        // Reeds side by side, centred in [x0, x1]: as many as fit at reedWidth (the reeding tool has one fixed width)
+        const reedRow = function(x0, x1) {
+            const rw = s.reedWidth, n = Math.max(1, Math.floor((x1 - x0) / rw + 1e-6)), start = (x0 + x1) / 2 - n * rw / 2, out = [];
+            for (let i = 0; i < n; i++) out.push({ x: start + (i + 0.5) * rw, w: rw });
+            return out;
+        };
         if (w < MIN_FRONT || h < MIN_FRONT) return { grooves: grooves, pockets: pockets, reliefs: reliefs };
-        if (s.pattern === 'v_flutes') {
+        if (s.pattern === 'reed_full') {
+            // Reeds run out through the top and bottom edges (tool centre on the edge cuts the full profile there)
+            reedRow(0, w).forEach(function(rd) { addReed([[rd.x, s.margin], [rd.x, h - s.margin]], rd.w); });
+        } else if (s.pattern === 'u_reeded') {
+            // Reeded field shaped like a U: round bottom, open through the top edge. The reeding tool stays inside
+            // the U, so each reed's centre stops one tool radius short of the curve (rounded reed ends).
+            const f = Math.min(s.frame, (w - 60) / 2);
+            const rMax = Math.min((w - 2 * f) / 2, h - 2 * f - 20);
+            // U width = a whole number of reeds
+            const r = Math.floor(2 * rMax / s.reedWidth + 1e-6) * s.reedWidth / 2;
+            if (f < 15 || r < 30) return { grooves: grooves, pockets: pockets, reliefs: reliefs };
+            const cx = w / 2, cy = f + r;
+            reedRow(cx - r, cx + r).forEach(function(rd) {
+                const hw = rd.w / 2, dx = rd.x - cx, rr = r - hw;
+                const y0 = cy - Math.sqrt(Math.max(0, rr * rr - dx * dx));
+                addReed([[rd.x, y0], [rd.x, h]], rd.w);
+            });
+        } else if (s.pattern === 'capsule_h_flutes' || s.pattern === 'capsule_h_reeded') {
+            // Lying stadium (rounded left and right) for wide fronts such as drawers; vertical flutes / reeds inside
+            const f = Math.max(15, Math.min(s.frame, Math.min(w, h) * 0.16));
+            const r = (Math.min(w, h) - 2 * f) / 2;
+            if (r < 20) return { grooves: grooves, pockets: pockets, reliefs: reliefs };
+            const cy = h / 2, xL = Math.min(w / 2, f + r), xR = Math.max(w / 2, w - f - r);
+            // Half height of the stadium at x, shrunk by `inset`
+            const halfAt = function(x, inset) {
+                const rr = r - inset;
+                if (rr <= 0) return -1;
+                if (x >= xL && x <= xR) return rr;
+                const dx = x < xL ? x - xL : x - xR;
+                return rr * rr - dx * dx >= 0 ? Math.sqrt(rr * rr - dx * dx) : -1;
+            };
+            if (s.pattern === 'capsule_h_flutes') {
+                const N = 24, loop = [];
+                for (let i = 0; i <= N; i++) { const a = -Math.PI / 2 + Math.PI * i / N; loop.push([xR + r * Math.cos(a), cy + r * Math.sin(a)]); }
+                for (let i = 0; i <= N; i++) { const a = Math.PI / 2 + Math.PI * i / N; loop.push([xL + r * Math.cos(a), cy + r * Math.sin(a)]); }
+                add(loop, true);
+                const x0 = xL - r;
+                _spread(xR - xL + 2 * r, s.pitch).forEach(function(x) {
+                    const dy = halfAt(x0 + x, 0) - s.grooveWidth / 2;
+                    if (dy >= 8) add([[x0 + x, cy - dy], [x0 + x, cy + dy]]);
+                });
+            } else {
+                reedRow(xL - r, xR + r).forEach(function(rd) {
+                    const dy = halfAt(rd.x, rd.w / 2);
+                    if (dy >= 1) addReed([[rd.x, cy - dy], [rd.x, cy + dy]], rd.w);
+                });
+            }
+        } else if (s.pattern === 'v_flutes') {
             _spread(w, s.pitch).forEach(function(x) { add([[x, s.margin], [x, h - s.margin]]); });
         } else if (s.pattern === 'h_grooves') {
             _spread(h, s.pitch).forEach(function(y) { add([[s.margin, y], [w - s.margin, y]]); });
@@ -469,7 +573,7 @@
                     if (piece.pts.every(function(q) { return Math.abs(q[0] - right) < 1e-6; })) return;
                     target.push({
                         pts: piece.pts.map(function(q) { return [q[0] - t.x0, q[1] - t.y0]; }),
-                        closed: piece.closed, width: g.width, depth: g.depth, tag: g.tag
+                        closed: piece.closed, width: g.width, depth: g.depth, tag: g.tag, profile: g.profile
                     });
                 });
             });
@@ -522,7 +626,10 @@
         '\tvec3 fdDir = -vec3(fdC0.z, fdC1.z, fdC2.z) / fdS;',
         '\tvFdRay = fdOrtho ? fdDir : transformed - fdCam;',
         '\tif ((fdOrtho || fdCam.z > 0.0) && vFdRay.z < -1e-6) {',
-        '\t\tvec4 fdClip = projectionMatrix * modelViewMatrix * vec4(transformed - vFdRay * (transformed.z / vFdRay.z), 1.0);',
+        // fdLift > 0: slide the vertex up its view ray by fdLift (the deepest cut lands on the face) — keeps the
+        // true front-to-back order among the cuts, which convex reeds need (one hill hides the next)
+        '\t\tvec3 fdP = fdLift > 0.0 ? transformed + vFdRay * (fdLift / vFdRay.z) : transformed - vFdRay * (transformed.z / vFdRay.z);',
+        '\t\tvec4 fdClip = projectionMatrix * modelViewMatrix * vec4(fdP, 1.0);',
         '\t\tif (fdClip.w > 0.0) gl_Position.z = clamp(fdClip.z / fdClip.w, -1.0, 1.0) * gl_Position.w;',
         '\t}',
         '}'
@@ -543,7 +650,7 @@
     ].join('\n');
 
     // Painted-board material for the cuts: the door's own material, shaded per vertex
-    function _cutMaterial(THREE, baseMat, wCm, hCm, side, offset, envK) {
+    function _cutMaterial(THREE, baseMat, wCm, hCm, side, offset, envK, lift) {
         const m = (baseMat && !Array.isArray(baseMat) && baseMat.isMeshStandardMaterial && typeof baseMat.clone === 'function')
             ? baseMat.clone()
             : new THREE.MeshStandardMaterial({ color: (baseMat && baseMat.color) ? baseMat.color : 0xdddddd, roughness: 0.8, metalness: 0 });
@@ -555,10 +662,11 @@
         m.polygonOffsetFactor = -offset;
         m.polygonOffsetUnits = -offset;
         if (envK != null && typeof m.envMapIntensity === 'number') m.envMapIntensity *= envK;
-        const sizeU = { value: new THREE.Vector2(wCm, hCm) };
+        const sizeU = { value: new THREE.Vector2(wCm, hCm) }, liftU = { value: lift || 0 };
         m.onBeforeCompile = function(sh) {
             sh.uniforms.fdSize = sizeU;
-            sh.vertexShader = 'varying vec3 vFdL;\nvarying vec3 vFdRay;\n' + sh.vertexShader
+            sh.uniforms.fdLift = liftU;
+            sh.vertexShader = 'uniform float fdLift;\nvarying vec3 vFdL;\nvarying vec3 vFdRay;\n' + sh.vertexShader
                 .replace('#include <project_vertex>', _CUT_VERT)
                 .replace('#include <worldpos_vertex>', _CUT_WORLDPOS);
             sh.fragmentShader = 'uniform vec2 fdSize;\nvarying vec3 vFdL;\nvarying vec3 vFdRay;\n' + sh.fragmentShader
@@ -666,6 +774,46 @@
             return { o: -q.o, z: q.z, no: -q.no, nz: q.nz, c: q.c, oc: q.oc };
         });
         return { half: half, full: half.concat(right) };
+    }
+
+    // Reed cross-section: a circular hill, crest on z0, bases (shared with the neighbouring reeds) at z0 - d.
+    // Same { half, full } layout as _grooveProfile; the half turned around a reed end gives its rounded tip.
+    function _reedProfile(hw, d, z0, hostC) {
+        const K = 8, half = [];
+        const shade = function(z) { return hostC * (1 - 0.3 * Math.pow(Math.max(0, Math.min(1, (z0 - z) / d)), 1.2)); };
+        if (d <= hw) {
+            const R = (hw * hw + d * d) / (2 * d), phiMax = Math.asin(Math.min(1, hw / R));
+            for (let k = K; k >= 0; k--) {
+                const phi = phiMax * k / K;
+                half.push({ o: R * Math.sin(phi), z: z0 - R + R * Math.cos(phi), no: Math.sin(phi), nz: Math.cos(phi) });
+            }
+        } else {
+            for (let k = K; k >= 0; k--) {
+                const t = (Math.PI / 2) * k / K;
+                const no = d * Math.sin(t), nz = hw * Math.cos(t);
+                half.push({ o: hw * Math.sin(t), z: z0 - d + d * Math.cos(t), no: no, nz: nz });
+            }
+        }
+        half.forEach(function(q) { q.c = shade(q.z); q.oc = hostC; });
+        const right = half.filter(function(q) { return q.o > 1e-6; }).reverse().map(function(q) {
+            return { o: -q.o, z: q.z, no: -q.no, nz: q.nz, c: q.c, oc: q.oc };
+        });
+        return { half: half, full: half.concat(right) };
+    }
+
+    // Plan outline of the material a reed removes: its run widened by hw, with round ends (CCW)
+    function _reedFootprint(a, b, hw) {
+        const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, N = 8, pts = [];
+        const arc = function(c, a0) {
+            for (let i = 0; i <= N; i++) {
+                const t = a0 + Math.PI * i / N;
+                pts.push([c[0] + hw * Math.cos(t), c[1] + hw * Math.sin(t)]);
+            }
+        };
+        const base = Math.atan2(uy, ux);
+        arc(b, base - Math.PI / 2);
+        arc(a, base + Math.PI / 2);
+        return _signedArea(pts) < 0 ? pts.reverse() : pts;
     }
 
     // Pocket wall cross-section along the inward normal: lip round-over, wall, corner cove, shaded skirt on the floor
@@ -880,16 +1028,34 @@
             const d = gr.depth / 10 - host;
             if (d < 0.02) return;
             _pathOutside(pts, gr.closed, handles).forEach(function(pc) {
-                pieces.push({ pts: pc.pts, closed: pc.closed, hw: gr.width / 20, d: d, host: host });
+                pieces.push({ pts: pc.pts, closed: pc.closed, hw: gr.width / 20, d: d, host: host, reed: gr.profile === 'reed' });
             });
         });
+        // Reeds: where the reeded field meets uncut face (sides of the outer reeds, round tips) a wall drops to the
+        // reed bases. Footprints that touch each other or a deeper handle recess get no wall there.
+        const reeds = pieces.filter(function(pc) { return pc.reed && !pc.closed && pc.pts.length >= 2; });
+        const prints = reeds.map(function(pc) {
+            return { pts: _reedFootprint(pc.pts[0], pc.pts[pc.pts.length - 1], pc.hw), d: pc.d + pc.host, host: pc.host };
+        });
+        const printNeighbours = prints.concat(pockets.filter(function(pk) { return !pk.surface; }));
+        prints.forEach(function(fp, i) {
+            const prof = _pocketProfile(fp.d - fp.host, 0.8, 0.8).map(function(q) { return Object.assign({}, q, { z: q.z - fp.host }); });
+            _pocketWallRuns(fp, i, printNeighbours, wCm, hCm).forEach(function(run) {
+                _cutSweep(wallsS, run.pts, run.closed, prof);
+            });
+        });
+        let lift = 0;
+        if (reeds.length) {
+            pockets.forEach(function(pk) { lift = Math.max(lift, pk.d); });
+            pieces.forEach(function(pc) { lift = Math.max(lift, pc.d + pc.host); });
+        }
         const capWanted = function(p, self) {
             if (p[0] < 0.05 || p[1] < 0.05 || p[0] > wCm - 0.05 || p[1] > hCm - 0.05) return false;
             if (handles.some(function(poly) { return _inPoly(p, poly) || _distToPath(p, poly, true) < 0.05; })) return false;
             return !pieces.some(function(pc, j) { return j !== self && _distToPath(p, pc.pts, pc.closed) < pc.hw + 0.05; });
         };
         pieces.forEach(function(pc, i) {
-            const prof = _grooveProfile(pc.hw, pc.d, -pc.host, pc.host > 0 ? SURF_FLOOR_C : 1);
+            const prof = (pc.reed ? _reedProfile : _grooveProfile)(pc.hw, pc.d, -pc.host, pc.host > 0 ? SURF_FLOOR_C : 1);
             _cutSweep(cuts, pc.pts, pc.closed, prof.full);
             if (pc.closed) return;
             const n = pc.pts.length;
@@ -906,7 +1072,7 @@
         const add = function(bufs, side, offset, envK, occluder) {
             const geo = _cutGeo(THREE, bufs, occluder);
             if (!geo.index || !geo.index.count) { geo.dispose(); return; }
-            const m = new THREE.Mesh(geo, _cutMaterial(THREE, baseMat, wCm, hCm, side, offset, envK));
+            const m = new THREE.Mesh(geo, _cutMaterial(THREE, baseMat, wCm, hCm, side, offset, envK, lift));
             m.receiveShadow = true;
             m.castShadow = false;
             g.add(m);
@@ -934,14 +1100,38 @@
     function patternSvg(id) {
         const dw = 300, dh = 660, gap = 8, pad = 26;
         const W = dw * 2 + gap, vw = W + pad * 2, vh = dh + pad * 2;
-        const spec = { pattern: id, handle: 'none', pitch: 42, frame: 52, grooveWidth: 8 };
+        const spec = { pattern: id, handle: 'none', pitch: 42, frame: 52, grooveWidth: 8, reedWidth: 24 };
         const leaves = [
-            { ox: pad, tile: { x0: 0, y0: 0, W: W, H: dh, unit: dw } },
-            { ox: pad + dw + gap, tile: { x0: dw + gap, y0: 0, W: W, H: dh, unit: dw } }
+            { ox: pad, oy: pad, w: dw, h: dh, tile: { x0: 0, y0: 0, W: W, H: dh, unit: dw } },
+            { ox: pad + dw + gap, oy: pad, w: dw, h: dh, tile: { x0: dw + gap, y0: 0, W: W, H: dh, unit: dw } }
         ];
-        const paths = [], surfPolys = [], reliefPaths = [];
+        const boards = '<rect x="' + (pad - 6) + '" y="' + (pad - 6) + '" width="' + (W + 12) + '" height="' + (dh + 12) + '" rx="16" fill="#e2e8f0"/>'
+            + '<rect x="' + pad + '" y="' + pad + '" width="' + dw + '" height="' + dh + '" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="5"/>'
+            + '<rect x="' + (pad + dw + gap) + '" y="' + pad + '" width="' + dw + '" height="' + dh + '" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="5"/>';
+        return _frontsSvg(spec, leaves, vw, vh, boards);
+    }
+
+    /** Thumbnail of three stacked drawer fronts with the given drawer pattern ('auto' = plain fronts). */
+    function drawerPatternSvg(id) {
+        const dw = 620, dh = 190, gap = 10, pad = 24;
+        const H = dh * 3 + gap * 2, vw = dw + pad * 2, vh = H + pad * 2;
+        const spec = { pattern: id === 'auto' ? 'none' : id, handle: 'none', pitch: 42, frame: 52, grooveWidth: 8, reedWidth: 24 };
+        const leaves = [0, 1, 2].map(function(i) { return { ox: pad, oy: pad + i * (dh + gap), w: dw, h: dh }; });
+        let boards = '<rect x="' + (pad - 6) + '" y="' + (pad - 6) + '" width="' + (dw + 12) + '" height="' + (H + 12) + '" rx="16" fill="#e2e8f0"/>';
         leaves.forEach(function(lf) {
-            const o = ops(spec, dw, dh, { tile: lf.tile });
+            boards += '<rect x="' + lf.ox + '" y="' + lf.oy + '" width="' + dw + '" height="' + dh + '" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="5"/>';
+        });
+        if (id === 'auto') {
+            boards += '<text x="' + (vw / 2) + '" y="' + (vh / 2 + 34) + '" text-anchor="middle" font-size="110" font-weight="700" fill="#059669" font-family="sans-serif">=</text>';
+        }
+        return _frontsSvg(spec, leaves, vw, vh, boards);
+    }
+
+    function _frontsSvg(spec, leaves, vw, vh, boards) {
+        const paths = [], surfPolys = [], reliefPaths = [], reedPaths = [];
+        leaves.forEach(function(lf) {
+            const dw = lf.w, dh = lf.h, pad = lf.oy;
+            const o = ops(spec, dw, dh, lf.tile ? { tile: lf.tile } : {});
             (o.pockets || []).forEach(function(pk) {
                 if (!pk.surface || !pk.pts || pk.pts.length < 3) return;
                 const s = _svgPts(pk.pts, lf.ox, pad, dh, dw, dh);
@@ -950,6 +1140,10 @@
             o.grooves.forEach(function(g) {
                 if (!g.pts || g.pts.length < 2) return;
                 const s = _svgPts(g.pts, lf.ox, pad, dh, dw, dh);
+                if (g.profile === 'reed') {
+                    reedPaths.push('<path stroke-width="' + (g.width * 0.55).toFixed(1) + '" d="M' + s.join('L') + '"/>');
+                    return;
+                }
                 paths.push('<path d="M' + s.join('L') + (g.closed ? 'Z' : '') + '"/>');
             });
             (o.reliefs || []).forEach(function(rl) {
@@ -959,10 +1153,9 @@
             });
         });
         return '<svg class="fd-thumb-svg" viewBox="0 0 ' + vw + ' ' + vh + '" aria-hidden="true">'
-            + '<rect x="' + (pad - 6) + '" y="' + (pad - 6) + '" width="' + (W + 12) + '" height="' + (dh + 12) + '" rx="16" fill="#e2e8f0"/>'
-            + '<rect x="' + pad + '" y="' + pad + '" width="' + dw + '" height="' + dh + '" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="5"/>'
-            + '<rect x="' + (pad + dw + gap) + '" y="' + pad + '" width="' + dw + '" height="' + dh + '" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="5"/>'
+            + boards
             + (surfPolys.length ? '<g fill="#e2e8f0" opacity="0.75">' + surfPolys.join('') + '</g>' : '')
+            + (reedPaths.length ? '<g fill="none" stroke="#94a3b8" stroke-linecap="round">' + reedPaths.join('') + '</g>' : '')
             + '<g fill="none" stroke="#475569" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">' + paths.join('') + '</g>'
             + (reliefPaths.length
                 ? '<g fill="none" stroke="#64748b" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">' + reliefPaths.join('') + '</g>'
@@ -998,10 +1191,10 @@
     }
 
     window.FrontDesign = {
-        PATTERNS: PATTERNS, HANDLES: HANDLES, DEFAULTS: DEFAULTS,
-        normalize: normalize, isActive: isActive, label: label,
-        patternLabel: patternLabel, handleLabel: handleLabel,
+        PATTERNS: PATTERNS, HANDLES: HANDLES, DEFAULTS: DEFAULTS, DRAWER_PATTERNS: DRAWER_PATTERNS,
+        normalize: normalize, isActive: isActive, label: label, forFront: forFront, drawerPatternOf: drawerPatternOf,
+        patternLabel: patternLabel, handleLabel: handleLabel, drawerPatternLabel: drawerPatternLabel,
         ops: ops, buildPreview: buildPreview,
-        patternSvg: patternSvg, handleSvg: handleSvg
+        patternSvg: patternSvg, drawerPatternSvg: drawerPatternSvg, handleSvg: handleSvg
     };
 })();

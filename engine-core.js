@@ -7298,12 +7298,17 @@ function _mirrorMaterial() {
     return m;
 }
 
-/** Routed front design of the wing being built (front-design.js) — MDF fronts only; null when off. */
-function _activeFrontDesign() {
+/**
+ * Routed front design of the wing being built (front-design.js) — MDF fronts only; null when off.
+ * kind 'door' | 'drawer': the spec for that front, with its own pattern (drawers choose separately).
+ */
+function _activeFrontDesign(kind) {
     const FD = window.FrontDesign;
     if (!FD || state.presetId === 'bathroom') return null;
     if (state.boardMaterial !== 'mdf' && state.boardMaterial !== 'schleiflack') return null;
-    return FD.isActive(state.frontDesign) ? FD.normalize(state.frontDesign) : null;
+    if (!FD.isActive(state.frontDesign)) return null;
+    if (kind && typeof FD.forFront === 'function') return FD.forFront(state.frontDesign, kind);
+    return FD.normalize(state.frontDesign);
 }
 window._activeFrontDesign = _activeFrontDesign;
 
@@ -10124,7 +10129,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         }
                         if (!isBP) _addPanelHandleLocal(mesh, overlayW, extDrawerH, compData.handleStyle || _handleStyle, d % 2 === 1 ? 'upper' : 'lower');
                         if (!isBP && (state.frontFaceStyle || 'solid') !== 'profile') {
-                            _applyFrontDesign(mesh, _activeFrontDesign(), overlayW, extDrawerH, t, 'top', matExternal);
+                            _applyFrontDesign(mesh, _activeFrontDesign('drawer'), overlayW, extDrawerH, t, 'top', matExternal);
                         }
                         // ---- Bathroom groove overlay on external drawer ----
                         const _bathGrooveExt = state.presetId === 'bathroom'
@@ -10242,7 +10247,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             _addFramedMelamineProfile(mesh, w, h, t, mat);
                         } else if (!isBP && doorStyle === 'solid' && cncHinge) {
                             const pull = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }[cncHinge];
-                            _applyFrontDesign(mesh, _activeFrontDesign(), w, h, t, pull, mat);
+                            _applyFrontDesign(mesh, _activeFrontDesign('door'), w, h, t, pull, mat);
                         }
                         _registerDoorMesh(mesh);
                         if (cncHinge && !isBP) {
@@ -10405,7 +10410,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             }
                             if (!isBP) _addPanelHandleLocal(mesh, drawerW, extDrawerH, handleStyle, d % 2 === 1 ? 'upper' : 'lower');
                             if (!isBP && (state.frontFaceStyle || 'solid') !== 'profile') {
-                                _applyFrontDesign(mesh, _activeFrontDesign(), drawerW, extDrawerH, t, 'top', matExternal);
+                                _applyFrontDesign(mesh, _activeFrontDesign('drawer'), drawerW, extDrawerH, t, 'top', matExternal);
                             }
                         }
                     } else if (subType === 'door_right' || subType === 'door_left' || subType === 'door_double') {
@@ -11127,7 +11132,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                     _buildGroup.add(flapMesh);
                     _ppRegisterMesh(flapMesh, doorPartId);
                     flapMesh.userData.cncHinge = 'top'; // CNC export: hinge cups along the top edge
-                    if (!isBP) _applyFrontDesign(flapMesh, _activeFrontDesign(), flapW, flapH, t, 'bottom', flapMat);
+                    if (!isBP) _applyFrontDesign(flapMesh, _activeFrontDesign('door'), flapW, flapH, t, 'bottom', flapMat);
                     _registerDoorMesh(flapMesh);
                     if (!isBP) {
                         _addHingeHardware(_buildGroup, {
@@ -11282,7 +11287,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         _ppRegisterMesh(mesh, partIdSuffix);
                         if (!isBP && style === 'solid' && !mirrorOut) {
                             // isLeft = hinge on the left, so the pull edge is on the right
-                            _applyFrontDesign(mesh, _activeFrontDesign(), w, dH, t, isLeft ? 'right' : 'left', doorMat);
+                            _applyFrontDesign(mesh, _activeFrontDesign('door'), w, dH, t, isLeft ? 'right' : 'left', doorMat);
                         }
                         if (mirrorOut) {
                             const sheet = new THREE.Mesh(new THREE.BoxGeometry(w, dH, 0.4), _mirrorMaterial());

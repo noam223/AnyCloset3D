@@ -10307,12 +10307,10 @@ window._syncBoardMatExtrasUI = function() {
         if (!grid) return;
         if (grid.childElementCount !== list.length) {
             grid.innerHTML = list.map(function(o) {
-                const svg = kind === 'pattern'
-                    ? (typeof FD.patternSvg === 'function' ? FD.patternSvg(o.id) : '')
-                    : (typeof FD.handleSvg === 'function' ? FD.handleSvg(o.id) : '');
-                const onClick = kind === 'pattern'
-                    ? "setFrontDesign({ pattern: '" + o.id + "' })"
-                    : "setFrontDesign({ handle: '" + o.id + "' })";
+                const svgFn = { pattern: FD.patternSvg, drawer: FD.drawerPatternSvg, handle: FD.handleSvg }[kind];
+                const svg = typeof svgFn === 'function' ? svgFn(o.id) : '';
+                const key = { pattern: 'pattern', drawer: 'drawerPattern', handle: 'handle' }[kind];
+                const onClick = "setFrontDesign({ " + key + ": '" + o.id + "' })";
                 return '<button type="button" class="fd-card" role="radio" data-fd-id="' + o.id + '" onclick="' + onClick + '" title="' + o.label.replace(/"/g, '&quot;') + '">'
                     + '<span class="fd-card-thumb">' + svg + '</span>'
                     + '<span class="fd-card-label">' + o.label + '</span>'
@@ -10329,6 +10327,13 @@ window._syncBoardMatExtrasUI = function() {
     };
 
     syncGrid('front-pattern-grid', FD.PATTERNS, patternId, 'pattern');
+    if (FD.DRAWER_PATTERNS) syncGrid('front-drawer-pattern-grid', FD.DRAWER_PATTERNS, fd.drawerPattern || 'auto', 'drawer');
+    const autoNote = document.getElementById('front-drawer-auto-note');
+    if (autoNote) {
+        const auto = (fd.drawerPattern || 'auto') === 'auto' && typeof FD.drawerPatternOf === 'function';
+        autoNote.textContent = auto ? 'כרגע במגירות: ' + (FD.patternLabel(FD.drawerPatternOf(fd)) || 'חלקה') : '';
+        autoNote.style.display = auto ? '' : 'none';
+    }
     syncGrid('front-handle-grid', FD.HANDLES, handleId, 'handle');
 
     show('front-integral-override-note', allowed && handleId !== 'none', 'flex');
@@ -16919,7 +16924,10 @@ const preview = (typeof window._captureCabinetPreviewImages === 'function')
                 : "סנדביץ'")
                 + (state.outerShell && state.outerShell.enabled ? ' · מעטפת חיצונית צבועה' : '')
                 + (window.FrontDesign && window._wingAllowsFrontDesign(getWing()) && state.frontDesign && state.frontDesign.pattern && state.frontDesign.pattern !== 'none'
-                    ? ' · עיצוב חזית: ' + window.FrontDesign.patternLabel(state.frontDesign.pattern) : ''),
+                    ? ' · עיצוב חזית: ' + window.FrontDesign.patternLabel(state.frontDesign.pattern) : '')
+                + (window.FrontDesign && window.FrontDesign.drawerPatternOf && window._wingAllowsFrontDesign(getWing()) && state.frontDesign
+                    && state.frontDesign.drawerPattern && state.frontDesign.drawerPattern !== 'auto'
+                    ? ' · מגירות: ' + (window.FrontDesign.patternLabel(window.FrontDesign.drawerPatternOf(state.frontDesign)) || 'חלקות') : ''),
             handle: (window.FrontDesign && window._wingAllowsFrontDesign(getWing()) && state.frontDesign && state.frontDesign.handle && state.frontDesign.handle !== 'none')
                 ? 'ידית אינטגרלית מחורצת — ' + window.FrontDesign.handleLabel(state.frontDesign.handle)
                 : window._handleStyleLabel(state.handleStyle, state.handleVariant, state.handleType, state.ridingColor),
