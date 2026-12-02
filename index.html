@@ -559,6 +559,16 @@
                 <select id="inp-front-pattern" class="editor-select" style="margin:0 0 6px;" onchange="setFrontDesign({ pattern: this.value })"></select>
                 <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:3px;">ידית אינטגרלית מחורצת</div>
                 <select id="inp-front-handle" class="editor-select" style="margin:0;" onchange="setFrontDesign({ handle: this.value })"></select>
+                <div id="front-handle-dims" style="display:none;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;">
+                    <label id="front-handle-len-wrap" style="display:flex;flex-direction:column;gap:2px;font-size:0.72rem;color:var(--text-light);">
+                        <span>גובה ידית (ס"מ)</span>
+                        <input type="number" id="inp-front-handle-len" class="editor-select" style="margin:0;padding:5px 8px;" min="6" max="200" step="1" onchange="setFrontDesign({ handleLen: Math.max(6, Number(this.value) || 28) * 10 })">
+                    </label>
+                    <label id="front-handle-y-wrap" style="display:flex;flex-direction:column;gap:2px;font-size:0.72rem;color:var(--text-light);">
+                        <span id="front-handle-y-label">מיקום מהתחתית (ס"מ)</span>
+                        <input type="number" id="inp-front-handle-y" class="editor-select" style="margin:0;padding:5px 8px;" min="0" max="260" step="1" placeholder="אמצע" onchange="setFrontDesign({ handleY: Math.max(0, Number(this.value) || 0) * 10 })">
+                    </label>
+                </div>
                 <div style="font-size:0.7rem;color:var(--text-light);margin-top:4px;line-height:1.35;">זמין בחזיתות MDF (שלייפלאק / MDF). החריצים עוברים לייצוא ה-CNC כשכבות GROOVE.</div>
             </div>
             <div id="cabinet-back-type-row" style="margin-bottom:12px;">
@@ -3374,7 +3384,7 @@
 <script src="corner-unit-preset.js?v=20261124spaceApp1"></script>
 <script src="engine-appliances.js?v=20261127robotVacFloor1"></script>
 <script src="space-appliance-preset.js?v=20261124spaceProp1"></script>
-<script src="front-design.js?v=20261202slk3"></script>
+<script src="front-design.js?v=20261202slk4"></script>
 <script src="engine-core.js?v=20261202slk1"></script>
 <script src="engine-corners.js?v=20261130edgeBevel2"></script>
 <script src="kitchen-corner.js?v=20261202kitCornerHover1"></script>
@@ -3384,7 +3394,7 @@
 <script src="bluran-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="formex-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="room-finishes.js?v=20261110gloss"></script>
-<script src="ui.js?v=20261202slk2"></script>
+<script src="ui.js?v=20261202slk4"></script>
 <script src="mirror-cabinet.js?v=20261110doormirror"></script>
 <script src="mobile.js?v=20261122depth110"></script>
 <script src="part-paint.js?v=20261104egger"></script>

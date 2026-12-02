@@ -10298,8 +10298,24 @@ window._syncBoardMatExtrasUI = function() {
         sel.value = val;
     };
     const fd = w.frontDesign || {};
+    const handleId = fd.handle || 'none';
     fill('inp-front-pattern', FD.PATTERNS, fd.pattern || 'none');
-    fill('inp-front-handle', FD.HANDLES, fd.handle || 'none');
+    fill('inp-front-handle', FD.HANDLES, handleId);
+    const hasDims = handleId !== 'none' && handleId !== 'full_edge';
+    show('front-handle-dims', hasDims, 'grid');
+    if (hasDims) {
+        const hasLen = handleId === 'mid_recess' || handleId === 'edge_slot' || handleId === 'pill';
+        show('front-handle-len-wrap', hasLen, 'flex');
+        const lenEl = document.getElementById('inp-front-handle-len');
+        if (lenEl) lenEl.value = Math.round(((fd.handleLen != null ? fd.handleLen : FD.DEFAULTS.handleLen) / 10));
+        const yLbl = document.getElementById('front-handle-y-label');
+        if (yLbl) yLbl.textContent = handleId === 'bottom_recess' ? 'גובה סיום מהתחתית (ס"מ)' : 'מיקום מהתחתית (ס"מ)';
+        const yEl = document.getElementById('inp-front-handle-y');
+        if (yEl) {
+            yEl.placeholder = handleId === 'bottom_recess' ? 'חצי גובה' : 'אמצע';
+            yEl.value = fd.handleY > 0 ? Math.round(fd.handleY / 10) : '';
+        }
+    }
 };
 
 window.setOuterShell = function(patch) {

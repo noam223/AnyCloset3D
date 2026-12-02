@@ -21,6 +21,7 @@
     const HANDLES = [
         { id: 'none',          label: 'ללא ידית מחורצת' },
         { id: 'bottom_recess', label: 'שקע קצה עד חצי גובה (מעוגל)' },
+        { id: 'mid_recess',    label: 'שקע קצה באמצע (פתוח לקצה)' },
         { id: 'edge_slot',     label: 'חריץ אחיזה בקצה' },
         { id: 'full_edge',     label: 'חריץ לכל אורך הקצה' },
         { id: 'pill',          label: 'שקע קפסולה' },
@@ -35,7 +36,9 @@
         margin: 0,          // 0 = flutes run out through the edges; >0 = stopped flutes
         frame: 70,          // shaker / arch inset from the edge (to the groove centreline)
         handleDepth: 10,
-        handleInset: 15     // pocket distance from the opening edge
+        handleInset: 15,    // pocket distance from the opening edge
+        handleLen: 280,     // handle length along the edge (mm) for mid_recess / edge_slot / pill
+        handleY: 0          // vertical position from bottom of door (mm); 0 = auto center (or 52% for bottom_recess)
     };
     const MIN_FRONT = 80;   // fronts narrower / shorter than this get no pattern
 
@@ -52,6 +55,8 @@
         s.frame = Math.max(20, _num(s.frame, DEFAULTS.frame));
         s.handleDepth = Math.max(3, Math.min(14, _num(s.handleDepth, DEFAULTS.handleDepth)));
         s.handleInset = Math.max(0, _num(s.handleInset, DEFAULTS.handleInset));
+        s.handleLen = Math.max(60, Math.min(2000, _num(s.handleLen, DEFAULTS.handleLen)));
+        s.handleY = Math.max(0, Math.min(2600, _num(s.handleY, DEFAULTS.handleY)));
         return s;
     }
 
@@ -155,34 +160,64 @@
             return loopAlongAcross.map(function(p) { return vertical ? [p[1], p[0]] : [p[0], p[1]]; });
         };
         const add = function(pts) { out.push({ pts: pts, depth: s.handleDepth, tag: 'handle_' + s.handle }); };
-        const mid = along / 2;
+        const clampCenter = function(halfLen, pad) {
+            const lo = halfLen + pad, hi = along - halfLen - pad;
+            if (hi <= lo) return along / 2;
+            const target = (vertical && s.handleY > 0) ? s.handleY : (along / 2);
+            return Math.max(lo, Math.min(hi, target));
+        };
         if (s.handle === 'edge_slot' || s.handle === 'full_edge') {
-            const len = s.handle === 'full_edge' ? Math.max(40, along - 80) : Math.min(300, along * 0.4);
+            const len = s.handle === 'full_edge'
+                ? Math.max(40, along - 80)
+                : Math.max(60, Math.min(s.handleLen, along - 40));
+            const mid = s.handle === 'full_edge' ? along / 2 : clampCenter(len / 2, 20);
             const c = across(s.handleInset + SLOT_W / 2);
             const a0 = mid - len / 2, a1 = mid + len / 2;
             add(place(_rectLoop(a0, c - SLOT_W / 2, a1, c + SLOT_W / 2)));
         } else if (s.handle === 'pill') {
-            const len = Math.min(140, along * 0.5), wid = 30;
+            const len = Math.max(60, Math.min(s.handleLen, along - 40)), wid = 30;
+            const mid = clampCenter(len / 2, 20);
             const c = across(Math.max(s.handleInset, 10) + wid / 2);
             add(_capsule(vertical ? c : mid, vertical ? mid : c, len, wid, vertical));
         } else if (s.handle === 'half_moon') {
             // Half disc with its diameter on the opening edge, open 1 mm past the edge
             const R = Math.min(40, along * 0.25), N = 24, pts = [];
+            const mid = clampCenter(R, 15);
             const edge = across(-1), inward = (side === 'right' || side === 'top') ? -1 : 1;
             for (let i = 0; i <= N; i++) {
                 const t = Math.PI * i / N;
                 pts.push([mid + R * Math.cos(t), edge + inward * R * Math.sin(t)]);
             }
             add(place(pts));
+        } else if (s.handle === 'mid_recess') {
+            // Open-at-the-edge finger recess at mid-height (or custom handleY) with rounded inner corners
+            const W = 22, R = 10, N = 10;
+            const len = Math.max(W * 2 + 20, Math.min(s.handleLen, along - 40));
+            const mid = clampCenter(len / 2, 20);
+            const a0 = mid - len / 2, a1 = mid + len / 2;
+            const edgeOut = across(-1), inner = across(W);
+            const inward = (side === 'right' || side === 'top') ? -1 : 1;
+            const pts = [[a0, edgeOut], [a0, inner - inward * R]];
+            for (let i = 0; i <= N; i++) {
+                const t = (Math.PI / 2) * i / N;
+                pts.push([(a0 + R) - R * Math.cos(t), (inner - inward * R) + inward * R * Math.sin(t)]);
+            }
+            for (let i = 0; i <= N; i++) {
+                const t = (Math.PI / 2) * i / N;
+                pts.push([(a1 - R) + R * Math.sin(t), (inner - inward * R) + inward * R * Math.cos(t)]);
+            }
+            pts.push([a1, edgeOut]);
+            add(place(pts));
         } else if (s.handle === 'bottom_recess') {
             // Open-at-the-edge routed finger channel: on doors runs from bottom edge up to mid-height
-            // with a rounded quarter-circle top (forms a symmetrical arch across double doors);
+            // (or custom handleY) with a rounded quarter-circle top (forms a symmetrical arch across double doors);
             // on drawers/flaps runs centered along the opening edge with rounded ends.
             const W = 22, N = 16;
             const edgeOut = across(-1), edge0 = across(0), inner = across(W);
             const inward = (side === 'right' || side === 'top') ? -1 : 1;
             if (vertical) {
-                const hTop = Math.max(W + 20, Math.min(1150, along * 0.52));
+                const rawTop = s.handleY > 0 ? s.handleY : Math.min(1150, along * 0.52);
+                const hTop = Math.max(W + 20, Math.min(along - 30, rawTop));
                 const R = Math.min(W, hTop - 10);
                 const pts = [[-1, edgeOut], [hTop, edgeOut]];
                 for (let i = 0; i <= N; i++) {
@@ -192,7 +227,8 @@
                 pts.push([-1, inner]);
                 add(place(pts));
             } else {
-                const len = Math.max(W * 2 + 20, Math.min(300, along * 0.45));
+                const mid = along / 2;
+                const len = Math.max(W * 2 + 20, Math.min(s.handleLen, along - 40));
                 const a0 = mid - len / 2, a1 = mid + len / 2;
                 const R = W;
                 const pts = [[a0, edgeOut]];
