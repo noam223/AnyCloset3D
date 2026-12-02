@@ -7368,8 +7368,10 @@ function _thickenRoutedFront(mesh, wCm, hCm, t) {
 
 /** Tag a front board for the CNC export and draw the routing preview on its outer face (mesh is centred, w×h×t). */
 function _applyFrontDesign(mesh, spec, wCm, hCm, t, openSide, baseMat) {
-    if (!spec || !mesh || !window.FrontDesign) return;
-    t = _thickenRoutedFront(mesh, wCm, hCm, t);
+    if (!mesh || !window.FrontDesign) return;
+    // Every front of a routed cabinet is cut from the same thicker MDF, plain drawers included
+    if (_activeFrontDesign()) t = _thickenRoutedFront(mesh, wCm, hCm, t);
+    if (!spec) return;
     mesh.userData.frontDesign = spec;
     mesh.userData.frontOpenSide = openSide;
     mesh.userData.frontDesignSize = { w: wCm, h: hCm, t: t };
