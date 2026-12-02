@@ -7323,7 +7323,7 @@ function _mirrorMaterial() {
 function _activeFrontDesign(kind) {
     const FD = window.FrontDesign;
     if (!FD || state.presetId === 'bathroom') return null;
-    if (state.boardMaterial !== 'mdf' && state.boardMaterial !== 'schleiflack') return null;
+    if (state.boardMaterial !== 'schleiflack') return null;
     if (!FD.isActive(state.frontDesign)) return null;
     if (kind && typeof FD.forFront === 'function') return FD.forFront(state.frontDesign, kind);
     return FD.normalize(state.frontDesign);
@@ -7924,7 +7924,7 @@ window._centerDepthIncludesFronts = _centerDepthIncludesFronts;
  */
 function _addOuterShell(group, firstNew) {
     const sh = state.outerShell;
-    if (!sh || !sh.enabled || !group || state.viewMode === 'blueprint') return;
+    if (!sh || !sh.enabled || !group || state.viewMode === 'blueprint' || state.boardMaterial !== 'schleiflack') return;
     if (['writing-desk', 'corner-unit', 'floating-shelf', 'space-appliance'].indexOf(state.presetId) >= 0) return;
     const body = new THREE.Box3(), tmp = new THREE.Box3();
     let frontZ = -Infinity;

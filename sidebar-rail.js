@@ -35,6 +35,7 @@
 
     function _groupAvailable(group) {
         if (group === 'customer') return true;
+        if (group === 'fronts') return _isEditing() && _groupHasContent('fronts');
         if (NEEDS_CABINET[group] && !_isEditing()) return true; // shows the "select a cabinet" placeholder
         return _groupHasContent(group);
     }

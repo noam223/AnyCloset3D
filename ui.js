@@ -10267,7 +10267,7 @@ function _initDoorHandleDrag() {
 // ---- Board material extras: schleiflack note, outer shell, routed front design ----
 window._wingAllowsFrontDesign = function(w) {
     const m = w && w.boardMaterial;
-    return m === 'mdf' || m === 'schleiflack';
+    return m === 'schleiflack';
 };
 
 window._switchBoardMaterial = function(val) {
@@ -10281,7 +10281,9 @@ window._syncBoardMatExtrasUI = function() {
     const w = (typeof getWing === 'function') ? getWing() : null;
     if (!w) return;
     const show = function(id, on, disp) { const el = document.getElementById(id); if (el) el.style.display = on ? (disp || '') : 'none'; };
-    show('schleiflack-note', w.boardMaterial === 'schleiflack', 'block');
+    const isSchleiflack = w.boardMaterial === 'schleiflack';
+    show('schleiflack-note', isSchleiflack, 'block');
+    show('fronts-design-section', isSchleiflack, '');
 
     const sh = w.outerShell || {};
     const setChk = function(id, v) { const el = document.getElementById(id); if (el) el.checked = !!v; };
@@ -10290,12 +10292,14 @@ window._syncBoardMatExtrasUI = function() {
     setChk('inp-outer-shell-right', sh.right !== false);
     setChk('inp-outer-shell-top', sh.top !== false);
     setChk('inp-outer-shell-bottom', !!sh.bottom);
-    show('outer-shell-sides', !!sh.enabled, 'flex');
+    show('outer-shell-sides', isSchleiflack && !!sh.enabled, 'flex');
 
     const FD = window.FrontDesign;
-    const allowed = !!FD && window._wingAllowsFrontDesign(w);
+    const allowed = !!FD && isSchleiflack;
+    show('front-integral-handle-section', allowed, '');
     show('front-design-locked-note', !allowed, 'block');
     show('front-handle-locked-note', !allowed, 'block');
+    if (typeof window._sbRailRefresh === 'function') window._sbRailRefresh();
     if (!FD) return;
 
     const fd = w.frontDesign || {};
