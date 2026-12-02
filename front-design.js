@@ -75,6 +75,7 @@
         handleClearance: 10, // flat face kept between an integral pull and the pattern's grooves (mm)
         reedWidth: 12,      // width of one reed (hill) for the reeded patterns
         reedSink: 2,        // sunk patterns: the field is pocketed this deep first, the reeds' crests sit on its floor
+        restBall: 6,        // ball-nose finishing the reeds' ends up to a sunk field's wall
         drawerPattern: 'auto',
         handleY: 0          // vertical position from bottom of door (mm); 0 = auto center (or 52% for bottom_recess)
     };
@@ -88,6 +89,7 @@
         if (!DRAWER_PATTERNS.some(function(p) { return p.id === s.drawerPattern; })) s.drawerPattern = 'auto';
         s.reedWidth = Math.max(6, Math.min(30, _num(s.reedWidth, DEFAULTS.reedWidth)));
         s.reedSink = Math.max(1, Math.min(4, _num(s.reedSink, DEFAULTS.reedSink)));
+        s.restBall = Math.max(2, Math.min(12, _num(s.restBall, DEFAULTS.restBall)));
         if (!HANDLES.some(function(h) { return h.id === s.handle; })) s.handle = 'none';
         s.pitch = Math.max(12, _num(s.pitch, DEFAULTS.pitch));
         s.grooveWidth = Math.max(2, Math.min(20, _num(s.grooveWidth, DEFAULTS.grooveWidth)));
@@ -267,9 +269,10 @@
             grooves.push({ pts: pts, closed: !!closed, width: s.grooveWidth, depth: depthOverride != null ? depthOverride : s.grooveDepth, tag: s.pattern });
         };
         const sunk = /_sunk$/.test(s.pattern);
+        let field = null;
         const addReed = function(pts, width) {
             const g = { pts: pts, closed: false, width: width, depth: s.grooveDepth, tag: s.pattern, profile: 'reed' };
-            if (sunk) { g.top = s.reedSink; g.depth = s.reedSink + s.grooveDepth; }
+            if (sunk) { g.top = s.reedSink; g.depth = s.reedSink + s.grooveDepth; g.field = field; }
             grooves.push(g);
         };
         // Reeds side by side, centred in [x0, x1]: as many as fit at reedWidth (the reeding tool has one fixed width)
@@ -296,6 +299,7 @@
                 const N = 32, u = [[cx + r, h]];
                 for (let i = 0; i <= N; i++) { const a = -Math.PI * i / N; u.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
                 u.push([cx - r, h]);
+                field = u;
                 pockets.push({ pts: u, depth: s.reedSink, tag: 'reed_field', surface: true });
             }
             reedRow(cx - r, cx + r).forEach(function(rd) {
@@ -332,6 +336,7 @@
                     const N = 24, loop = [];
                     for (let i = 0; i <= N; i++) { const a = -Math.PI / 2 + Math.PI * i / N; loop.push([xR + r * Math.cos(a), cy + r * Math.sin(a)]); }
                     for (let i = 0; i <= N; i++) { const a = Math.PI / 2 + Math.PI * i / N; loop.push([xL + r * Math.cos(a), cy + r * Math.sin(a)]); }
+                    field = loop;
                     pockets.push({ pts: loop, depth: s.reedSink, tag: 'reed_field', surface: true });
                 }
                 reedRow(xL - r, xR + r).forEach(function(rd) {
@@ -621,11 +626,66 @@
         const useTile = !!opts.tile && TILE_PATTERNS[s.pattern] && opts.tile.W > 0 && opts.tile.H > 0;
         const pat = useTile ? _tilePatternOps(s, wMm, hMm, opts.tile) : _patternOps(s, wMm, hMm);
         const handles = _handlePockets(s, wMm, hMm, opts.openSide);
+        const grooves = handles.length ? _clearOfPockets(pat.grooves, handles.map(function(k) { return k.pts; }), s.handleClearance) : pat.grooves;
+        const rest = [];
+        grooves.forEach(function(g) {
+            if (g.profile !== 'reed' || !g.field || g.pts.length < 2) return;
+            [0, 1].forEach(function(side) {
+                const sl = _reedRestSliver(g, side, wMm, hMm);
+                if (sl) rest.push({ pts: sl, closed: true, width: s.restBall, depth: g.depth, tag: 'reed_rest', profile: 'rest3d' });
+            });
+        });
         return {
-            grooves: handles.length ? _clearOfPockets(pat.grooves, handles.map(function(k) { return k.pts; }), s.handleClearance) : pat.grooves,
+            grooves: grooves.concat(rest),
             pockets: pat.pockets.concat(handles),
             reliefs: pat.reliefs
         };
+    }
+
+    // Distance along ray p + u·t (t ≥ 0) to the first crossing of a closed polygon's outline (Infinity if none)
+    function _rayExit(p, u, poly) {
+        let best = Infinity;
+        for (let i = 0; i < poly.length; i++) {
+            const c = poly[i], d = poly[(i + 1) % poly.length], sx = d[0] - c[0], sy = d[1] - c[1];
+            const den = u[0] * sy - u[1] * sx;
+            if (Math.abs(den) < 1e-12) continue;
+            const qx = c[0] - p[0], qy = c[1] - p[1];
+            const t = (qx * sy - qy * sx) / den, v = (qx * u[1] - qy * u[0]) / den;
+            if (t >= -1e-9 && v >= -1e-9 && v <= 1 + 1e-9 && t < best) best = Math.max(0, t);
+        }
+        return best;
+    }
+
+    // A reed end that the reeding tool stops one radius short of a sunk field's wall (not on the board edge).
+    // side 0 = start, 1 = end. Returns { e, u (outward along the reed), nL (the reed's left normal) } or null.
+    function _reedWallEnd(pts, side, hw, field, W, H, tol) {
+        const n = pts.length, e = side ? pts[n - 1] : pts[0], prev = side ? pts[n - 2] : pts[1];
+        if (e[0] < tol || e[1] < tol || e[0] > W - tol || e[1] > H - tol) return null;
+        if (_distToPath(e, field, true) > hw + tol) return null;
+        const dx = e[0] - prev[0], dy = e[1] - prev[1], L = Math.hypot(dx, dy) || 1, u = [dx / L, dy / L];
+        const dir = side ? u : [-u[0], -u[1]];
+        return { e: e, u: u, nL: [-dir[1], dir[0]] };
+    }
+
+    // What the reeding tool leaves between a reed's round tip and the field wall: closed outline for 3D finishing
+    function _reedRestSliver(g, side, W, H) {
+        const hw = g.width / 2, we = _reedWallEnd(g.pts, side, hw, g.field, W, H, 0.5);
+        if (!we) return null;
+        const K = 12, pts = [];
+        let reach = 0;
+        for (let k = 0; k <= K; k++) {
+            const o = -hw + 2 * hw * k / K, q = [we.e[0] + we.nL[0] * o, we.e[1] + we.nL[1] * o];
+            const t = _rayExit(q, we.u, g.field);
+            if (!isFinite(t)) return null;
+            reach = Math.max(reach, t);
+            pts.push([q[0] + we.u[0] * t, q[1] + we.u[1] * t]);
+        }
+        for (let k = 0; k <= K; k++) {
+            const phi = Math.PI / 2 - Math.PI * k / K;
+            const ox = Math.sin(phi) * hw, ux = Math.cos(phi) * hw;
+            pts.push([we.e[0] + we.nL[0] * ox + we.u[0] * ux, we.e[1] + we.nL[1] * ox + we.u[1] * ux]);
+        }
+        return reach > 0.3 ? _dedupe(pts, true) : null;
     }
 
     // Pattern grooves stop short of an integral pull: the cut's edge (tool centre + half its width, round end
@@ -893,8 +953,46 @@
         return { half: half, full: half.concat(right) };
     }
 
-    // Plan outline of the material a reed removes: its run widened by hw, with round ends (CCW)
-    function _reedFootprint(a, b, hw) {
+    // Reed run a → b; at an end flagged in `wall` the reed runs on to the field outline (cut square by the wall)
+    // instead of ending in the tool's round tip. Each profile point o gets its own end on the outline.
+    function _reedSweepToWall(b, a, c, prof, wall, field) {
+        const dx = c[0] - a[0], dy = c[1] - a[1], L = Math.hypot(dx, dy) || 1, u = [dx / L, dy / L], nL = [-u[1], u[0]];
+        const r0 = [], r1 = [];
+        prof.forEach(function(q) {
+            const qa = [a[0] + nL[0] * q.o, a[1] + nL[1] * q.o], qc = [c[0] + nL[0] * q.o, c[1] + nL[1] * q.o];
+            let ta = wall[0] ? _rayExit(qa, [-u[0], -u[1]], field) : 0, tc = wall[1] ? _rayExit(qc, u, field) : 0;
+            if (!isFinite(ta)) ta = 0;
+            if (!isFinite(tc)) tc = 0;
+            r0.push(_cutVert(b, qa[0] - u[0] * ta, qa[1] - u[1] * ta, q.z, nL[0] * q.no, nL[1] * q.no, q.nz, q.c, q.oc));
+            r1.push(_cutVert(b, qc[0] + u[0] * tc, qc[1] + u[1] * tc, q.z, nL[0] * q.no, nL[1] * q.no, q.nz, q.c, q.oc));
+        });
+        for (let j = 0; j + 1 < prof.length; j++) _cutQuad(b, r0[j], r1[j], r1[j + 1], r0[j + 1]);
+    }
+
+    // Plan outline of the material a reed removes: its run widened by hw, with round ends (CCW).
+    // wall / field: ends that run on to the field outline (see _reedSweepToWall) follow the outline instead.
+    function _reedFootprint(a, b, hw, wall, field) {
+        if (wall && (wall[0] || wall[1])) {
+            const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, u = [dx / L, dy / L], nL = [-u[1], u[0]];
+            const K = 10, out = [], base = Math.atan2(u[1], u[0]);
+            const side = function(c, sgn, onWall, a0) {
+                for (let k = 0; k <= K; k++) {
+                    if (onWall) {
+                        const o = sgn * (-hw + 2 * hw * k / K), q = [c[0] + nL[0] * o, c[1] + nL[1] * o];
+                        const dir = sgn > 0 ? u : [-u[0], -u[1]];
+                        let t = _rayExit(q, dir, field);
+                        if (!isFinite(t)) t = 0;
+                        out.push([q[0] + dir[0] * t, q[1] + dir[1] * t]);
+                    } else {
+                        const t = a0 + Math.PI * k / K;
+                        out.push([c[0] + hw * Math.cos(t), c[1] + hw * Math.sin(t)]);
+                    }
+                }
+            };
+            side(b, 1, wall[1], base - Math.PI / 2);
+            side(a, -1, wall[0], base + Math.PI / 2);
+            return _signedArea(out) < 0 ? out.reverse() : out;
+        }
         const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, N = 8, pts = [];
         const arc = function(c, a0) {
             for (let i = 0; i <= N; i++) {
@@ -909,7 +1007,8 @@
     }
 
     // Pocket wall cross-section along the inward normal: lip round-over, wall, corner cove, shaded skirt on the floor
-    function _pocketProfile(d, wallC, floorC) {
+    // bare: straight wall down to -d, no corner cove / floor skirt (a reed field: the reeds meet the wall there)
+    function _pocketProfile(d, wallC, floorC, bare) {
         const lip = Math.min(CUT_LIP + 0.01, d * 0.3);
         const rc = Math.max(0.01, Math.min(0.25, d * 0.4, d - lip));
         const skirt = Math.min(0.5, d);
@@ -918,6 +1017,11 @@
         for (let k = 1; k <= 2; k++) {
             const a = (Math.PI / 2) * (1 - k / 2);
             out.push({ o: -lip + lip * Math.cos(a), z: -lip + lip * Math.sin(a), no: Math.cos(a), nz: Math.sin(a) });
+        }
+        if (bare) {
+            out.push({ o: 0, z: -d, no: 1, nz: 0 });
+            out.forEach(function(q) { q.c = shade(q.z); q.oc = 1; });
+            return out;
         }
         if (d - rc > lip + 1e-4) out.push({ o: 0, z: -d + rc, no: 1, nz: 0 });
         for (let k = 1; k <= 4; k++) {
@@ -1096,12 +1200,14 @@
         const pockets = o.pockets.map(function(pk) {
             let pts = _dedupe(toCm(pk.pts), true);
             if (_signedArea(pts) < 0) pts = pts.slice().reverse();
-            return { pts: pts, d: pk.depth / 10, surface: !!pk.surface };
+            return { pts: pts, d: pk.depth / 10, surface: !!pk.surface, reedField: pk.tag === 'reed_field' };
         }).filter(function(pk) { return pk.pts.length >= 3 && pk.d > 0 && Math.abs(_signedArea(pk.pts)) > 1e-3; });
+        // A reed field's floor lies above the reed valleys: drawn first and without depth, the reeds paint over it
+        const floorsF = _cutBuf(wCm, hCm);
         pockets.forEach(function(pk, i) {
             const floorC = pk.surface ? SURF_FLOOR_C : HANDLE_FLOOR_C;
-            _pocketFloor(THREE, pk.surface ? floorsS : floorsH, pk, floorC);
-            const prof = _pocketProfile(pk.d, pk.surface ? 0.8 : 0.6, floorC);
+            _pocketFloor(THREE, pk.reedField ? floorsF : (pk.surface ? floorsS : floorsH), pk, floorC);
+            const prof = _pocketProfile(pk.d, pk.surface ? 0.8 : 0.6, floorC, pk.reedField);
             _pocketWallRuns(pk, i, pockets, wCm, hCm).forEach(function(run) {
                 _cutSweep(pk.surface ? wallsS : wallsH, run.pts, run.closed, prof);
             });
@@ -1111,6 +1217,7 @@
         const handles = pockets.filter(function(pk) { return !pk.surface; }).map(function(pk) { return pk.pts; });
         const pieces = [];
         o.grooves.forEach(function(gr) {
+            if (gr.profile === 'rest3d') return;
             const pts = _dedupe(toCm(gr.pts), gr.closed);
             if (pts.length < 2) return;
             const k = Math.floor((pts.length - 1) / 2), q = pts[k], r = pts[(k + 1) % pts.length];
@@ -1119,19 +1226,27 @@
             surf.forEach(function(pk) { if (_inPoly(mid, pk.pts)) host = Math.max(host, pk.d); });
             const d = gr.depth / 10 - host;
             if (d < 0.02) return;
+            const field = gr.field ? toCm(gr.field) : null;
             _pathOutside(pts, gr.closed, handles).forEach(function(pc) {
-                pieces.push({ pts: pc.pts, closed: pc.closed, hw: gr.width / 20, d: d, host: host, reed: gr.profile === 'reed' });
+                const piece = { pts: pc.pts, closed: pc.closed, hw: gr.width / 20, d: d, host: host, reed: gr.profile === 'reed', field: field, wall: [false, false] };
+                if (field && !pc.closed && pc.pts.length >= 2) {
+                    piece.wall = [0, 1].map(function(sd) { return !!_reedWallEnd(pc.pts, sd, piece.hw, field, wCm, hCm, 0.05); });
+                }
+                pieces.push(piece);
             });
         });
         // Reeds: where the reeded field meets uncut face (sides of the outer reeds, round tips) a wall drops to the
         // reed bases. Footprints that touch each other or a deeper handle recess get no wall there.
         const reeds = pieces.filter(function(pc) { return pc.reed && !pc.closed && pc.pts.length >= 2; });
         const prints = reeds.map(function(pc) {
-            return { pts: _reedFootprint(pc.pts[0], pc.pts[pc.pts.length - 1], pc.hw), d: pc.d + pc.host, host: pc.host };
+            return { pts: _reedFootprint(pc.pts[0], pc.pts[pc.pts.length - 1], pc.hw, pc.wall, pc.field), d: pc.d + pc.host, host: pc.host };
         });
         const printNeighbours = prints.concat(pockets.filter(function(pk) { return !pk.surface; }));
         prints.forEach(function(fp, i) {
-            const prof = _pocketProfile(fp.d - fp.host, 0.8, 0.8).map(function(q) { return Object.assign({}, q, { z: q.z - fp.host }); });
+            // In a sunk field the lip these walls fall from is the field floor (its shade when seen as an occluder)
+            const prof = _pocketProfile(fp.d - fp.host, 0.8, 0.8).map(function(q) {
+                return Object.assign({}, q, { z: q.z - fp.host, oc: fp.host > 0 ? SURF_FLOOR_C : q.oc });
+            });
             _pocketWallRuns(fp, i, printNeighbours, wCm, hCm).forEach(function(run) {
                 _cutSweep(wallsS, run.pts, run.closed, prof);
             });
@@ -1148,11 +1263,12 @@
         };
         pieces.forEach(function(pc, i) {
             const prof = (pc.reed ? _reedProfile : _grooveProfile)(pc.hw, pc.d, -pc.host, pc.host > 0 ? SURF_FLOOR_C : 1);
-            _cutSweep(cuts, pc.pts, pc.closed, prof.full);
+            if (pc.wall[0] || pc.wall[1]) _reedSweepToWall(cuts, pc.pts[0], pc.pts[pc.pts.length - 1], prof.full, pc.wall, pc.field);
+            else _cutSweep(cuts, pc.pts, pc.closed, prof.full);
             if (pc.closed) return;
             const n = pc.pts.length;
-            [[pc.pts[0], pc.pts[1], -1], [pc.pts[n - 1], pc.pts[n - 2], 1]].forEach(function(e) {
-                if (!capWanted(e[0], i)) return;
+            [[pc.pts[0], pc.pts[1], -1, 0], [pc.pts[n - 1], pc.pts[n - 2], 1, 1]].forEach(function(e) {
+                if (pc.wall[e[3]] || !capWanted(e[0], i)) return;
                 const dx = e[0][0] - e[1][0], dy = e[0][1] - e[1][1], L = Math.hypot(dx, dy) || 1;
                 const u = [dx / L, dy / L];
                 // groove direction at this end, for its left normal
@@ -1161,15 +1277,21 @@
             });
         });
 
-        const add = function(bufs, side, offset, envK, occluder) {
+        const hasFieldFloor = floorsF.ix.length > 0;
+        const add = function(bufs, side, offset, envK, occluder, noDepth) {
             const geo = _cutGeo(THREE, bufs, occluder);
             if (!geo.index || !geo.index.count) { geo.dispose(); return; }
-            const m = new THREE.Mesh(geo, _cutMaterial(THREE, baseMat, wCm, hCm, side, offset, envK, lift));
+            const mat = _cutMaterial(THREE, baseMat, wCm, hCm, side, offset, envK, lift);
+            if (noDepth) mat.depthWrite = false;
+            const m = new THREE.Mesh(geo, mat);
             m.receiveShadow = true;
             m.castShadow = false;
+            // the depth-less field floor must land after the door box and before every other cut
+            if (hasFieldFloor) m.renderOrder = noDepth ? 1 : 2;
             g.add(m);
         };
         // Larger polygon offset wins where cuts overlap: field < handle recess < grooves < lips (occluders)
+        add([floorsF], THREE.FrontSide, 1, 0.75, false, true);
         add([floorsS], THREE.FrontSide, 1, 0.75, false);
         add([wallsS], THREE.FrontSide, 2, 0.6, false);
         add([floorsH], THREE.FrontSide, 3, 0.75, false);
@@ -1230,7 +1352,7 @@
                 surfPolys.push('<polygon points="' + s.join(' ') + '"/>');
             });
             o.grooves.forEach(function(g) {
-                if (!g.pts || g.pts.length < 2) return;
+                if (!g.pts || g.pts.length < 2 || g.profile === 'rest3d') return;
                 const s = _svgPts(g.pts, lf.ox, pad, dh, dw, dh);
                 if (g.profile === 'reed') {
                     reedPaths.push('<path stroke-width="' + (g.width * 0.55).toFixed(1) + '" d="M' + s.join('L') + '"/>');

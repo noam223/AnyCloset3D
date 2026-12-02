@@ -1616,12 +1616,16 @@
     // ---------- DXF R12 ----------
     const LAYER_COLORS = { CUT_OUT: 7, CUT_IN: 6, INFO: 8, SHEET: 8, SHEET_MARGIN: 4 };
     function _drillLayer(d) { return 'DRILL_D' + _tag(d.d) + '_Z' + _tag(d.depth); }
-    function _grooveLayer(g) { return (g.profile === 'reed' ? 'REED_W' : 'GROOVE_W') + _tag(g.width) + '_Z' + _tag(g.depth); }
+    function _grooveLayer(g) {
+        const pre = g.profile === 'reed' ? 'REED_W' : g.profile === 'rest3d' ? 'REST3D_BALL' : 'GROOVE_W';
+        return pre + _tag(g.width) + '_Z' + _tag(g.depth);
+    }
     function _pocketLayer(k) { return 'POCKET_Z' + _tag(k.depth); }
     function _layerColor(name) {
         if (LAYER_COLORS[name]) return LAYER_COLORS[name];
         if (/^GROOVE/.test(name)) return 3;
         if (/^REED/.test(name)) return 2;
+        if (/^REST3D/.test(name)) return 140;
         if (/^POCKET/.test(name)) return 30;
         const m = /^DRILL_D(\d+)/.exec(name);
         return m ? (Number(m[1]) >= 20 ? 5 : 1) : 4;
@@ -1764,6 +1768,11 @@
                 r.faces[s].drills.forEach(function(d) { set[_drillLayer(d)] = 'קידוח Ø' + d.d + ' בעומק ' + d.depth + ' מ"מ (מרכז העיגול = מרכז הקידוח)'; });
                 r.faces[s].grooves.forEach(function(g) {
                     const k = _grooveLayer(g);
+                    if (g.profile === 'rest3d') {
+                        set[k] = 'גימור תלת-ממדי (Rest machining) בסכין כדורית Ø' + _fmt(g.width) + ' עד עומק ' + g.depth +
+                            ' מ"מ: גבול האזור שסכין הגבעות לא מגיעה אליו, בין הקצה המעוגל של כל גבעה לדופן הכיס. במודל ה-CAM כל גבעה ממשיכה בקו ישר באותו פרופיל עד הדופן ונחתכת בה. לכרסם אחרי הכיס והגבעות.';
+                        return;
+                    }
                     if (g.profile === 'reed') {
                         const top = g.top || 0;
                         set[k] = 'חריץ גלי (Reeding): סכין פרופיל קמור ברוחב ' + _fmt(g.width) + ' — משאירה "גבעה" מעוגלת בגובה ' + _fmt(g.depth - top) +
@@ -1922,6 +1931,7 @@
         if (SVG_COLORS[layer]) return SVG_COLORS[layer];
         if (/^GROOVE/.test(layer)) return '#16a34a';
         if (/^REED/.test(layer)) return '#ca8a04';
+        if (/^REST3D/.test(layer)) return '#7c3aed';
         if (/^POCKET/.test(layer)) return '#ea580c';
         const m = /^DRILL_D(\d+)/.exec(layer);
         return (m && Number(m[1]) >= 20) ? '#2563eb' : '#dc2626';
@@ -1943,7 +1953,7 @@
                     '<' + tag + ' points="' + pts + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '"/>';
             } else if (e.t === 'poly') {
                 s += '<polygon points="' + e.pts.map(function(p) { return _r1(p[0]) + ',' + _r1(y(p[1])); }).join(' ') + '" fill="' +
-                    (e.layer === 'CUT_OUT' ? '#f8fafc' : (/^GROOVE/.test(e.layer) ? 'rgba(22,163,74,.25)' : /^REED/.test(e.layer) ? 'rgba(202,138,4,.25)' : (/^POCKET/.test(e.layer) ? 'rgba(234,88,12,.3)' : '#fff'))) +
+                    (e.layer === 'CUT_OUT' ? '#f8fafc' : (/^GROOVE/.test(e.layer) ? 'rgba(22,163,74,.25)' : /^REED/.test(e.layer) ? 'rgba(202,138,4,.25)' : /^REST3D/.test(e.layer) ? 'rgba(124,58,237,.3)' : (/^POCKET/.test(e.layer) ? 'rgba(234,88,12,.3)' : '#fff'))) +
                     '" stroke="' + col + '" stroke-width="' + sw * (e.layer === 'CUT_OUT' ? 1.6 : 1) + '"/>';
             } else if (e.t === 'circle') {
                 s += '<circle cx="' + _r1(e.x) + '" cy="' + _r1(y(e.y)) + '" r="' + Math.max(e.r, sw * 1.5) + '" fill="' + col + '" fill-opacity=".25" stroke="' + col + '" stroke-width="' + sw + '"/>';
