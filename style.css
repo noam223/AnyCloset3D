@@ -8203,12 +8203,207 @@ body.viewer-mode #canvas-container canvas {
 }
 #sb-rail-layout[data-active="customer"] [data-sbgroup]:not([data-sbgroup="customer"]),
 #sb-rail-layout[data-active="cabinet"]  [data-sbgroup]:not([data-sbgroup="cabinet"]),
+#sb-rail-layout[data-active="fronts"]   [data-sbgroup]:not([data-sbgroup="fronts"]),
+#sb-rail-layout[data-active="handles"]  [data-sbgroup]:not([data-sbgroup="handles"]),
 #sb-rail-layout[data-active="room"]     [data-sbgroup]:not([data-sbgroup="room"]),
 #sb-rail-layout[data-active="extras"]   [data-sbgroup]:not([data-sbgroup="extras"]),
 #sb-rail-layout[data-active="colors"]   [data-sbgroup]:not([data-sbgroup="colors"]),
 #sb-rail-layout[data-active="customer"] #sidebar-edit-placeholder,
 #sb-rail-layout[data-active="room"]     #sidebar-edit-placeholder {
     display: none !important;
+}
+
+/* Visual cards for CNC front patterns & integral handles (fronts / handles tabs) */
+.fd-card-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 6px;
+}
+.fd-card-grid.is-locked {
+    opacity: 0.45;
+    pointer-events: none;
+}
+.fd-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 6px 7px;
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+    cursor: pointer;
+    font-family: inherit;
+    color: var(--text-dark);
+    transition: border-color 0.15s, box-shadow 0.15s, transform 0.12s, background 0.15s;
+}
+.fd-card:hover {
+    border-color: #94a3b8;
+    background: #f8fafc;
+    transform: translateY(-1px);
+}
+.fd-card.active {
+    border-color: var(--accent);
+    background: linear-gradient(180deg, #ecfdf5 0%, #f0fdf4 100%);
+    box-shadow: 0 2px 8px rgba(5, 150, 105, 0.18);
+    color: #065f46;
+}
+.fd-card-thumb {
+    width: 100%;
+    height: 76px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f8fafc;
+    border-radius: 7px;
+    padding: 4px;
+    box-sizing: border-box;
+}
+.fd-card.active .fd-card-thumb {
+    background: #ffffff;
+}
+.fd-thumb-svg {
+    height: 100%;
+    width: auto;
+    max-width: 100%;
+    display: block;
+}
+.fd-card-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+}
+.fd-locked-banner {
+    background: #f8fafc;
+    border: 1px dashed #cbd5e1;
+    border-radius: 10px;
+    padding: 9px 10px;
+    margin-bottom: 8px;
+}
+.fd-locked-text {
+    font-size: 0.74rem;
+    color: var(--text-light);
+    line-height: 1.4;
+    margin-bottom: 7px;
+}
+.fd-locked-text i {
+    color: var(--accent);
+    margin-left: 4px;
+}
+.fd-locked-actions {
+    display: flex;
+    gap: 6px;
+}
+.fd-quick-btn {
+    flex: 1;
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: var(--text-dark);
+    font-family: inherit;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+.fd-quick-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+.fd-quick-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+.fd-quick-btn.primary:hover { filter: brightness(0.95); }
+.fd-cnc-hint {
+    font-size: 0.69rem;
+    color: var(--text-light);
+    margin-top: 7px;
+    line-height: 1.35;
+}
+.fd-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 14px 0 12px;
+}
+.fd-subsection-title {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--text-dark);
+    margin: 0 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.fd-subsection-title i {
+    color: var(--accent);
+    font-size: 0.82rem;
+}
+.fd-toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    cursor: pointer;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+}
+.fd-shell-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+.fd-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: #fff;
+    font-size: 0.74rem;
+    cursor: pointer;
+    user-select: none;
+}
+.fd-chip:has(input:checked) {
+    border-color: var(--accent);
+    background: #ecfdf5;
+    color: #065f46;
+    font-weight: 600;
+}
+.fd-dims-box {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 9px;
+    border-radius: 9px;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+}
+.fd-dim-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 0.72rem;
+    color: var(--text-light);
+}
+.fd-override-pill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+    background: #ecfdf5;
+    border: 1px solid #6ee7b7;
+    color: #065f46;
+    font-size: 0.74rem;
+    font-weight: 600;
 }
 
 #materials-section .materials-flat-grid {

@@ -10270,6 +10270,13 @@ window._wingAllowsFrontDesign = function(w) {
     return m === 'mdf' || m === 'schleiflack';
 };
 
+window._switchBoardMaterial = function(val) {
+    const sel = document.getElementById('inp-board-mat');
+    if (!sel) return;
+    sel.value = val;
+    sel.dispatchEvent(new Event('change'));
+};
+
 window._syncBoardMatExtrasUI = function() {
     const w = (typeof getWing === 'function') ? getWing() : null;
     if (!w) return;
@@ -10287,21 +10294,46 @@ window._syncBoardMatExtrasUI = function() {
 
     const FD = window.FrontDesign;
     const allowed = !!FD && window._wingAllowsFrontDesign(w);
-    show('front-design-row', allowed, 'block');
+    show('front-design-locked-note', !allowed, 'block');
+    show('front-handle-locked-note', !allowed, 'block');
     if (!FD) return;
-    const fill = function(id, list, val) {
-        const sel = document.getElementById(id);
-        if (!sel) return;
-        if (sel.options.length !== list.length) {
-            sel.innerHTML = list.map(function(o) { return '<option value="' + o.id + '">' + o.label + '</option>'; }).join('');
-        }
-        sel.value = val;
-    };
+
     const fd = w.frontDesign || {};
+    const patternId = fd.pattern || 'none';
     const handleId = fd.handle || 'none';
-    fill('inp-front-pattern', FD.PATTERNS, fd.pattern || 'none');
-    fill('inp-front-handle', FD.HANDLES, handleId);
-    const hasDims = handleId !== 'none' && handleId !== 'full_edge';
+
+    const syncGrid = function(gridId, list, activeId, kind) {
+        const grid = document.getElementById(gridId);
+        if (!grid) return;
+        if (grid.childElementCount !== list.length) {
+            grid.innerHTML = list.map(function(o) {
+                const svg = kind === 'pattern'
+                    ? (typeof FD.patternSvg === 'function' ? FD.patternSvg(o.id) : '')
+                    : (typeof FD.handleSvg === 'function' ? FD.handleSvg(o.id) : '');
+                const onClick = kind === 'pattern'
+                    ? "setFrontDesign({ pattern: '" + o.id + "' })"
+                    : "setFrontDesign({ handle: '" + o.id + "' })";
+                return '<button type="button" class="fd-card" role="radio" data-fd-id="' + o.id + '" onclick="' + onClick + '" title="' + o.label.replace(/"/g, '&quot;') + '">'
+                    + '<span class="fd-card-thumb">' + svg + '</span>'
+                    + '<span class="fd-card-label">' + o.label + '</span>'
+                    + '</button>';
+            }).join('');
+        }
+        grid.classList.toggle('is-locked', !allowed);
+        grid.querySelectorAll('.fd-card').forEach(function(btn) {
+            const on = btn.getAttribute('data-fd-id') === activeId;
+            btn.classList.toggle('active', on);
+            btn.setAttribute('aria-checked', on ? 'true' : 'false');
+            btn.disabled = !allowed;
+        });
+    };
+
+    syncGrid('front-pattern-grid', FD.PATTERNS, patternId, 'pattern');
+    syncGrid('front-handle-grid', FD.HANDLES, handleId, 'handle');
+
+    show('front-integral-override-note', allowed && handleId !== 'none', 'flex');
+
+    const hasDims = allowed && handleId !== 'none' && handleId !== 'full_edge';
     show('front-handle-dims', hasDims, 'grid');
     if (hasDims) {
         const hasLen = handleId === 'mid_recess' || handleId === 'edge_slot' || handleId === 'pill';

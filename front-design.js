@@ -435,10 +435,71 @@
         return g;
     }
 
+    function _svgPts(pts, ox, oy, H, clampW, clampH) {
+        return pts.map(function(p) {
+            const x = clampW ? Math.max(0, Math.min(clampW, p[0])) : p[0];
+            const y = clampH ? Math.max(0, Math.min(clampH, p[1])) : p[1];
+            return (ox + x).toFixed(1) + ',' + (oy + (H - y)).toFixed(1);
+        });
+    }
+
+    /** Crisp SVG thumbnail of a double-door front showing the given groove pattern (generated from ops()). */
+    function patternSvg(id) {
+        const dw = 300, dh = 660, gap = 8, pad = 26;
+        const W = dw * 2 + gap, vw = W + pad * 2, vh = dh + pad * 2;
+        const spec = { pattern: id, handle: 'none', pitch: 42, frame: 52, grooveWidth: 8 };
+        const leaves = [
+            { ox: pad, tile: { x0: 0, y0: 0, W: W, H: dh, unit: dw } },
+            { ox: pad + dw + gap, tile: { x0: dw + gap, y0: 0, W: W, H: dh, unit: dw } }
+        ];
+        const paths = [];
+        leaves.forEach(function(lf) {
+            const o = ops(spec, dw, dh, { tile: lf.tile });
+            o.grooves.forEach(function(g) {
+                if (!g.pts || g.pts.length < 2) return;
+                const s = _svgPts(g.pts, lf.ox, pad, dh, dw, dh);
+                paths.push('<path d="M' + s.join('L') + (g.closed ? 'Z' : '') + '"/>');
+            });
+        });
+        return '<svg class="fd-thumb-svg" viewBox="0 0 ' + vw + ' ' + vh + '" aria-hidden="true">'
+            + '<rect x="' + (pad - 6) + '" y="' + (pad - 6) + '" width="' + (W + 12) + '" height="' + (dh + 12) + '" rx="16" fill="#e2e8f0"/>'
+            + '<rect x="' + pad + '" y="' + pad + '" width="' + dw + '" height="' + dh + '" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="5"/>'
+            + '<rect x="' + (pad + dw + gap) + '" y="' + pad + '" width="' + dw + '" height="' + dh + '" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="5"/>'
+            + '<g fill="none" stroke="#475569" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">' + paths.join('') + '</g>'
+            + '</svg>';
+    }
+
+    /** Crisp SVG thumbnail of a double-door seam showing the given integral routed handle (generated from ops()). */
+    function handleSvg(id) {
+        const dw = 180, dh = 460, gap = 6, pad = 22;
+        const W = dw * 2 + gap, vw = W + pad * 2, vh = dh + pad * 2;
+        const spec = { pattern: 'none', handle: id, handleLen: 170, handleY: 0, handleInset: 16 };
+        const leaves = [
+            { ox: pad, openSide: 'right' },
+            { ox: pad + dw + gap, openSide: 'left' }
+        ];
+        const polys = [];
+        leaves.forEach(function(lf) {
+            const o = ops(spec, dw, dh, { openSide: lf.openSide });
+            o.pockets.forEach(function(pk) {
+                if (!pk.pts || pk.pts.length < 3) return;
+                const s = _svgPts(pk.pts, lf.ox, pad, dh, dw, dh);
+                polys.push('<polygon points="' + s.join(' ') + '"/>');
+            });
+        });
+        return '<svg class="fd-thumb-svg" viewBox="0 0 ' + vw + ' ' + vh + '" aria-hidden="true">'
+            + '<rect x="' + (pad - 5) + '" y="' + (pad - 5) + '" width="' + (W + 10) + '" height="' + (dh + 10) + '" rx="12" fill="#e2e8f0"/>'
+            + '<rect x="' + pad + '" y="' + pad + '" width="' + dw + '" height="' + dh + '" rx="5" fill="#ffffff" stroke="#cbd5e1" stroke-width="4"/>'
+            + '<rect x="' + (pad + dw + gap) + '" y="' + pad + '" width="' + dw + '" height="' + dh + '" rx="5" fill="#ffffff" stroke="#cbd5e1" stroke-width="4"/>'
+            + '<g fill="#334155" stroke="#0f172a" stroke-width="3" stroke-linejoin="round">' + polys.join('') + '</g>'
+            + '</svg>';
+    }
+
     window.FrontDesign = {
         PATTERNS: PATTERNS, HANDLES: HANDLES, DEFAULTS: DEFAULTS,
         normalize: normalize, isActive: isActive, label: label,
         patternLabel: patternLabel, handleLabel: handleLabel,
-        ops: ops, buildPreview: buildPreview
+        ops: ops, buildPreview: buildPreview,
+        patternSvg: patternSvg, handleSvg: handleSvg
     };
 })();

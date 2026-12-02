@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20260828delDate">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
-    <link rel="stylesheet" href="style.css?v=20261202slk2">
+    <link rel="stylesheet" href="style.css?v=20261202slk3">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -362,6 +362,8 @@
         <nav id="sb-rail" aria-label="קבוצות הגדרות">
             <button type="button" class="sb-rail-btn" data-sbtab="customer" title="פרטי לקוח ופרויקט"><i class="fa-solid fa-user-tag"></i><span>לקוח</span></button>
             <button type="button" class="sb-rail-btn" data-sbtab="cabinet" title="הגדרות ארון"><i class="fa-solid fa-cubes"></i><span>ארון</span></button>
+            <button type="button" class="sb-rail-btn" data-sbtab="fronts" title="עיצוב חזיתות, חירוץ CNC ומעטפת"><i class="fa-solid fa-border-all"></i><span>חזיתות</span></button>
+            <button type="button" class="sb-rail-btn" data-sbtab="handles" title="ידיות חיצוניות וידיות אינטגרליות"><i class="fa-solid fa-grip-lines-vertical"></i><span>ידיות</span></button>
             <button type="button" class="sb-rail-btn" data-sbtab="room" title="מיקום ומידות חדר"><i class="fa-solid fa-vector-square"></i><span>חדר</span></button>
             <button type="button" class="sb-rail-btn" data-sbtab="extras" title="יחידת צד ויחידה פינתית"><i class="fa-solid fa-puzzle-piece"></i><span>תוספות</span></button>
             <button type="button" class="sb-rail-btn active" data-sbtab="colors" title="צבעים וחומרים"><i class="fa-solid fa-palette"></i><span>צבעים</span></button>
@@ -542,35 +544,6 @@
                 </select>
                 <div id="schleiflack-note" style="display:none;font-size:0.7rem;color:var(--text-light);margin-top:4px;line-height:1.35;">גוף סנדביץ' (עד 240 ס"מ). החזיתות מ-MDF צבוע — בחירת צבע חזיתות מגווני טמבור בלבד.</div>
             </div>
-            <div id="outer-shell-row" style="margin-bottom:12px;">
-                <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;cursor:pointer;">
-                    <input type="checkbox" id="inp-outer-shell" onchange="setOuterShell({ enabled: this.checked })">
-                    <span>מעטפת חיצונית צבועה (דופן כפולה סביב הארון)</span>
-                </label>
-                <div id="outer-shell-sides" style="display:none;gap:10px;flex-wrap:wrap;margin-top:6px;font-size:0.76rem;color:var(--text-light);">
-                    <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="inp-outer-shell-right" onchange="setOuterShell({ right: this.checked })">ימין</label>
-                    <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="inp-outer-shell-left" onchange="setOuterShell({ left: this.checked })">שמאל</label>
-                    <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="inp-outer-shell-top" onchange="setOuterShell({ top: this.checked })">עליון</label>
-                    <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="inp-outer-shell-bottom" onchange="setOuterShell({ bottom: this.checked })">תחתון</label>
-                </div>
-            </div>
-            <div id="front-design-row" style="display:none;margin-bottom:12px;">
-                <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:3px;">עיצוב חזית (חירוץ CNC)</div>
-                <select id="inp-front-pattern" class="editor-select" style="margin:0 0 6px;" onchange="setFrontDesign({ pattern: this.value })"></select>
-                <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:3px;">ידית אינטגרלית מחורצת</div>
-                <select id="inp-front-handle" class="editor-select" style="margin:0;" onchange="setFrontDesign({ handle: this.value })"></select>
-                <div id="front-handle-dims" style="display:none;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;">
-                    <label id="front-handle-len-wrap" style="display:flex;flex-direction:column;gap:2px;font-size:0.72rem;color:var(--text-light);">
-                        <span>גובה ידית (ס"מ)</span>
-                        <input type="number" id="inp-front-handle-len" class="editor-select" style="margin:0;padding:5px 8px;" min="6" max="200" step="1" onchange="setFrontDesign({ handleLen: Math.max(6, Number(this.value) || 28) * 10 })">
-                    </label>
-                    <label id="front-handle-y-wrap" style="display:flex;flex-direction:column;gap:2px;font-size:0.72rem;color:var(--text-light);">
-                        <span id="front-handle-y-label">מיקום מהתחתית (ס"מ)</span>
-                        <input type="number" id="inp-front-handle-y" class="editor-select" style="margin:0;padding:5px 8px;" min="0" max="260" step="1" placeholder="אמצע" onchange="setFrontDesign({ handleY: Math.max(0, Number(this.value) || 0) * 10 })">
-                    </label>
-                </div>
-                <div style="font-size:0.7rem;color:var(--text-light);margin-top:4px;line-height:1.35;">זמין בחזיתות MDF (שלייפלאק / MDF). החריצים עוברים לייצוא ה-CNC כשכבות GROOVE.</div>
-            </div>
             <div id="cabinet-back-type-row" style="margin-bottom:12px;">
                 <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:3px;">סוג גב ארון</div>
                 <select id="inp-cabinet-back-type" class="editor-select" style="margin:0;" onchange="setCabinetBackType(this.value)">
@@ -587,8 +560,67 @@
                     <option value="front">קדמי — בולט קדימה מחזית הארון המרכזי</option>
                 </select>
             </div>
-            <div id="handle-type-row" class="control-group" style="margin-top:12px;margin-bottom:0;">
-                <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:6px;">סוג ידית / פרזול</div>
+            <div id="hinge-type-row" class="control-group" style="margin-top:12px;margin-bottom:0;display:none;">
+                <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:3px;"><i class="fa-solid fa-screwdriver-wrench" style="margin-left:4px;opacity:0.7;"></i> סוג ציר</div>
+                <select id="inp-hinge-type" class="editor-select" style="margin:0;" onchange="updateHingeType(this.value)"></select>
+            </div>
+            <div class="control-group" style="margin-top:12px;margin-bottom:0;">
+                <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:3px;"><i class="fa-solid fa-note-sticky" style="margin-left:4px;opacity:0.7;"></i> הערות לארון</div>
+                <textarea id="inp-cabinet-notes" class="editor-select cabinet-notes-input" rows="3" placeholder="הערות לייצור, התקנה או לקוח — יופיעו בהדפסות" style="margin:0;"></textarea>
+            </div>
+        </div>
+
+        <!-- ===== FRONTS DESIGN & SHELL SECTION ===== -->
+        <div class="section" id="fronts-design-section" data-sbgroup="fronts">
+            <div class="section-title"><i class="fa-solid fa-border-all"></i> עיצוב חזיתות (חירוץ CNC)</div>
+            <div id="front-design-locked-note" class="fd-locked-banner" style="display:none;">
+                <div class="fd-locked-text"><i class="fa-solid fa-circle-info"></i> חירוץ חזיתות CNC זמין בחומר גוף <strong>שלייפלאק (אפוקסי)</strong> או <strong>MDF</strong>.</div>
+                <div class="fd-locked-actions">
+                    <button type="button" class="fd-quick-btn primary" onclick="window._switchBoardMaterial('schleiflack')">עבור לשלייפלאק</button>
+                    <button type="button" class="fd-quick-btn" onclick="window._switchBoardMaterial('mdf')">עבור ל-MDF</button>
+                </div>
+            </div>
+            <div id="front-pattern-grid" class="fd-card-grid" role="radiogroup" aria-label="תבנית חירוץ חזית"></div>
+            <div class="fd-cnc-hint">החריצים עוברים אוטומטית לייצוא ה-CNC כשכבות GROOVE.</div>
+
+            <div class="fd-divider"></div>
+            <div class="fd-subsection-title"><i class="fa-solid fa-square-full"></i> מעטפת חיצונית צבועה</div>
+            <div id="outer-shell-row">
+                <label class="fd-toggle-row">
+                    <input type="checkbox" id="inp-outer-shell" onchange="setOuterShell({ enabled: this.checked })">
+                    <span>דופן כפולה סביב הארון</span>
+                </label>
+                <div id="outer-shell-sides" class="fd-shell-chips" style="display:none;">
+                    <label class="fd-chip"><input type="checkbox" id="inp-outer-shell-right" onchange="setOuterShell({ right: this.checked })"><span>ימין</span></label>
+                    <label class="fd-chip"><input type="checkbox" id="inp-outer-shell-left" onchange="setOuterShell({ left: this.checked })"><span>שמאל</span></label>
+                    <label class="fd-chip"><input type="checkbox" id="inp-outer-shell-top" onchange="setOuterShell({ top: this.checked })"><span>עליון</span></label>
+                    <label class="fd-chip"><input type="checkbox" id="inp-outer-shell-bottom" onchange="setOuterShell({ bottom: this.checked })"><span>תחתון</span></label>
+                </div>
+            </div>
+
+            <div class="fd-divider"></div>
+            <div id="door-mirror-block">
+                <div class="fd-subsection-title"><i class="fa-regular fa-square"></i> מראה על דלת</div>
+                <div class="mirror-drag-row">
+                    <button type="button" class="mirror-drag-btn" data-mirror="out" onclick="_showToast('גררו את המראה אל דלת או כנף בהדמיה', 2500)" title="גרירה אל דלת — מראה מודבקת על כל חזית הדלת, ללא מסגרת וללא ידית · גרירה שוב — הסרה">
+                        <i class="fa-solid fa-square-full"></i><span>מראה חיצונית</span>
+                    </button>
+                    <button type="button" class="mirror-drag-btn" data-mirror="in" onclick="_showToast('גררו את המראה אל דלת או כנף בהדמיה', 2500)" title="גרירה אל דלת — מראה בצד הפנימי של הדלת · גרירה שוב — הסרה">
+                        <i class="fa-regular fa-square"></i><span>מראה פנימית</span>
+                    </button>
+                </div>
+                <div class="handle-drag-hint"><i class="fa-solid fa-up-down-left-right"></i>גררו מראה אל דלת או כנף בהדמיה · גרירה שוב מסירה</div>
+            </div>
+        </div>
+
+        <!-- ===== HANDLES SECTION (hardware + integral CNC) ===== -->
+        <div class="section" id="handles-section" data-sbgroup="handles">
+            <div class="section-title"><i class="fa-solid fa-grip-lines-vertical"></i> ידיות ופרזול</div>
+            <div id="front-integral-override-note" class="fd-override-pill" style="display:none;">
+                <i class="fa-solid fa-check-circle"></i> ידית אינטגרלית מחורצת פעילה (מחליפה ידית חיצונית)
+            </div>
+            <div id="handle-type-row" class="control-group" style="margin-top:0;margin-bottom:0;">
+                <div class="fd-subsection-title" style="margin-top:0;"><i class="fa-solid fa-hand-pointer"></i> ידיות חיצוניות / פרזול</div>
                 <div class="handle-style-row">
                     <button type="button" class="handle-style-btn" data-style="none" onclick="updateHandleStyle('none')" title="טרם נבחרו ידיות — חובה לבחור לפני הדפסת הזמנת לקוח">
                         <i class="fa-solid fa-ban"></i><span>ללא</span>
@@ -604,18 +636,6 @@
                     </button>
                 </div>
                 <div class="handle-drag-hint"><i class="fa-solid fa-up-down-left-right"></i>גררו את "טאצ'" אל דלת או כנף בהדמיה כדי להחיל טאצ' רק עליה</div>
-                <div id="door-mirror-block">
-                <div style="font-size:0.78rem;color:var(--text-light);margin:4px 0 6px;">מראה על דלת</div>
-                <div class="mirror-drag-row">
-                    <button type="button" class="mirror-drag-btn" data-mirror="out" onclick="_showToast('גררו את המראה אל דלת או כנף בהדמיה', 2500)" title="גרירה אל דלת — מראה מודבקת על כל חזית הדלת, ללא מסגרת וללא ידית · גרירה שוב — הסרה">
-                        <i class="fa-solid fa-square-full"></i><span>מראה חיצונית</span>
-                    </button>
-                    <button type="button" class="mirror-drag-btn" data-mirror="in" onclick="_showToast('גררו את המראה אל דלת או כנף בהדמיה', 2500)" title="גרירה אל דלת — מראה בצד הפנימי של הדלת · גרירה שוב — הסרה">
-                        <i class="fa-regular fa-square"></i><span>מראה פנימית</span>
-                    </button>
-                </div>
-                <div class="handle-drag-hint"><i class="fa-solid fa-up-down-left-right"></i>גררו מראה אל דלת או כנף בהדמיה · גרירה שוב מסירה</div>
-                </div>
                 <div class="handle-variant-menu" data-for="riding" hidden>
                     <button type="button" class="handle-variant-opt riding-color-opt" data-color="black" onclick="updateRidingColor('black')"><span class="riding-swatch"><i class="rs-black"></i></span><span>שחור מט</span></button>
                     <button type="button" class="handle-variant-opt riding-color-opt" data-color="white" onclick="updateRidingColor('white')"><span class="riding-swatch"><i class="rs-white"></i></span><span>לבן</span></button>
@@ -635,13 +655,26 @@
                     <input type="text" id="inp-handle-type" class="editor-select" placeholder="דגם / הערות (אופציונלי)..." style="margin-bottom: 0;">
                 </div>
             </div>
-            <div id="hinge-type-row" class="control-group" style="margin-top:12px;margin-bottom:0;display:none;">
-                <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:3px;"><i class="fa-solid fa-screwdriver-wrench" style="margin-left:4px;opacity:0.7;"></i> סוג ציר</div>
-                <select id="inp-hinge-type" class="editor-select" style="margin:0;" onchange="updateHingeType(this.value)"></select>
+
+            <div class="fd-divider"></div>
+            <div class="fd-subsection-title"><i class="fa-solid fa-wand-magic-sparkles"></i> ידית אינטגרלית מחורצת (CNC)</div>
+            <div id="front-handle-locked-note" class="fd-locked-banner" style="display:none;">
+                <div class="fd-locked-text"><i class="fa-solid fa-circle-info"></i> ידיות אינטגרליות מחורצות זמינות ב<strong>שלייפלאק (אפוקסי)</strong> או <strong>MDF</strong>.</div>
+                <div class="fd-locked-actions">
+                    <button type="button" class="fd-quick-btn primary" onclick="window._switchBoardMaterial('schleiflack')">עבור לשלייפלאק</button>
+                    <button type="button" class="fd-quick-btn" onclick="window._switchBoardMaterial('mdf')">עבור ל-MDF</button>
+                </div>
             </div>
-            <div class="control-group" style="margin-top:12px;margin-bottom:0;">
-                <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:3px;"><i class="fa-solid fa-note-sticky" style="margin-left:4px;opacity:0.7;"></i> הערות לארון</div>
-                <textarea id="inp-cabinet-notes" class="editor-select cabinet-notes-input" rows="3" placeholder="הערות לייצור, התקנה או לקוח — יופיעו בהדפסות" style="margin:0;"></textarea>
+            <div id="front-handle-grid" class="fd-card-grid" role="radiogroup" aria-label="סוג ידית אינטגרלית מחורצת"></div>
+            <div id="front-handle-dims" class="fd-dims-box" style="display:none;">
+                <label id="front-handle-len-wrap" class="fd-dim-field">
+                    <span>גובה ידית (ס"מ)</span>
+                    <input type="number" id="inp-front-handle-len" class="editor-select" style="margin:0;padding:5px 8px;" min="6" max="200" step="1" onchange="setFrontDesign({ handleLen: Math.max(6, Number(this.value) || 28) * 10 })">
+                </label>
+                <label id="front-handle-y-wrap" class="fd-dim-field">
+                    <span id="front-handle-y-label">מיקום מהתחתית (ס"מ)</span>
+                    <input type="number" id="inp-front-handle-y" class="editor-select" style="margin:0;padding:5px 8px;" min="0" max="260" step="1" placeholder="אמצע" onchange="setFrontDesign({ handleY: Math.max(0, Number(this.value) || 0) * 10 })">
+                </label>
             </div>
         </div>
 
@@ -3384,7 +3417,7 @@
 <script src="corner-unit-preset.js?v=20261124spaceApp1"></script>
 <script src="engine-appliances.js?v=20261127robotVacFloor1"></script>
 <script src="space-appliance-preset.js?v=20261124spaceProp1"></script>
-<script src="front-design.js?v=20261202slk7"></script>
+<script src="front-design.js?v=20261202slk8"></script>
 <script src="engine-core.js?v=20261202slk2"></script>
 <script src="engine-corners.js?v=20261130edgeBevel2"></script>
 <script src="kitchen-corner.js?v=20261202kitCornerHover1"></script>
@@ -3394,7 +3427,7 @@
 <script src="bluran-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="formex-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="room-finishes.js?v=20261110gloss"></script>
-<script src="ui.js?v=20261202slk4"></script>
+<script src="ui.js?v=20261202slk5"></script>
 <script src="mirror-cabinet.js?v=20261110doormirror"></script>
 <script src="mobile.js?v=20261122depth110"></script>
 <script src="part-paint.js?v=20261104egger"></script>
@@ -3605,7 +3638,7 @@
 <script src="help-chat.js?v=20261202livechat1"></script>
 <script src="live-support.js?v=20261202livechat1"></script>
 <script src="cabinet-chat.js?v=20261201wideDoubleDoors"></script>
-<script src="sidebar-rail.js?v=20261116sdDoorTabs1"></script>
+<script src="sidebar-rail.js?v=20261202slk1"></script>
 <script src="ai-renders.js?v=20261130hideCamBtn1"></script>
 <script>
     // Init AI renders after auth is ready

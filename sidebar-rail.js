@@ -4,8 +4,8 @@
     'use strict';
 
     var STORAGE_KEY = 'sbRailTab';
-    var GROUPS = ['customer', 'cabinet', 'room', 'extras', 'colors'];
-    var NEEDS_CABINET = { cabinet: true, extras: true, colors: true };
+    var GROUPS = ['customer', 'cabinet', 'fronts', 'handles', 'room', 'extras', 'colors'];
+    var NEEDS_CABINET = { cabinet: true, fronts: true, handles: true, extras: true, colors: true };
 
     function $(id) { return document.getElementById(id); }
 
