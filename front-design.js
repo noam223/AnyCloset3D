@@ -43,6 +43,7 @@
         handleDepth: 10,
         handleInset: 15,    // pocket distance from the opening edge
         handleLen: 280,     // handle length along the edge (mm) for mid_recess / edge_slot / pill
+        handleDia: 80,      // half_moon diameter along the edge (mm)
         handleY: 0          // vertical position from bottom of door (mm); 0 = auto center (or 52% for bottom_recess)
     };
     const MIN_FRONT = 80;   // fronts narrower / shorter than this get no pattern
@@ -61,6 +62,7 @@
         s.handleDepth = Math.max(3, Math.min(14, _num(s.handleDepth, DEFAULTS.handleDepth)));
         s.handleInset = Math.max(0, _num(s.handleInset, DEFAULTS.handleInset));
         s.handleLen = Math.max(60, Math.min(2000, _num(s.handleLen, DEFAULTS.handleLen)));
+        s.handleDia = Math.max(40, Math.min(300, _num(s.handleDia, DEFAULTS.handleDia)));
         s.handleY = Math.max(0, Math.min(2600, _num(s.handleY, DEFAULTS.handleY)));
         return s;
     }
@@ -381,7 +383,8 @@
             add(_capsule(vertical ? c : mid, vertical ? mid : c, len, wid, vertical));
         } else if (s.handle === 'half_moon') {
             // Half disc with its diameter on the opening edge, open 1 mm past the edge
-            const R = Math.min(40, along * 0.25), N = 24, pts = [];
+            // Capped so the disc keeps 15 mm to the ends of the edge and stays within 45% of the front's depth
+            const R = Math.max(10, Math.min(s.handleDia / 2, along / 2 - 15, (vertical ? w : h) * 0.45)), N = 32, pts = [];
             const mid = clampCenter(R, 15);
             const edge = across(-1), inward = (side === 'right' || side === 'top') ? -1 : 1;
             for (let i = 0; i <= N; i++) {

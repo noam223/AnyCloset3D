@@ -10340,6 +10340,9 @@ window._syncBoardMatExtrasUI = function() {
         show('front-handle-len-wrap', hasLen, 'flex');
         const lenEl = document.getElementById('inp-front-handle-len');
         if (lenEl) lenEl.value = Math.round(((fd.handleLen != null ? fd.handleLen : FD.DEFAULTS.handleLen) / 10));
+        show('front-handle-dia-wrap', handleId === 'half_moon', 'flex');
+        const diaEl = document.getElementById('inp-front-handle-dia');
+        if (diaEl) diaEl.value = ((fd.handleDia != null ? fd.handleDia : FD.DEFAULTS.handleDia) / 10);
         const yLbl = document.getElementById('front-handle-y-label');
         if (yLbl) yLbl.textContent = handleId === 'bottom_recess' ? 'גובה סיום מהתחתית (ס"מ)' : 'מיקום מהתחתית (ס"מ)';
         const yEl = document.getElementById('inp-front-handle-y');
