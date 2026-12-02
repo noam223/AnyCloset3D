@@ -19,11 +19,12 @@
         { id: 'waves',    label: 'גלים' }
     ];
     const HANDLES = [
-        { id: 'none',      label: 'ללא ידית מחורצת' },
-        { id: 'edge_slot', label: 'חריץ אחיזה בקצה' },
-        { id: 'full_edge', label: 'חריץ לכל אורך הקצה' },
-        { id: 'pill',      label: 'שקע קפסולה' },
-        { id: 'half_moon', label: 'שקע חצי ירח בקצה' }
+        { id: 'none',          label: 'ללא ידית מחורצת' },
+        { id: 'bottom_recess', label: 'שקע קצה עד חצי גובה (מעוגל)' },
+        { id: 'edge_slot',     label: 'חריץ אחיזה בקצה' },
+        { id: 'full_edge',     label: 'חריץ לכל אורך הקצה' },
+        { id: 'pill',          label: 'שקע קפסולה' },
+        { id: 'half_moon',     label: 'שקע חצי ירח בקצה' }
     ];
     const DEFAULTS = {
         pattern: 'none',
@@ -173,6 +174,39 @@
                 pts.push([mid + R * Math.cos(t), edge + inward * R * Math.sin(t)]);
             }
             add(place(pts));
+        } else if (s.handle === 'bottom_recess') {
+            // Open-at-the-edge routed finger channel: on doors runs from bottom edge up to mid-height
+            // with a rounded quarter-circle top (forms a symmetrical arch across double doors);
+            // on drawers/flaps runs centered along the opening edge with rounded ends.
+            const W = 22, N = 16;
+            const edgeOut = across(-1), edge0 = across(0), inner = across(W);
+            const inward = (side === 'right' || side === 'top') ? -1 : 1;
+            if (vertical) {
+                const hTop = Math.max(W + 20, Math.min(1150, along * 0.52));
+                const R = Math.min(W, hTop - 10);
+                const pts = [[-1, edgeOut], [hTop, edgeOut]];
+                for (let i = 0; i <= N; i++) {
+                    const t = (Math.PI / 2) * i / N;
+                    pts.push([(hTop - R) + R * Math.cos(t), edge0 + inward * R * Math.sin(t)]);
+                }
+                pts.push([-1, inner]);
+                add(place(pts));
+            } else {
+                const len = Math.max(W * 2 + 20, Math.min(300, along * 0.45));
+                const a0 = mid - len / 2, a1 = mid + len / 2;
+                const R = W;
+                const pts = [[a0, edgeOut]];
+                for (let i = 0; i <= N; i++) {
+                    const t = (Math.PI / 2) * i / N;
+                    pts.push([(a0 + R) - R * Math.cos(t), edge0 + inward * R * Math.sin(t)]);
+                }
+                for (let i = 0; i <= N; i++) {
+                    const t = (Math.PI / 2) * i / N;
+                    pts.push([(a1 - R) + R * Math.sin(t), edge0 + inward * R * Math.cos(t)]);
+                }
+                pts.push([a1, edgeOut]);
+                add(place(pts));
+            }
         }
         return out;
     }
