@@ -69,6 +69,7 @@
         handleInset: 15,    // pocket distance from the opening edge
         handleLen: 280,     // handle length along the edge (mm) for mid_recess / edge_slot / pill
         handleDia: 80,      // half_moon diameter along the edge (mm)
+        handleClearance: 10, // flat face kept between an integral pull and the pattern's grooves (mm)
         reedWidth: 12,      // width of one reed (hill) for the reeded patterns
         drawerPattern: 'auto',
         handleY: 0          // vertical position from bottom of door (mm); 0 = auto center (or 52% for bottom_recess)
@@ -92,6 +93,7 @@
         s.handleInset = Math.max(0, _num(s.handleInset, DEFAULTS.handleInset));
         s.handleLen = Math.max(60, Math.min(2000, _num(s.handleLen, DEFAULTS.handleLen)));
         s.handleDia = Math.max(40, Math.min(300, _num(s.handleDia, DEFAULTS.handleDia)));
+        s.handleClearance = Math.max(0, Math.min(50, _num(s.handleClearance, DEFAULTS.handleClearance)));
         s.handleY = Math.max(0, Math.min(2600, _num(s.handleY, DEFAULTS.handleY)));
         return s;
     }
@@ -597,11 +599,80 @@
         const s = normalize(spec);
         const useTile = !!opts.tile && TILE_PATTERNS[s.pattern] && opts.tile.W > 0 && opts.tile.H > 0;
         const pat = useTile ? _tilePatternOps(s, wMm, hMm, opts.tile) : _patternOps(s, wMm, hMm);
+        const handles = _handlePockets(s, wMm, hMm, opts.openSide);
         return {
-            grooves: pat.grooves,
-            pockets: pat.pockets.concat(_handlePockets(s, wMm, hMm, opts.openSide)),
+            grooves: handles.length ? _clearOfPockets(pat.grooves, handles.map(function(k) { return k.pts; }), s.handleClearance) : pat.grooves,
+            pockets: pat.pockets.concat(handles),
             reliefs: pat.reliefs
         };
+    }
+
+    // Pattern grooves stop short of an integral pull: the cut's edge (tool centre + half its width, round end
+    // included) keeps `clear` mm of flat face around every handle pocket.
+    function _clearOfPockets(grooves, polys, clear) {
+        const boxes = polys.map(function(poly) {
+            const xs = poly.map(function(p) { return p[0]; }), ys = poly.map(function(p) { return p[1]; });
+            return [Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys)];
+        });
+        const out = [];
+        grooves.forEach(function(g) {
+            const lim = clear + g.width / 2;
+            const near = function(a, b) {
+                return boxes.some(function(bx) {
+                    return Math.max(a[0], b[0]) > bx[0] - lim && Math.min(a[0], b[0]) < bx[2] + lim
+                        && Math.max(a[1], b[1]) > bx[1] - lim && Math.min(a[1], b[1]) < bx[3] + lim;
+                });
+            };
+            const bad = function(p) {
+                return polys.some(function(poly) { return _inPoly(p, poly) || _distToPath(p, poly, true) < lim; });
+            };
+            const path = g.closed ? g.pts.concat([g.pts[0]]) : g.pts;
+            const runs = [];
+            let cur = null, cutAny = false, startKept = false;
+            for (let i = 0; i + 1 < path.length; i++) {
+                const a = path[i], b = path[i + 1];
+                const at = function(t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+                if (!near(a, b)) {
+                    if (i === 0) startKept = true;
+                    if (!cur) cur = [a];
+                    cur.push(b);
+                    continue;
+                }
+                const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
+                let prevT = 0, prevOk = !bad(a);
+                if (i === 0) startKept = prevOk;
+                if (prevOk && !cur) cur = [a];
+                for (let k = 1; k <= n; k++) {
+                    const t = k / n, ok = !bad(at(t));
+                    if (ok !== prevOk) {
+                        // Refine the boundary between the last kept and the first dropped sample
+                        let lo = prevT, hi = t;
+                        for (let it = 0; it < 12; it++) {
+                            const m = (lo + hi) / 2;
+                            if ((!bad(at(m))) === prevOk) lo = m; else hi = m;
+                        }
+                        cutAny = true;
+                        if (prevOk) { cur.push(at(lo)); runs.push(cur); cur = null; }
+                        else cur = [at(hi)];
+                    }
+                    prevT = t; prevOk = ok;
+                }
+                if (prevOk) { if (!cur) cur = [a]; cur.push(b); }
+            }
+            if (!cutAny && cur) { out.push(g); return; }
+            if (cur) {
+                // A loop cut open somewhere: its last run continues into the first one through the start point
+                if (g.closed && startKept && runs.length) runs[0] = cur.concat(runs[0].slice(1));
+                else runs.push(cur);
+            }
+            runs.forEach(function(r) {
+                const pts = _dedupe(r, false);
+                let L = 0;
+                for (let i = 0; i + 1 < pts.length; i++) L += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+                if (pts.length >= 2 && L >= 2) out.push(Object.assign({}, g, { pts: pts, closed: false }));
+            });
+        });
+        return out;
     }
 
     // ---------- 3D preview: the cuts are real geometry below the outer face ----------
