@@ -8112,6 +8112,12 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         !(typeof window._isKitchenUpper === 'function' && window._isKitchenUpper()) &&
         (state.plinthHeight > 0) &&
         !(state.activeWing && String(state.activeWing).indexOf('upperUnit_') === 0);
+    // Schleiflack: the visible front of a REGULAR plinth gets the same painted coat as the fronts
+    // (hidden / legs / floating plinths keep the carcass colour). Null → createBoard uses matBody.
+    const _plinthPaintMat = (!isBP && state.boardMaterial === 'schleiflack' && _plinthStyle === 'regular')
+        ? (materials[((state.activeWing === 'sideCabinetRight' || state.activeWing === 'sideCabinetLeft') && state.wings && state.wings.center)
+            ? (state.wings.center.materialExternal || 'white_matte') : state.materialExternal] || null)
+        : null;
 
     // ---- מטבח: רגלי פילוס + צוקל חיצוני רציף על כל הפס ----
     // Carcass sits on leveling feet; thin external kickboard covers the whole bottom strip.
@@ -8166,7 +8172,7 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
 
         // Continuous external plinth covering the whole bottom strip (front + side returns)
         _ppPartId = 'plinth_external';
-        createBoard(cabinetW, kitPlinthH, kitPlinthT, 0, kitPlinthH / 2, halfD - kitPlinthT / 2);
+        createBoard(cabinetW, kitPlinthH, kitPlinthT, 0, kitPlinthH / 2, halfD - kitPlinthT / 2, _plinthPaintMat || matBody);
         const sidePlinthD = Math.max(4, bodyD - kitPlinthT);
         const sidePlinthZ = -kitPlinthT / 2;
         createBoard(kitPlinthT, kitPlinthH, sidePlinthD, -halfW + kitPlinthT / 2, kitPlinthH / 2, sidePlinthZ);
@@ -8957,7 +8963,7 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
                 // For regalim / kitchen: plate + external plinth already drawn — skip צוקל here
                 // Front plinth strip only (matches CNC cut) + floor board on top
                 _ppPartId = `plinth_external_c${c}`;
-                createBoard(col.width, state.plinthHeight, t, colCenterX, state.plinthHeight / 2, bodyD / 2 - t / 2);
+                createBoard(col.width, state.plinthHeight, t, colCenterX, state.plinthHeight / 2, bodyD / 2 - t / 2, _plinthPaintMat || matBody);
                 _ppPartId = `plinth_c${c}`;
                 const plinthTopMesh = createBoard(col.width, t, bodyD, colCenterX, state.plinthHeight + t/2, 0);
                 _ppPartId = '';
