@@ -7336,9 +7336,40 @@ function _hasIntegralPull() {
     return !!fd && fd.handle !== 'none';
 }
 
+/** Routed fronts are cut from thicker MDF so a hinge cup under a groove keeps enough material (cm). */
+const ROUTED_FRONT_T = 2.2;
+
+/** Grow a centred front board to ROUTED_FRONT_T outward: its back face stays on the carcass, hardware moves with the face. */
+function _thickenRoutedFront(mesh, wCm, hCm, t) {
+    const delta = ROUTED_FRONT_T - t;
+    if (!(delta > 0.001) || !mesh.geometry) return t;
+    const geo = (typeof window._beveledBoxGeometry === 'function')
+        ? window._beveledBoxGeometry(wCm, hCm, ROUTED_FRONT_T)
+        : new THREE.BoxGeometry(wCm, hCm, ROUTED_FRONT_T);
+    const old = mesh.geometry;
+    mesh.geometry = geo;
+    old.dispose();
+    const half = delta / 2;
+    mesh.children.slice().forEach(function(c) {
+        if (c.isLineSegments) {
+            const mat = c.material;
+            mesh.remove(c);
+            if (c.geometry) c.geometry.dispose();
+            mesh.add(typeof window._boardEdgeLines === 'function'
+                ? window._boardEdgeLines(geo, mat)
+                : new THREE.LineSegments(new THREE.EdgesGeometry(geo), mat));
+        } else {
+            c.position.z += half;
+        }
+    });
+    mesh.position.add(new THREE.Vector3(0, 0, half).applyQuaternion(mesh.quaternion));
+    return ROUTED_FRONT_T;
+}
+
 /** Tag a front board for the CNC export and draw the routing preview on its outer face (mesh is centred, w×h×t). */
 function _applyFrontDesign(mesh, spec, wCm, hCm, t, openSide, baseMat) {
     if (!spec || !mesh || !window.FrontDesign) return;
+    t = _thickenRoutedFront(mesh, wCm, hCm, t);
     mesh.userData.frontDesign = spec;
     mesh.userData.frontOpenSide = openSide;
     mesh.userData.frontDesignSize = { w: wCm, h: hCm, t: t };
