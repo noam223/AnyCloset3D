@@ -92,9 +92,13 @@ function injectStyles() {
             'position:fixed;top:0;left:0;z-index:999999;pointer-events:none;' +
             'transform:translate3d(-200px,-200px,0);transition:transform 45ms linear;' +
             'display:none;align-items:flex-start;gap:4px;' +
+            // LTR so the arrow sits at the transform origin (left) and the label is to its right.
+            // Inherited dir="rtl" would put the label on the left and shift the arrow tip away from the target.
+            'direction:ltr;' +
         '}' +
         '#live-support-cursor.visible{display:flex;}' +
-        '#live-support-cursor svg{width:28px;height:28px;filter:drop-shadow(0 3px 6px rgba(0,0,0,.45));flex-shrink:0;}' +
+        // The arrow path starts at (4,3) inside the 28px box; offset so the tip is exactly at the origin.
+        '#live-support-cursor svg{width:28px;height:28px;margin:-3px 0 0 -4px;filter:drop-shadow(0 3px 6px rgba(0,0,0,.45));flex-shrink:0;}' +
         '#live-support-cursor .ls-cursor-tag{' +
             'background:#ef4444;color:#fff;font-size:11px;font-weight:700;padding:2px 8px;' +
             'border-radius:999px;white-space:nowrap;box-shadow:0 3px 10px rgba(239,68,68,.45);' +
