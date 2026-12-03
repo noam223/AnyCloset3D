@@ -78,6 +78,25 @@ const KIT_MIN_COL_W = 15;
 window.KIT_MIN_COL_W = KIT_MIN_COL_W;
 const KIT_MAX_COL_W = 150;
 
+/**
+ * Columns with no carcass of their own: a filler (front strip only) or an open
+ * appliance niche (e.g. dishwasher slot). The run still reserves the 2 wall slots.
+ */
+window._kitColIsCarcassless = function(col) {
+    return !!(col && state && state.presetId === 'kitchen' &&
+        (col.kitUnitType === 'filler' || col.kitUnitType === 'openGap'));
+};
+
+/** Visible face width of a kitchen column (carcass width + its two side-wall slots). */
+window._kitColFaceWidth = function(col, t) {
+    t = t != null ? t : _kitThickness();
+    return Math.round(((col && col.width) || KIT_UNIT_W) * 10 + 2 * t * 10) / 10;
+};
+
+window._kitMinColW = function(col) {
+    return (col && col.kitUnitType === 'filler') ? 1 : KIT_MIN_COL_W;
+};
+
 /** Standard kitchen carcass widths (cm) offered in the add menu and quick edit. */
 window.KIT_UNIT_WIDTHS = [30, 40, 45, 50, 60, 80, 90, 100, 120];
 
@@ -145,6 +164,35 @@ function _kitSyncAddButtonsLabel() {
     });
 }
 
+/** Toggle a front-colour end panel on one end of a kitchen run (active wing by default). */
+window._kitToggleEndPanel = function(side, wingId) {
+    if (!window._isKitchenPreset || !window._isKitchenPreset()) return;
+    const aw = (typeof getWing === 'function') ? getWing() : null;
+    const wing = wingId ? (state.wings && state.wings[wingId])
+        : ((aw && aw._isUpperUnit) ? aw : _kitResolveActiveWing());
+    if (!wing) return;
+    const key = side === 'left' ? 'kitEndPanelLeft' : 'kitEndPanelRight';
+    wing[key] = !wing[key];
+    if (!wing[key]) delete wing[key];
+    _kitSyncEndPanelButtons();
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+};
+
+function _kitSyncEndPanelButtons() {
+    const wing = (typeof getWing === 'function') ? getWing() : null;
+    [['left', 'kitEndPanelLeft'], ['right', 'kitEndPanelRight']].forEach(function(p) {
+        const on = !!(wing && wing[p[1]]);
+        ['btn-kitchen-endpanel-' + p[0], 'mobile-btn-kitchen-endpanel-' + p[0]].forEach(function(id) {
+            const btn = document.getElementById(id);
+            if (!btn) return;
+            btn.classList.toggle('active', on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+    });
+}
+
 /** Sidebar width <select> handler ("custom" prompts for a free width). */
 window._kitOnUnitWidthSelect = function(sel) {
     if (!sel) return;
@@ -168,6 +216,17 @@ window._kitSetSelectedUnitWidth = function(value) {
         const raw = window.prompt('רוחב יחידה בס"מ (' + KIT_MIN_COL_W + '-' + KIT_MAX_COL_W + ')', String(Math.round(state.columns[idx].width)));
         if (raw == null || raw === '') { window._kitSyncQeWidthSelect(); return; }
         w = raw;
+    }
+    const isFiller = state.columns[idx].kitUnitType === 'filler';
+    if (isFiller) {
+        // Filler width is the visible strip; the carcass slot is 2 walls narrower
+        const face = Math.max(3, Math.min(30, Math.round(Number(w)) || 5));
+        state.columns[idx].width = Math.max(1, Math.round((face - 2 * _kitThickness()) * 10) / 10);
+        window._kitchenCommitRunWidth(state.wings[state.activeWing]);
+        if (typeof window._refreshAfterColumnWidthLayout === 'function') window._refreshAfterColumnWidthLayout();
+        if (typeof updateQuickEditPanelUI === 'function') updateQuickEditPanelUI();
+        window._kitSyncQeWidthSelect();
+        return;
     }
     w = _kitClampUnitW(w);
     if (typeof window._setColumnWidthCm === 'function') window._setColumnWidthCm(idx, w);
@@ -197,7 +256,8 @@ window._kitSyncQeWidthSelect = function() {
         sel.appendChild(custom);
     }
     let extra = sel.querySelector('option[data-extra]');
-    const w = col ? Math.round(col.width) : KIT_UNIT_W;
+    const w = !col ? KIT_UNIT_W
+        : Math.round(col.kitUnitType === 'filler' ? window._kitColFaceWidth(col) : col.width);
     if (window.KIT_UNIT_WIDTHS.indexOf(w) < 0) {
         if (!extra) {
             extra = document.createElement('option');
@@ -988,7 +1048,10 @@ function _updateKitchenSectionUI() {
     if (headerCols) headerCols.style.display = isKit ? 'none' : '';
     const mobileCols = document.getElementById('mobile-columns-block');
     if (mobileCols) mobileCols.style.display = isKit ? 'none' : '';
-    if (isKit) _kitSyncAddButtonsLabel();
+    if (isKit) {
+        _kitSyncAddButtonsLabel();
+        _kitSyncEndPanelButtons();
+    }
 
     const cw = _getKitWing();
     const nUnits = (cw && cw.columns) ? cw.columns.length : 0;
@@ -1279,7 +1342,56 @@ function _kitMakeShowcaseCol(spec) {
     } else {
         col.doors = [];
     }
+
+    if (spec.kitUnitType === 'filler' || spec.kitUnitType === 'openGap') {
+        col.kitUnitType = spec.kitUnitType;
+        col.shelves = 0;
+        col.shelvesY = [];
+        col.doors = [];
+        col.compartments = [{ type: 'empty', appliances: appliance ? [appliance] : undefined }];
+        if (!appliance) delete col.compartments[0].appliances;
+        if (spec.kitUnitType === 'filler') {
+            // spec.width is the visible strip; the two reserved wall slots are part of it
+            col.width = Math.max(1, Math.round((unitW - 2 * _kitThickness()) * 10) / 10);
+        }
+    }
+
+    if (spec.tall) _kitShapeTallUnit(col, spec.tall, unitW);
     return col;
+}
+
+/** Floor-to-upper-line tall unit: pantry (shelves, 2 door pairs) or oven housing. */
+const KIT_TALL_H = KIT_UPPER_Y + KIT_UPPER_H;
+function _kitShapeTallUnit(col, kind, unitW) {
+    const doorType = unitW >= 80 ? 'double' : 'left';
+    col.height = KIT_TALL_H;
+    col.topPanel = false;
+    col.kitTall = kind;
+    if (kind === 'oven') {
+        // drawers · built-in oven at eye level · door cabinet on top
+        const drawerTop = Math.round((KIT_HEIGHT - 4) * 10) / 10;
+        const ovenTop = Math.round((drawerTop + t + 61) * 10) / 10;
+        col.shelvesY = [drawerTop, ovenTop];
+        col.shelves = 2;
+        col.compartments = [
+            { type: 'external_drawers', count: 3 },
+            { type: 'empty', appliances: ['oven'] },
+            { type: 'empty' }
+        ];
+        col.doors = [{ startRow: 2, endRow: 2, type: doorType }];
+        return;
+    }
+    col.shelves = 5;
+    col.shelvesY = [];
+    if (typeof distributeShelves === 'function') distributeShelves(col);
+    const rows = (col.shelvesY || []).length + 1;
+    col.compartments = [];
+    for (let i = 0; i < rows; i++) col.compartments.push({ type: 'empty' });
+    const lowerEnd = Math.max(0, Math.floor(rows / 2) - 1);
+    col.doors = [
+        { startRow: 0, endRow: lowerEnd, type: doorType },
+        { startRow: lowerEnd + 1, endRow: rows - 1, type: doorType }
+    ];
 }
 
 /** Kitchen wall cabinets above a base/corner arm. */
@@ -1544,11 +1656,18 @@ window._initKitchenAdminGate = async function() {
 /** Built-in bay presets for the end "+" → פריסט menu. */
 window.KITCHEN_UNIT_PRESETS = [
     { id: 'cabinet', label: 'ארון מדפים', icon: 'fa-solid fa-table-columns', spec: { door: 'left' } },
-    { id: 'drawers', label: 'מגירות', icon: 'fa-solid fa-bars', spec: { drawers: 3 } },
+    { id: 'drawers2', label: '2 מגירות', icon: 'fa-solid fa-grip-lines', spec: { drawers: 2 } },
+    { id: 'drawers', label: '3 מגירות', icon: 'fa-solid fa-bars', spec: { drawers: 3 } },
+    { id: 'drawers4', label: '4 מגירות', icon: 'fa-solid fa-align-justify', spec: { drawers: 4 } },
     { id: 'sink', label: 'כיור', icon: 'fa-solid fa-sink', spec: { appliance: 'sink', door: 'right' } },
-    { id: 'dishwasher', label: 'מדיח', icon: 'fa-solid fa-dishwasher', faFallback: 'fa-solid fa-plate-wheat', spec: { appliance: 'dishwasher' } },
-    { id: 'oven', label: 'תנור', icon: 'fa-solid fa-temperature-high', spec: { appliance: 'oven' } },
-    { id: 'fridge', label: 'מקרר', icon: 'fa-solid fa-refrigerator', faFallback: 'fa-solid fa-snowflake', spec: { appliance: 'fridge' } }
+    { id: 'dishwasher', label: 'מדיח בגוף', icon: 'fa-solid fa-plate-wheat', spec: { appliance: 'dishwasher' } },
+    { id: 'dishwasherGap', label: 'נישת מדיח פתוחה (60)', icon: 'fa-solid fa-plate-wheat', spec: { appliance: 'dishwasher', kitUnitType: 'openGap', width: 60 } },
+    { id: 'oven', label: 'תנור מתחת למשטח', icon: 'fa-solid fa-temperature-high', spec: { appliance: 'oven' } },
+    { id: 'ovenTower', label: 'בית תנור גבוה', icon: 'fa-solid fa-temperature-high', spec: { tall: 'oven', width: 60 } },
+    { id: 'pantry', label: 'מזווה גבוה', icon: 'fa-solid fa-door-closed', spec: { tall: 'pantry' } },
+    { id: 'fridge', label: 'מקרר', icon: 'fa-solid fa-snowflake', spec: { appliance: 'fridge' } },
+    { id: 'filler5', label: 'סוגר 5 ס"מ', icon: 'fa-solid fa-grip-lines-vertical', spec: { kitUnitType: 'filler', width: 5 } },
+    { id: 'filler10', label: 'סוגר 10 ס"מ', icon: 'fa-solid fa-grip-lines-vertical', spec: { kitUnitType: 'filler', width: 10 } }
 ];
 
 function _kitMidHeight(wing) {
@@ -1972,6 +2091,11 @@ window._kitchenOpenEndAddMenu = function(anchor, clientX, clientY) {
         html += '</div>';
     }
     html += mkBtn('unit', 'יחידה', 'fa-solid fa-plus', !anchor.canUnit);
+    const epWing = state.wings && state.wings[anchor.wingId];
+    if (epWing && epWing.columns && epWing.columns.length) {
+        const epOn = !!(anchor.end === 'left' ? epWing.kitEndPanelLeft : epWing.kitEndPanelRight);
+        html += mkBtn('endPanel', epOn ? 'הסר פאנל צד' : 'פאנל צד בצבע החזית', 'fa-solid fa-square-full', false);
+    }
     html += mkBtn('corner', 'פינה', 'fa-solid fa-vector-square', !anchor.canCorner);
     html += mkBtn('preset', 'פריסט', 'fa-solid fa-layer-group', !anchor.canUnit);
     html += '<div class="kit-end-preset-list" hidden>';
@@ -2036,7 +2160,8 @@ window._kitchenOpenEndAddMenu = function(anchor, clientX, clientY) {
                 return;
             }
             close();
-            if (act === 'unit') window._kitchenAddUnitOnWing(anchor.wingId, anchor.end);
+            if (act === 'endPanel') window._kitToggleEndPanel(anchor.end, anchor.wingId);
+            else if (act === 'unit') window._kitchenAddUnitOnWing(anchor.wingId, anchor.end);
             else if (act === 'corner') window._kitchenAddCornerAtEnd(anchor.wingId, anchor.end);
         });
     });

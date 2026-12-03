@@ -3433,6 +3433,32 @@ body.dragging-v { cursor: ns-resize !important; }
     font-family: inherit;
     cursor: pointer;
 }
+.kit-endpanel-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--text-light, #6b7280);
+}
+.kit-endpanel-btn {
+    flex: 1;
+    padding: 5px 6px;
+    border-radius: 8px;
+    border: 1.5px solid var(--border, #e5e7eb);
+    background: var(--bg-light, #fff);
+    color: var(--text-dark, #111827);
+    font-size: 0.74rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+}
+.kit-endpanel-btn.active {
+    border-color: #0d9488;
+    background: #0d9488;
+    color: #fff;
+}
 .kit-end-width-label {
     font-size: 0.72rem;
     font-weight: 700;

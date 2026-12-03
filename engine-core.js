@@ -8271,7 +8271,9 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
                     const cw = cols[ci].width || 60;
                     const left = xCursor;
                     const right = xCursor + cw;
-                    footXs.push(left + insetX, right - insetX);
+                    if (!(window._kitColIsCarcassless && window._kitColIsCarcassless(cols[ci]))) {
+                        footXs.push(left + insetX, right - insetX);
+                    }
                     xCursor = right + ((ci < cols.length - 1) ? (2 * t) : t);
                 }
             } else {
@@ -8295,12 +8297,16 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         }
 
         // Continuous external plinth covering the whole bottom strip (front + side returns)
+        const _kitEndWing = (typeof getWing === 'function') ? getWing() : state.wings[state.activeWing];
+        const _kitEndL = !!(_kitEndWing && _kitEndWing.kitEndPanelLeft);
+        const _kitEndR = !!(_kitEndWing && _kitEndWing.kitEndPanelRight);
         _ppPartId = 'plinth_external';
         createBoard(cabinetW, kitPlinthH, kitPlinthT, 0, kitPlinthH / 2, halfD - kitPlinthT / 2, _plinthPaintMat || matBody);
         const sidePlinthD = Math.max(4, bodyD - kitPlinthT);
         const sidePlinthZ = -kitPlinthT / 2;
-        createBoard(kitPlinthT, kitPlinthH, sidePlinthD, -halfW + kitPlinthT / 2, kitPlinthH / 2, sidePlinthZ);
-        createBoard(kitPlinthT, kitPlinthH, sidePlinthD, halfW - kitPlinthT / 2, kitPlinthH / 2, sidePlinthZ);
+        // A floor-length end panel closes that side, so no side kick return there
+        if (!_kitEndL) createBoard(kitPlinthT, kitPlinthH, sidePlinthD, -halfW + kitPlinthT / 2, kitPlinthH / 2, sidePlinthZ);
+        if (!_kitEndR) createBoard(kitPlinthT, kitPlinthH, sidePlinthD, halfW - kitPlinthT / 2, kitPlinthH / 2, sidePlinthZ);
         _ppPartId = '';
 
         // Per-unit carcass floor on top of the feet (matches CNC cut) — top at plinthH+t matches startShelvesY
@@ -8310,8 +8316,10 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
             if (floorCols.length) {
                 for (let fi = 0; fi < floorCols.length; fi++) {
                     const fw = floorCols[fi].width || 60;
-                    _ppPartId = `plinth_floor_c${fi}`;
-                    createBoard(fw, t, bodyD - kitPlinthT, floorX + fw / 2, kitPlinthH + t / 2, -kitPlinthT / 2);
+                    if (!(window._kitColIsCarcassless && window._kitColIsCarcassless(floorCols[fi]))) {
+                        _ppPartId = `plinth_floor_c${fi}`;
+                        createBoard(fw, t, bodyD - kitPlinthT, floorX + fw / 2, kitPlinthH + t / 2, -kitPlinthT / 2);
+                    }
                     floorX = floorX + fw + ((fi < floorCols.length - 1) ? (2 * t) : t);
                 }
             } else {
@@ -8319,6 +8327,35 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
                 createBoard(cabinetW, t, bodyD - kitPlinthT, 0, kitPlinthH + t / 2, -kitPlinthT / 2);
             }
             _ppPartId = '';
+        }
+    }
+
+    // ---- מטבח: פאנל צד (סיום) בחומר החזיתות ----
+    // Base runs: floor to the top of the end unit. Upper runs: full unit height.
+    // Depth runs to the door face so the panel hides the door edge too.
+    if (state.presetId === 'kitchen') {
+        const _epWing = (typeof getWing === 'function') ? getWing() : state.wings[state.activeWing];
+        const _epCols = state.columns || [];
+        if (_epWing && _epCols.length && (_epWing.kitEndPanelLeft || _epWing.kitEndPanelRight)) {
+            const _epD = bodyD + t + 0.1;
+            const _epZ = (t + 0.1) / 2;
+            const _epBottom = 0;
+            [['left', 0, -1], ['right', _epCols.length - 1, 1]].forEach(function(spec) {
+                const side = spec[0];
+                if (!(side === 'left' ? _epWing.kitEndPanelLeft : _epWing.kitEndPanelRight)) return;
+                // The center end that a ר corner is attached to is not exposed
+                const _epCorner = state.activeWing === 'center' && state.wings[side] &&
+                    state.wings[side].kitchenCornerL && state.wings[side].wingPosition === 'full_corner';
+                if (_epCorner) return;
+                const endCol = _epCols[spec[1]];
+                const topY = (endCol && endCol.height) || state.globalHeight;
+                const h = topY - _epBottom;
+                if (h < 1) return;
+                const x = spec[2] * (state.width / 2 + t / 2) + _ox;
+                _ppPartId = `kit_end_panel_${side}`;
+                createBoard(t, h, _epD, x, _epBottom + h / 2, _epZ, matExternal);
+                _ppPartId = '';
+            });
         }
     }
 
@@ -9089,6 +9126,9 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         const colBackT = _colBack.isStretcher ? t : _colBack.thick;
         const colCenterX = currentX + col.width/2;
         const isDesk = col.type === 'desk';
+        // Kitchen filler / open appliance niche: no sides, floor, roof or back of its own
+        const _kitNoCarcass = !!(window._kitColIsCarcassless && window._kitColIsCarcassless(col));
+        const _kitNextNoCarcass = !!(window._kitColIsCarcassless && window._kitColIsCarcassless(_cols[c + 1]));
         const isLeftmost = (c === 0);
         const isRightmost = (c === _cols.length - 1);
         const doorGap = 0.3; 
@@ -9177,7 +9217,7 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
             }
         }
         
-        if (c === 0) {
+        if (c === 0 && !_kitNoCarcass) {
             // קיר שמאלי קיצוני — מתחיל מ-floorOffset של העמודה
             // For sliding wardrobes: outer side walls extend to floor (y=0), like the aluminum plinth
             // For regalim: walls start from plinthHeight (top of plate)
@@ -9211,7 +9251,9 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         const rightH = Math.max(col.height, nextCol ? nextCol.height : 0);
         const wallX = currentX + col.width + t/2;
 
-        if (c === _cols.length - 1) {
+        if (c === _cols.length - 1 && _kitNoCarcass) {
+            // Carcass-less last kitchen column: no outer right wall
+        } else if (c === _cols.length - 1) {
             // קיר ימני קיצוני — מתחיל מ-floorOffset של העמודה
             // For sliding wardrobes: outer side walls extend to floor (y=0), like the aluminum plinth
             // For regalim / kitchen: walls start from plinthHeight (top of plate / above feet)
@@ -9259,34 +9301,40 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
             const _kitDouble = (state.presetId === 'kitchen');
             
             let sortedHoles = internalHoles[c].sort((a,b) => a.bottom - b.bottom);
-            const _drawKitWallSegs = (xPos, partId, wallT) => {
+            const _drawKitWallSegs = (xPos, partId, wallT, topYOverride) => {
                 const wt = (wallT != null) ? wallT : t;
+                const segTopY = (topYOverride != null) ? topYOverride : wallTopY;
+                const segTotalH = segTopY - wallBottomY;
                 let currentY = wallBottomY;
                 _ppPartId = partId;
                 for (let hole of sortedHoles) {
+                    if (hole.bottom >= segTopY) break;
                     if (hole.bottom - currentY > 0.01) {
                         const segH = hole.bottom - currentY;
                         const wm = createBoard(wt, segH, _partD, xPos, currentY + segH / 2, _partZ);
-                        _applyVertWallUV(wm, currentY - wallBottomY, segH, wallTotalH, _partD, wt);
+                        _applyVertWallUV(wm, currentY - wallBottomY, segH, segTotalH, _partD, wt);
                     }
                     currentY = Math.max(currentY, hole.top);
                 }
-                if (wallTopY - currentY > 0.01) {
-                    const segH = wallTopY - currentY;
+                if (segTopY - currentY > 0.01) {
+                    const segH = segTopY - currentY;
                     const wm = createBoard(wt, segH, _partD, xPos, currentY + segH / 2, _partZ);
-                    _applyVertWallUV(wm, currentY - wallBottomY, segH, wallTotalH, _partD, wt);
+                    _applyVertWallUV(wm, currentY - wallBottomY, segH, segTotalH, _partD, wt);
                 }
                 _ppPartId = '';
             };
             if (_kitDouble) {
-                // Two real unit sides (matches CNC cut) with a dark seam between them
-                _drawKitWallSegs(wallX, `divider_c${c}_a`, t);
-                _drawKitWallSegs(wallX + t, `divider_c${c}_b`, t);
-                if (wallTotalH > 0.5) {
-                    const _seamGeo = new THREE.BoxGeometry(0.14, wallTotalH, Math.max(0.5, (_partD || bodyD) * 0.98));
+                // Two real unit sides (matches CNC cut), each as tall as its own unit, with a dark seam between them
+                const _kitATop = col.height;
+                const _kitBTop = nextCol ? nextCol.height : col.height;
+                if (!_kitNoCarcass) _drawKitWallSegs(wallX, `divider_c${c}_a`, t, _kitATop);
+                if (!_kitNextNoCarcass) _drawKitWallSegs(wallX + t, `divider_c${c}_b`, t, _kitBTop);
+                const _seamH = Math.min(_kitATop, _kitBTop) - wallBottomY;
+                if (_seamH > 0.5 && !_kitNoCarcass && !_kitNextNoCarcass) {
+                    const _seamGeo = new THREE.BoxGeometry(0.14, _seamH, Math.max(0.5, (_partD || bodyD) * 0.98));
                     const _seamMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
                     const _seam = new THREE.Mesh(_seamGeo, _seamMat);
-                    _seam.position.set(wallX + t / 2, wallBottomY + wallTotalH / 2, _partZ || 0);
+                    _seam.position.set(wallX + t / 2, wallBottomY + _seamH / 2, _partZ || 0);
                     _seam.castShadow = false;
                     _seam.receiveShadow = false;
                     _seam.userData.skipPartPaint = true;
@@ -9596,13 +9644,24 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
                 && typeof window._kitchenColHasSink === 'function'
                 && window._kitchenColHasSink(col);
             // Sliding: full-width TOP is added by buildSlidingDoorCabinet — skip per-column roof
-            if (!_skipRoofForKitSink && !_isSlidingWardrobe) {
+            if (!_skipRoofForKitSink && !_isSlidingWardrobe && !_kitNoCarcass) {
                 _ppPartId = `top_c${c}`;
                 const topMesh = createBoard(col.width, t, bodyD, colCenterX, col.height - t/2, 0);
                 _ppPartId = '';
                 _applyHorizBoardUV(topMesh, currentX, col.width, bodyD, state.width);
             }
             if(!isBP && _isActiveWingBuild) dragHandlesData.roofs.push({ colIndex: c, x: colCenterX, y: col.height });
+        }
+
+        if (_kitNoCarcass && col.kitUnitType === 'filler') {
+            // סוגר: one front-colour strip across the whole slot (unit width + both wall slots)
+            const fillBotY = (col.noPlinth || _isUpperUnitBuild) ? 0 : (state.plinthHeight || 0);
+            const fillH = col.height - fillBotY;
+            if (fillH > 1) {
+                _ppPartId = `kit_filler_c${c}`;
+                createBoard(col.width + 2 * t, fillH, t, colCenterX, fillBotY + fillH / 2, bodyD / 2 + t / 2 + 0.1, matExternal);
+                _ppPartId = '';
+            }
         }
 
         if(isBP) state.bpData.push({ type: 'width', val: Math.round(col.width), x: colCenterX, y: -20, halfW: col.width / 2 });
@@ -9751,7 +9810,7 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
             // For sliding wardrobes and noPlinth columns: back panel starts above the bottom board (y=t).
             const backBottomY = (_isSlidingWardrobe || col.noPlinth) ? (fo > 0 ? fo + t : t) : (fo > 0 ? fo + t : state.plinthHeight + t);
             const h = col.height - backBottomY - t;
-            if (!isBP) {
+            if (!isBP && !_kitNoCarcass) {
                 _addColumnBack(col, c, colCenterX, backBottomY, backBottomY + h, null);
             }
         }
