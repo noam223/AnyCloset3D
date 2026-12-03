@@ -1416,33 +1416,90 @@ function buildKitchenFridge() {
     return g;
 }
 
+/** Stainless inset sink (rim + open basin + drain) with a chrome gooseneck mixer on the back strip. */
+function _buildKitchenSinkInto(g, T) {
+    const steel = _kitStdMat(0xc9ced3, 0.3, 0.85);
+    const basinMat = _kitStdMat(0xb4bac0, 0.38, 0.8, { side: THREE.DoubleSide });
+    const chrome = _kitStdMat(0xeef1f4, 0.1, 1.0);
+    const dark = _kitStdMat(0x2b2f33, 0.5, 0.4);
+    const rimW = T.W + 3, rimD = T.D + 3, rimT = 0.4;
+    const bw = T.W - 6, bd = T.D - 10, basinH = 20;
+    const bz = 2; // basin sits forward; faucet deck strip at the back
+
+    const rimShape = _laRoundedRect(rimW, rimD, 2);
+    const hs = _laRoundedRect(bw, bd, 3.5, 0, -bz);
+    rimShape.holes.push(new THREE.Path(hs.getPoints(6)));
+    const rimGeo = new THREE.ExtrudeGeometry(rimShape, {
+        depth: rimT, bevelEnabled: true, bevelThickness: 0.15, bevelSize: 0.3, bevelSegments: 2, curveSegments: 6
+    });
+    rimGeo.rotateX(-Math.PI / 2);
+    g.add(new THREE.Mesh(rimGeo, steel));
+
+    // Basin walls follow the rounded opening; open top, flat floor
+    const wallGeo = new THREE.ExtrudeGeometry(_laRoundedRect(bw, bd, 3.5), { depth: basinH, bevelEnabled: false, curveSegments: 6 });
+    wallGeo.rotateX(Math.PI / 2);
+    const walls = new THREE.Mesh(wallGeo, basinMat);
+    walls.geometry.groups = walls.geometry.groups.filter(function(gr) { return gr.materialIndex === 1; });
+    walls.position.set(0, 0, bz);
+    g.add(walls);
+    const floor = new THREE.Mesh(new THREE.ShapeGeometry(_laRoundedRect(bw, bd, 3.5), 6), basinMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, -basinH + 0.05, bz);
+    g.add(floor);
+    const drain = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 0.3, 28), steel);
+    drain.position.set(0, -basinH + 0.2, bz + bd * 0.15);
+    g.add(drain);
+    const drainHole = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.32, 20), dark);
+    drainHole.position.copy(drain.position);
+    g.add(drainHole);
+
+    // Gooseneck mixer on the rim's back strip
+    const fz = bz - bd / 2 - (rimD / 2 - bd / 2 + bz) / 2 - 0.5;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.7, 1.2, 28), chrome);
+    base.position.set(0, rimT + 0.6, fz);
+    g.add(base);
+    const bodyH = 22;
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.7, bodyH, 24), chrome);
+    body.position.set(0, rimT + 1.2 + bodyH / 2, fz);
+    g.add(body);
+    const top = rimT + 1.2 + bodyH;
+    const reach = Math.min(18, bd / 2 + bz - fz - 2);
+    const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, top - 1, fz),
+        new THREE.Vector3(0, top + 6, fz + 0.5),
+        new THREE.Vector3(0, top + 9, fz + reach * 0.45),
+        new THREE.Vector3(0, top + 6, fz + reach * 0.9),
+        new THREE.Vector3(0, top + 1, fz + reach)
+    ]);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 1.05, 16, false), chrome));
+    const aer = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.15, 1.6, 20), chrome);
+    aer.position.set(0, top + 0.3, fz + reach);
+    g.add(aer);
+    const aerIn = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.1, 16), dark);
+    aerIn.position.set(0, top - 0.5, fz + reach);
+    g.add(aerIn);
+    // Side lever
+    const lever = new THREE.Group();
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.6, 20), chrome);
+    hub.rotation.z = Math.PI / 2;
+    lever.add(hub);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 7, 14), chrome);
+    arm.rotation.z = Math.PI / 2;
+    arm.position.x = 4;
+    lever.add(arm);
+    lever.rotation.z = 0.25;
+    lever.position.set(1.9, rimT + 1.2 + bodyH * 0.62, fz);
+    g.add(lever);
+}
+
 function buildKitchenAppliance(type) {
     const T = KIT_APPLIANCE_TYPES[type] || KIT_APPLIANCE_TYPES.dishwasher;
     const g = new THREE.Group();
     g.name = 'kitchenAppliance_' + type;
 
     if (type === 'sink') {
-        // Origin at rim (countertop line / קו אפס): basin hangs below, faucet above
-        const basinH = Math.max(10, T.H * 0.75);
-        const rimT = 1.2;
-        const basin = new THREE.Mesh(
-            new THREE.BoxGeometry(T.W - 2, basinH, T.D - 2),
-            _kitApplianceMat(0xc5ccd3, 0.35)
-        );
-        basin.position.y = -basinH / 2;
-        g.add(basin);
-        const rim = new THREE.Mesh(
-            new THREE.BoxGeometry(T.W + 2, rimT, T.D + 2),
-            _kitApplianceMat(0xe8ecf0, 0.4)
-        );
-        rim.position.y = 0;
-        g.add(rim);
-        const faucet = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.7, 0.7, 12, 10),
-            _kitApplianceMat(0x9aa3ad, 0.25)
-        );
-        faucet.position.set(0, 6, -T.D * 0.28);
-        g.add(faucet);
+        // Origin = worktop top surface: inset rim on the worktop, basin drops through the cutout
+        _buildKitchenSinkInto(g, T);
         g.userData.sinkRimLocalY = 0;
         g.userData.sinkCutoutW = T.W;
         g.userData.sinkCutoutD = T.D;
@@ -1466,7 +1523,7 @@ function buildKitchenAppliance(type) {
 }
 
 const _kitTemplates = {};
-const _KIT_TMPL_VER = { dishwasher: 'dw-laund-3', sink: 'sink-1', oven: 'oven-glass-5', fridge: 'fridge-1' };
+const _KIT_TMPL_VER = { dishwasher: 'dw-laund-3', sink: 'sink-2', oven: 'oven-glass-5', fridge: 'fridge-1' };
 function _kitTemplate(type) {
     const key = type + ':' + (_KIT_TMPL_VER[type] || 'v1');
     if (!_kitTemplates[key]) {
@@ -1507,8 +1564,9 @@ function addKitchenAppliancesToCell(parent, opts) {
         ? opts.colTopY
         : (opts.bottomY + (opts.cellH || 80));
     if (type === 'sink') {
-        // Rim at carcass top (worktop underside / קו אפס של המשטח)
-        y = colTop;
+        // Inset rim rests on the worktop surface (carcass top + worktop thickness)
+        const ks = (typeof window._kitSettings === 'function') ? window._kitSettings() : null;
+        y = colTop + (ks ? ks.worktopT : 2.8);
         z = frontZ - T.D / 2 - 1; // slight inset from front face
         m.userData.kitchenSinkAtCounter = true;
         m.userData.sinkCutout = {
