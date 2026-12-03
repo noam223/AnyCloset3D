@@ -39,7 +39,7 @@ var _QC_DEFAULT_PRICING = {
         customSizeMel: 1200, customSizeSandwich: 1500, customSizeMdf: 1400,
         c9RecessedSurcharge: 150, c9LegsSurcharge: 250,
         topPanelPerCm: 8,
-        closuresCustomer: 750, closuresInstall: 300,
+        closuresCustomer: 750, closuresInstall: 500,
         backPanelClearanceCost: 350
     },
     customExtras: [],
