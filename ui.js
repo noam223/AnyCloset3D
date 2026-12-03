@@ -19665,22 +19665,22 @@ function _plainSpecValue(v) {
         .trim();
 }
 
-/** True when export/print should show צבע כוורת (spec flag or live recount from raw). */
+/** True when export/print should show צבע כוורת (only when cabinet actually has open cells). */
 function _itemShowsOpenCellColor(item, itemObj) {
-    if (item && item.hasOpenCells) return true;
-    if (item && item.colorOpenCell) return true;
     const rs = itemObj && itemObj.rawState;
-    if (!rs) return false;
-    if (typeof _countCabinetContentFromRawState === 'function') {
-        const c = _countCabinetContentFromRawState(rs);
-        if (((c.openCells || 0) + (c.sideOpenCells || 0)) > 0) return true;
+    if (rs) {
+        if (typeof _countCabinetContentFromRawState === 'function') {
+            const c = _countCabinetContentFromRawState(rs);
+            if (((c.openCells || 0) + (c.sideOpenCells || 0)) > 0) return true;
+        }
+        if (rs.wings && typeof _wingHasOpenCellContent === 'function') {
+            return ['center', 'left', 'right'].some(function(side) {
+                return _wingHasOpenCellContent(rs.wings[side]);
+            });
+        }
+        return false;
     }
-    if (rs.wings && typeof _wingHasOpenCellContent === 'function') {
-        return ['center', 'left', 'right'].some(function(side) {
-            return _wingHasOpenCellContent(rs.wings[side]);
-        });
-    }
-    return false;
+    return !!(item && item.hasOpenCells);
 }
 
 function _openCellColorFromItemObj(itemObj) {
@@ -19708,10 +19708,14 @@ function _enrichSpecColorsFromRaw(item, rawState) {
     if (mat('materialDeskDrawer') || (typeof window._rawHasCornerDesk === 'function' && window._rawHasCornerDesk(rawState))) {
         item.colorDeskDrawer = _colorKeyLabel(mat('materialDeskDrawer') || mat('materialDesk') || 'white_matte');
     }
-    if (rawState.wings) {
-        item.colorOpenCell = _resolveOpenCellColorLabel(rawState.wings, mat('materialOpenCell') || rawState.materialOpenCell);
-    } else if (mat('materialOpenCell')) {
-        item.colorOpenCell = _colorKeyLabel(mat('materialOpenCell'));
+    if (_itemShowsOpenCellColor(item, { rawState: rawState })) {
+        if (rawState.wings) {
+            item.colorOpenCell = _resolveOpenCellColorLabel(rawState.wings, mat('materialOpenCell') || rawState.materialOpenCell);
+        } else if (mat('materialOpenCell')) {
+            item.colorOpenCell = _colorKeyLabel(mat('materialOpenCell'));
+        }
+    } else {
+        delete item.colorOpenCell;
     }
     return item;
 }
