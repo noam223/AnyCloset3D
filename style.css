@@ -8203,6 +8203,7 @@ body.viewer-mode #canvas-container canvas {
 }
 #sb-rail-layout[data-active="customer"] [data-sbgroup]:not([data-sbgroup="customer"]),
 #sb-rail-layout[data-active="cabinet"]  [data-sbgroup]:not([data-sbgroup="cabinet"]),
+#sb-rail-layout[data-active="desk"]     [data-sbgroup]:not([data-sbgroup="desk"]),
 #sb-rail-layout[data-active="fronts"]   [data-sbgroup]:not([data-sbgroup="fronts"]),
 #sb-rail-layout[data-active="handles"]  [data-sbgroup]:not([data-sbgroup="handles"]),
 #sb-rail-layout[data-active="room"]     [data-sbgroup]:not([data-sbgroup="room"]),

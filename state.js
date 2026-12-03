@@ -2099,7 +2099,11 @@ window.syncSidebarToWing = function() {
     setVal('inp-side-unit-type', sideUnitType);
     const deskSection = document.getElementById('desk-section');
     const scSection = document.getElementById('side-cabinet-section');
-    if (deskSection) deskSection.style.display = (sideUnitType === 'desk') ? 'block' : 'none';
+    if (deskSection) {
+        const _deskWasHidden = deskSection.style.display === 'none';
+        deskSection.style.display = (sideUnitType === 'desk') ? 'block' : 'none';
+        if (sideUnitType === 'desk' && _deskWasHidden && typeof window._sbRailSelect === 'function') window._sbRailSelect('desk');
+    }
     if (scSection) scSection.style.display = (sideUnitType === 'side_cabinet') ? 'block' : 'none';
     // Update side-unit-btn active states (for undo/redo/autosave restore)
     document.querySelectorAll('.side-unit-btn').forEach(b => {
@@ -2187,7 +2191,11 @@ window.syncSidebarToWing = function() {
             setVal('inp-corner-drawers', w.corner.drawerCount || 4);
         }
         const cuDeskDrawerSection = document.getElementById('corner-desk-drawer-section');
-        if (cuDeskDrawerSection) cuDeskDrawerSection.style.display = (cuType === 'desk') ? 'block' : 'none';
+        if (cuDeskDrawerSection) {
+            const _cuDeskWasHidden = cuDeskDrawerSection.style.display === 'none';
+            cuDeskDrawerSection.style.display = (cuType === 'desk') ? 'block' : 'none';
+            if (cuType === 'desk' && _cuDeskWasHidden && typeof window._sbRailSelect === 'function') window._sbRailSelect('desk');
+        }
         if (cuType === 'desk') {
             const cuDDCEl = document.getElementById('val-corner-desk-drawers');
             if (cuDDCEl) cuDDCEl.innerText = w.corner.deskDrawerCount || 0;
@@ -3425,6 +3433,7 @@ window.updateSideUnitType = function(type) {
         const deskControls = document.getElementById('desk-controls');
         if (deskControls) deskControls.style.display = 'block';
         window._syncSideDeskFloatUI(w);
+        if (typeof window._sbRailSelect === 'function') window._sbRailSelect('desk');
     }
 
     // Sync side cabinet UI if side_cabinet
@@ -3603,6 +3612,7 @@ window.updateCorner = function(field, value) {
         if (cuDrawerSection) cuDrawerSection.style.display = (value === 'drawers') ? 'block' : 'none';
         const cuDeskDrawerSection = document.getElementById('corner-desk-drawer-section');
         if (cuDeskDrawerSection) cuDeskDrawerSection.style.display = (value === 'desk') ? 'block' : 'none';
+        if (value === 'desk' && typeof window._sbRailSelect === 'function') window._sbRailSelect('desk');
     } else if (field === 'width') {
         w.corner.width = parseInt(value) || 60;
         const cuWEl = document.getElementById('inp-corner-width'); const cuWNum = document.getElementById('inp-num-corner-width');

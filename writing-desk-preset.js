@@ -70,6 +70,8 @@ window._applyWritingDeskPreset = function() {
     }
 
     _updateWritingDeskSectionUI();
+    if (typeof window._updateWritingDeskSectionVisibility === 'function') window._updateWritingDeskSectionVisibility();
+    if (typeof window._sbRailSelect === 'function') window._sbRailSelect('desk');
 };
 
 function _paintWdFloatBtn(on) {
@@ -165,7 +167,9 @@ window._updateWritingDeskSectionVisibility = function() {
     const section = document.getElementById('writing-desk-section');
     if (!section) return;
     const isWD = (state.presetId === 'writing-desk');
+    const wasHidden = section.style.display === 'none';
     section.style.display = isWD ? '' : 'none';
+    if (isWD && wasHidden && typeof window._sbRailSelect === 'function') window._sbRailSelect('desk');
 
     const plinthGrid = document.getElementById('plinth-placement-grid');
     if (plinthGrid) plinthGrid.style.display = isWD ? 'none' : '';

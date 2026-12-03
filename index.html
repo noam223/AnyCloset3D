@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20260828delDate">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
-    <link rel="stylesheet" href="style.css?v=20261202slk3">
+    <link rel="stylesheet" href="style.css?v=20261203deskTab1">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -362,6 +362,7 @@
         <nav id="sb-rail" aria-label="קבוצות הגדרות">
             <button type="button" class="sb-rail-btn" data-sbtab="customer" title="פרטי לקוח ופרויקט"><i class="fa-solid fa-user-tag"></i><span>לקוח</span></button>
             <button type="button" class="sb-rail-btn" data-sbtab="cabinet" title="הגדרות ארון"><i class="fa-solid fa-cubes"></i><span>ארון</span></button>
+            <button type="button" class="sb-rail-btn" data-sbtab="desk" title="הגדרות שולחן" style="display:none;"><i class="fa-solid fa-desktop"></i><span>שולחן</span></button>
             <button type="button" class="sb-rail-btn" data-sbtab="fronts" title="עיצוב חזיתות, חירוץ CNC ומעטפת"><i class="fa-solid fa-border-all"></i><span>חזיתות</span></button>
             <button type="button" class="sb-rail-btn" data-sbtab="handles" title="ידיות חיצוניות וידיות אינטגרליות"><i class="fa-solid fa-grip-lines-vertical"></i><span>ידיות</span></button>
             <button type="button" class="sb-rail-btn" data-sbtab="room" title="מיקום ומידות חדר"><i class="fa-solid fa-vector-square"></i><span>חדר</span></button>
@@ -812,8 +813,49 @@
                 </button>
             </div>
 
-            <!-- Desk section (shown when type=desk) -->
-            <div id="desk-section" style="display:none;">
+            <!-- Side Cabinet section (shown when type=side_cabinet) -->
+            <div id="side-cabinet-section" style="display:none;">
+                <div class="control-group" style="margin-bottom:8px;">
+                    <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:4px;">מיקום ארון צד</div>
+                    <div style="display:flex;gap:6px;">
+                        <button class="sc-side-btn active" id="sc-btn-right" data-side="right" onclick="_toggleSCside('right')" style="flex:1;padding:6px;border-radius:7px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.8rem;font-weight:600;cursor:pointer;">
+                            <i class="fa-solid fa-arrow-right"></i> ימין
+                        </button>
+                        <button class="sc-side-btn" id="sc-btn-left" data-side="left" onclick="_toggleSCside('left')" style="flex:1;padding:6px;border-radius:7px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.8rem;font-weight:600;cursor:pointer;">
+                            <i class="fa-solid fa-arrow-left"></i> שמאל
+                        </button>
+                    </div>
+                    <!-- Hidden checkboxes kept for JS compatibility -->
+                    <input type="checkbox" id="sc-chk-right" checked style="display:none;">
+                    <input type="checkbox" id="sc-chk-left" style="display:none;">
+                </div>
+                <!-- Right side width slider (shown when right or both) -->
+                <div class="control-group" id="sc-width-row-right" style="margin-bottom:6px;">
+                    <div class="label-row"><span>עומק ימין (ס"מ)</span><input type="number" id="inp-num-sc-width-right" class="value-badge-input" value="40" min="20" max="80" onchange="updateSideCabinet('widthRight',this.value)"></div>
+                    <div class="slider-row">
+                        <button class="slider-btn" onclick="updateSideCabinet('widthRight',(state.wings.center&&state.wings.center.sideCabinet&&state.wings.center.sideCabinet.widthRight||40)+1)"><i class="fa-solid fa-plus"></i></button>
+                        <input type="range" id="inp-sc-width-right" min="20" max="80" value="40" step="1" oninput="document.getElementById('inp-num-sc-width-right').value=this.value; updateSideCabinet('widthRight',this.value)">
+                        <button class="slider-btn" onclick="updateSideCabinet('widthRight',(state.wings.center&&state.wings.center.sideCabinet&&state.wings.center.sideCabinet.widthRight||40)-1)"><i class="fa-solid fa-minus"></i></button>
+                    </div>
+                </div>
+                <!-- Left side width slider (shown when left or both) -->
+                <div class="control-group" id="sc-width-row-left" style="margin-bottom:6px;display:none;">
+                    <div class="label-row"><span>עומק שמאל (ס"מ)</span><input type="number" id="inp-num-sc-width-left" class="value-badge-input" value="40" min="20" max="80" onchange="updateSideCabinet('widthLeft',this.value)"></div>
+                    <div class="slider-row">
+                        <button class="slider-btn" onclick="updateSideCabinet('widthLeft',(state.wings.center&&state.wings.center.sideCabinet&&state.wings.center.sideCabinet.widthLeft||40)+1)"><i class="fa-solid fa-plus"></i></button>
+                        <input type="range" id="inp-sc-width-left" min="20" max="80" value="40" step="1" oninput="document.getElementById('inp-num-sc-width-left').value=this.value; updateSideCabinet('widthLeft',this.value)">
+                        <button class="slider-btn" onclick="updateSideCabinet('widthLeft',(state.wings.center&&state.wings.center.sideCabinet&&state.wings.center.sideCabinet.widthLeft||40)-1)"><i class="fa-solid fa-minus"></i></button>
+                    </div>
+                </div>
+                <div style="font-size:0.75rem;color:var(--text-light);text-align:center;padding:4px 0;">
+                    <i class="fa-solid fa-hand-pointer" style="margin-left:4px;"></i>לחץ על ארון הצד בהדמייה לעריכה מתקדמת
+                </div>
+            </div>
+        </div>
+
+            <!-- Desk settings live on the שולחן rail tab -->
+            <div class="section" id="desk-section" data-sbgroup="desk" style="display:none;">
+                <div class="section-title"><i class="fa-solid fa-desktop"></i> הגדרות שולחן צד</div>
                 <div class="control-group" style="margin-bottom:8px;">
                     <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:4px;">מיקום שולחן</div>
                     <div style="display:flex;gap:6px;">
@@ -878,46 +920,6 @@
                     </div>
                 </div>
             </div>
-
-            <!-- Side Cabinet section (shown when type=side_cabinet) -->
-            <div id="side-cabinet-section" style="display:none;">
-                <div class="control-group" style="margin-bottom:8px;">
-                    <div style="font-size:0.78rem;color:var(--text-light);margin-bottom:4px;">מיקום ארון צד</div>
-                    <div style="display:flex;gap:6px;">
-                        <button class="sc-side-btn active" id="sc-btn-right" data-side="right" onclick="_toggleSCside('right')" style="flex:1;padding:6px;border-radius:7px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.8rem;font-weight:600;cursor:pointer;">
-                            <i class="fa-solid fa-arrow-right"></i> ימין
-                        </button>
-                        <button class="sc-side-btn" id="sc-btn-left" data-side="left" onclick="_toggleSCside('left')" style="flex:1;padding:6px;border-radius:7px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.8rem;font-weight:600;cursor:pointer;">
-                            <i class="fa-solid fa-arrow-left"></i> שמאל
-                        </button>
-                    </div>
-                    <!-- Hidden checkboxes kept for JS compatibility -->
-                    <input type="checkbox" id="sc-chk-right" checked style="display:none;">
-                    <input type="checkbox" id="sc-chk-left" style="display:none;">
-                </div>
-                <!-- Right side width slider (shown when right or both) -->
-                <div class="control-group" id="sc-width-row-right" style="margin-bottom:6px;">
-                    <div class="label-row"><span>עומק ימין (ס"מ)</span><input type="number" id="inp-num-sc-width-right" class="value-badge-input" value="40" min="20" max="80" onchange="updateSideCabinet('widthRight',this.value)"></div>
-                    <div class="slider-row">
-                        <button class="slider-btn" onclick="updateSideCabinet('widthRight',(state.wings.center&&state.wings.center.sideCabinet&&state.wings.center.sideCabinet.widthRight||40)+1)"><i class="fa-solid fa-plus"></i></button>
-                        <input type="range" id="inp-sc-width-right" min="20" max="80" value="40" step="1" oninput="document.getElementById('inp-num-sc-width-right').value=this.value; updateSideCabinet('widthRight',this.value)">
-                        <button class="slider-btn" onclick="updateSideCabinet('widthRight',(state.wings.center&&state.wings.center.sideCabinet&&state.wings.center.sideCabinet.widthRight||40)-1)"><i class="fa-solid fa-minus"></i></button>
-                    </div>
-                </div>
-                <!-- Left side width slider (shown when left or both) -->
-                <div class="control-group" id="sc-width-row-left" style="margin-bottom:6px;display:none;">
-                    <div class="label-row"><span>עומק שמאל (ס"מ)</span><input type="number" id="inp-num-sc-width-left" class="value-badge-input" value="40" min="20" max="80" onchange="updateSideCabinet('widthLeft',this.value)"></div>
-                    <div class="slider-row">
-                        <button class="slider-btn" onclick="updateSideCabinet('widthLeft',(state.wings.center&&state.wings.center.sideCabinet&&state.wings.center.sideCabinet.widthLeft||40)+1)"><i class="fa-solid fa-plus"></i></button>
-                        <input type="range" id="inp-sc-width-left" min="20" max="80" value="40" step="1" oninput="document.getElementById('inp-num-sc-width-left').value=this.value; updateSideCabinet('widthLeft',this.value)">
-                        <button class="slider-btn" onclick="updateSideCabinet('widthLeft',(state.wings.center&&state.wings.center.sideCabinet&&state.wings.center.sideCabinet.widthLeft||40)-1)"><i class="fa-solid fa-minus"></i></button>
-                    </div>
-                </div>
-                <div style="font-size:0.75rem;color:var(--text-light);text-align:center;padding:4px 0;">
-                    <i class="fa-solid fa-hand-pointer" style="margin-left:4px;"></i>לחץ על ארון הצד בהדמייה לעריכה מתקדמת
-                </div>
-            </div>
-        </div>
 
         <div class="section" id="corner-unit-section" data-sbgroup="extras">
             <div class="section-title"><i class="fa-solid fa-turn-up"></i> <span id="corner-unit-title">יחידה פינתית</span></div>
@@ -992,9 +994,12 @@
                         </div>
                     </div>
                 </div>
-                <!-- Desk drawer count (shown when type=desk) -->
-                <div id="corner-desk-drawer-section" style="display:none;">
-                    <div class="control-group" id="corner-desk-merge-row" style="margin-bottom:8px;display:none;">
+            </div>
+        </div>
+
+        <div class="section" id="corner-desk-drawer-section" data-sbgroup="desk" style="display:none;">
+            <div class="section-title"><i class="fa-solid fa-desktop"></i> הגדרות שולחן פינתי</div>
+<div class="control-group" id="corner-desk-merge-row" style="margin-bottom:8px;display:none;">
                         <button type="button" id="corner-desk-merge-btn" class="corner-desk-merge-btn" onclick="toggleCornerDeskShelfMerge()">
                             <i class="fa-solid fa-link"></i> מזג עם כוורת / מדף בארון
                         </button>
@@ -1038,8 +1043,6 @@
                         </div>
                     </div>
                 </div>
-            </div>
-        </div>
 
         <!-- ===== ORDER-CLOSING OPTIONS (per cabinet) ===== -->
         <div class="section" id="order-options-section" data-sbgroup="extras">
@@ -1171,7 +1174,7 @@
         </div>
 
         <!-- ===== WRITING DESK SECTION (shown only for writing-desk preset) ===== -->
-        <div class="section" id="writing-desk-section" data-sbgroup="cabinet" style="display:none;">
+        <div class="section" id="writing-desk-section" data-sbgroup="desk" style="display:none;">
             <div class="section-title"><i class="fa-solid fa-desktop"></i> הגדרות שולחן כתיבה</div>
             <p style="font-size:0.75rem;color:var(--text-light);margin:0 0 10px;">רוחב, גובה ועומק נשלטים ממידות הארון למעלה. במרחף אין רגליים לרצפה, ודפנות המגירות נשארות בצדדים.</p>
 
@@ -3434,12 +3437,12 @@
 <script src="trial-watermark.js?v=20261008trial"></script>
 <script src="egger-colors.js?v=20261116eggerKeep1"></script>
 <script src="pricing-core.js?v=20261202slk1"></script>
-<script src="state.js?v=20261203sideDeskFloat2"></script>
+<script src="state.js?v=20261203deskTab1"></script>
 <script src="stock-materials.js?v=20261202slk1"></script>
 <script src="quick-calc.js?v=20261124hideCost1"></script>
 <script src="bathroom-preset.js?v=20261008types"></script>
 <script src="kitchen-preset.js?v=20261201kitFree1"></script>
-<script src="writing-desk-preset.js?v=20261203sideDeskFloat2"></script>
+<script src="writing-desk-preset.js?v=20261203deskTab1"></script>
 <script src="floating-shelf-preset.js?v=20261124fs1"></script>
 <script src="corner-unit-preset.js?v=20261124spaceApp1"></script>
 <script src="engine-appliances.js?v=20261127robotVacFloor1"></script>
@@ -3665,7 +3668,7 @@
 <script src="help-chat.js?v=20261202livechat1"></script>
 <script src="live-support.js?v=20261202livechat1"></script>
 <script src="cabinet-chat.js?v=20261201wideDoubleDoors"></script>
-<script src="sidebar-rail.js?v=20261203epox1"></script>
+<script src="sidebar-rail.js?v=20261203deskTab1"></script>
 <script src="ai-renders.js?v=20261130hideCamBtn1"></script>
 <script>
     // Init AI renders after auth is ready
