@@ -1312,6 +1312,38 @@ window._kitchenBrandTexture = function(brand) {
     return null;
 };
 
+/** Neutral high-contrast studio HDRI for polished stone worktops (avoids warm indoor HDRI yellow tint). */
+function _kitStoneEnvMap() {
+    if (window._kitStoneEnvCache) return window._kitStoneEnvCache;
+    if (typeof THREE === 'undefined' || !window.renderer) return window._studioEnvMap || null;
+    try {
+        const envSc = new THREE.Scene();
+        envSc.add(new THREE.Mesh(
+            new THREE.BoxGeometry(100, 60, 100),
+            new THREE.MeshBasicMaterial({ color: 0x25282e, side: THREE.BackSide })
+        ));
+        const addPanel = (pw, ph, x, y, z, hex) => {
+            const pm = new THREE.Mesh(
+                new THREE.PlaneGeometry(pw, ph),
+                new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide })
+            );
+            pm.position.set(x, y, z);
+            pm.lookAt(0, 0, 0);
+            envSc.add(pm);
+        };
+        addPanel(46, 10, -18, 29, -15, 0xffffff);
+        addPanel(42, 10, 24, 29, 12, 0xffffff);
+        addPanel(22, 18, -48, 12, 0, 0xd8dde4);
+        addPanel(22, 18, 48, 12, 0, 0xd8dde4);
+        const pmrem = new THREE.PMREMGenerator(window.renderer);
+        window._kitStoneEnvCache = pmrem.fromScene(envSc, 0.02).texture;
+        pmrem.dispose();
+        return window._kitStoneEnvCache;
+    } catch (e) {
+        return window._studioEnvMap || null;
+    }
+}
+
 /** Preview material for kitchen worktop when a countertop brand example is selected. */
 window._kitchenCountertopMaterial = function(fallbackMat) {
     const brand = window._kitchenCountertopBrand && window._kitchenCountertopBrand();
@@ -1320,25 +1352,25 @@ window._kitchenCountertopMaterial = function(fallbackMat) {
     const map = window._kitchenBrandTexture(brand);
     const key = brand.id + '-' + brand.colorHex + (map ? '-tex' : '-solid');
     if (!window._kitCtMatCache[key]) {
-        const env = window._hdrEnvMap || window._studioEnvMap || null;
+        const env = _kitStoneEnvMap();
         const isPolished = brand.kind !== 'אקריל' && brand.finish !== 'matte';
         const mat = new THREE.MeshPhysicalMaterial({
-            color: map ? 0xffffff : brand.colorHex,
+            color: map ? 0xd4d8de : brand.colorHex,
             map: map || null,
             roughness: isPolished ? 0.14 : 0.42,
-            metalness: 0.04,
-            clearcoat: isPolished ? 0.85 : 0.15,
-            clearcoatRoughness: isPolished ? 0.08 : 0.35,
-            reflectivity: isPolished ? 0.9 : 0.35,
+            metalness: isPolished ? 0.06 : 0.02,
+            clearcoat: isPolished ? 1.0 : 0.15,
+            clearcoatRoughness: isPolished ? 0.05 : 0.35,
+            reflectivity: isPolished ? 1.0 : 0.35,
             envMap: env,
-            envMapIntensity: isPolished ? 0.85 : 0.25
+            envMapIntensity: isPolished ? 0.65 : 0.25
         });
         mat.userData.kitStone = true;
         if (brand.slab) mat.userData.kitSlab = brand.slab;
         window._kitCtMatCache[key] = mat;
     } else {
         const mat = window._kitCtMatCache[key];
-        const env = window._hdrEnvMap || window._studioEnvMap || null;
+        const env = _kitStoneEnvMap();
         if (map && mat.map !== map) {
             mat.map = map;
             mat.needsUpdate = true;
