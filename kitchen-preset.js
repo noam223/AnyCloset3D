@@ -21,7 +21,7 @@ window.KIT_PRICE_PER_METER = KIT_PRICE_PER_METER;
  * texture = seamless stone slab map; one image covers KIT_STONE_SLAB_CM of real worktop.
  */
 window.KITCHEN_COUNTERTOP_BRANDS = [
-    { id: 'caesarstone', label: 'אבן קיסר', kind: 'קוורץ', colorHex: 0xe8e6e1, texture: 'textures/countertops/calacatta_quartz.jpg' },
+    { id: 'caesarstone', label: 'אבן קיסר 5144 Rossa Nova', kind: 'קוורץ', colorHex: 0xe8e3d9, texture: 'textures/countertops/caesarstone_5144_rossa_nova.jpg', slab: { w: 305, d: 144 } },
     { id: 'silestone', label: 'Silestone', kind: 'קוורץ', colorHex: 0xf2efe8, texture: 'textures/countertops/warm_white_quartz.jpg' },
     { id: 'dekton', label: 'Dekton', kind: 'פורצלן', colorHex: 0xc8cbcf, texture: 'textures/countertops/grey_porcelain.jpg' },
     { id: 'neolith', label: 'Neolith', kind: 'פורצלן', colorHex: 0xf5f5f3, texture: 'textures/countertops/statuario_marble.jpg' },
@@ -1330,6 +1330,7 @@ window._kitchenCountertopMaterial = function(fallbackMat) {
             envMapIntensity: brand.kind === 'אקריל' ? 0.2 : 0.45
         });
         mat.userData.kitStone = true;
+        if (brand.slab) mat.userData.kitSlab = brand.slab;
         window._kitCtMatCache[key] = mat;
     } else {
         const mat = window._kitCtMatCache[key];
@@ -1362,7 +1363,7 @@ window._kitWorktopUV = function(mesh) {
         uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
         geo.setAttribute('uv', uv);
     }
-    const slab = window.KIT_STONE_SLAB_CM || { w: 300, d: 150 };
+    const slab = (mesh.material.userData && mesh.material.userData.kitSlab) || window.KIT_STONE_SLAB_CM || { w: 300, d: 150 };
     const ox = mesh.position.x, oy = mesh.position.y, oz = mesh.position.z;
     for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i) + ox, y = pos.getY(i) + oy, z = pos.getZ(i) + oz;
