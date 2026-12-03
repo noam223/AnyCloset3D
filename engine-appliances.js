@@ -1418,9 +1418,10 @@ function buildKitchenFridge() {
 
 /** Stainless inset sink (rim + open basin + drain) with a chrome gooseneck mixer on the back strip. */
 function _buildKitchenSinkInto(g, T) {
-    const steel = _kitStdMat(0xc9ced3, 0.3, 0.85);
-    const basinMat = _kitStdMat(0xb4bac0, 0.38, 0.8, { side: THREE.DoubleSide });
-    const chrome = _kitStdMat(0xeef1f4, 0.1, 1.0);
+    // Moderate metalness: the studio env map is dim, full metal renders near-black
+    const steel = _kitStdMat(0xdfe3e7, 0.32, 0.45);
+    const basinMat = _kitStdMat(0xc7ccd1, 0.4, 0.4, { side: THREE.DoubleSide });
+    const chrome = _kitStdMat(0xf4f6f8, 0.16, 0.55);
     const dark = _kitStdMat(0x2b2f33, 0.5, 0.4);
     const rimW = T.W + 3, rimD = T.D + 3, rimT = 0.4;
     const bw = T.W - 6, bd = T.D - 10, basinH = 20;
@@ -1523,7 +1524,7 @@ function buildKitchenAppliance(type) {
 }
 
 const _kitTemplates = {};
-const _KIT_TMPL_VER = { dishwasher: 'dw-laund-3', sink: 'sink-2', oven: 'oven-glass-5', fridge: 'fridge-1' };
+const _KIT_TMPL_VER = { dishwasher: 'dw-laund-3', sink: 'sink-3', oven: 'oven-glass-5', fridge: 'fridge-1' };
 function _kitTemplate(type) {
     const key = type + ':' + (_KIT_TMPL_VER[type] || 'v1');
     if (!_kitTemplates[key]) {
