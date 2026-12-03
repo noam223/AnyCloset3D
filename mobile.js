@@ -7,14 +7,61 @@
 // Phase 3: Core helpers & panel system
 // ==========================================
 
+// Mobile is View-Only + AI Edit (manual editing is desktop-only)
+const MOBILE_VIEW_ONLY = true;
+
 function isMobile() {
     return window.innerWidth <= 768;
 }
+
+// Sync CSS --mobile-top-h with actual #mobile-top-bar height
+function _syncMobileTopHeight() {
+    if (!isMobile()) return;
+    const bar = document.getElementById('mobile-top-bar');
+    if (!bar) return;
+    const h = Math.ceil(bar.getBoundingClientRect().height) || 76;
+    document.documentElement.style.setProperty('--mobile-top-h', h + 'px');
+    window.dispatchEvent(new Event('resize'));
+}
+
+// Render horizontal cabinet switcher strip from state.orderCart
+function _renderMobileCabinetStrip() {
+    if (!isMobile()) return;
+    const strip = document.getElementById('mobile-cabinet-strip');
+    if (!strip) return;
+    const items = (typeof state !== 'undefined' && Array.isArray(state.orderCart)) ? state.orderCart : [];
+    if (items.length === 0) {
+        strip.style.display = 'none';
+        strip.innerHTML = '';
+        _syncMobileTopHeight();
+        return;
+    }
+    const activeIdx = (typeof state.editingCartIndex === 'number') ? state.editingCartIndex : -1;
+    strip.innerHTML = '';
+    items.forEach((item, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mobile-cab-pill' + (idx === activeIdx ? ' active' : '');
+        const label = (item && (item.cabinetName || item.name || item.title)) || ('ארון ' + (idx + 1));
+        btn.textContent = label;
+        btn.addEventListener('click', () => {
+            if (typeof window.editCartItem === 'function') {
+                window.editCartItem(idx);
+            }
+            _renderMobileCabinetStrip();
+        });
+        strip.appendChild(btn);
+    });
+    strip.style.display = 'flex';
+    _syncMobileTopHeight();
+}
+window._renderMobileCabinetStrip = _renderMobileCabinetStrip;
 
 // Active panel tracking
 let _activePanelId = null;
 
 function openMobilePanel(panelId) {
+    if (MOBILE_VIEW_ONLY && isMobile()) return;
     closeMobilePanel(false);
     const panel = document.getElementById(panelId);
     if (!panel) return;
@@ -62,6 +109,7 @@ function toggleMobilePanel(panelId) {
 // ==========================================
 
 function showMobileCellSheet() {
+    if (MOBILE_VIEW_ONLY && isMobile()) return;
     hideMobileColSheet();
     const right = document.getElementById('mobile-cell-right-panel');
     const left  = document.getElementById('mobile-cell-left-panel');
@@ -476,6 +524,7 @@ function _applyMobileCellHeight(delta) {
 // ==========================================
 
 function showMobileColSheet(colIndex) {
+    if (MOBILE_VIEW_ONLY && isMobile()) return;
     hideMobileCellSheet();
     state.activeEditCol = colIndex;
     const sheet = document.getElementById('mobile-col-sheet');
@@ -587,6 +636,7 @@ function updateMobileCartBadge() {
         badge.innerText = count;
         badge.style.display = count > 0 ? 'flex' : 'none';
     }
+    _renderMobileCabinetStrip();
 }
 
 function setMobileView(mode) {
@@ -799,7 +849,7 @@ window._toggleMobileDoors = _toggleMobileDoors;
 const _origEditCartItem = window.editCartItem;
 window.editCartItem = function(index, opts) {
     if (_origEditCartItem) _origEditCartItem(index, opts);
-    if (isMobile()) setTimeout(() => _syncMobileInputsFromState(), 80);
+    if (isMobile()) setTimeout(() => { _syncMobileInputsFromState(); _renderMobileCabinetStrip(); }, 80);
 };
 
 // Patch updateDim to keep mobile dimension inputs in sync
@@ -1262,6 +1312,7 @@ var _DIMS_CONFIG = {
 var _dimSliderDragBound = false;
 
 function openDimsModal(focusDim) {
+    if (MOBILE_VIEW_ONLY && isMobile()) return;
     // Sync slider values from current state
     var w = Math.round(state.globalWidth  || state.width  || 160);
     var h = Math.round(state.globalHeight || 240);
@@ -1581,11 +1632,14 @@ function initMobileUI() {
         updateMobilePriceDisplay();
         updateMobileCartBadge();
         _updateMobileOrderPanel();
+        _renderMobileCabinetStrip();
+        _syncMobileTopHeight();
     }, 250);
     window.addEventListener('resize', () => {
         if (isMobile()) {
             updateMobilePriceDisplay();
             updateMobileCartBadge();
+            _syncMobileTopHeight();
         }
     });
 }

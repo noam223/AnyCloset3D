@@ -38,7 +38,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Rubik:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
-    <link rel="stylesheet" href="style-mobile.css?v=20260828delDate">
+    <link rel="stylesheet" href="style-mobile.css?v=20261203mobViewOnly1">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
     <link rel="stylesheet" href="style.css?v=20261203kitW1">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
@@ -2295,66 +2295,30 @@
 <!-- Mobile overlay -->
 <div id="mobile-overlay"></div>
 
-<!-- ===== MOBILE TOP BAR (2 rows: view tabs + actions) ===== -->
+<!-- ===== MOBILE TOP BAR (View-Only + AI Edit Mode) ===== -->
 <div id="mobile-top-bar">
-    <!-- Row 1: view mode tabs + price/add -->
+    <!-- Row 1: projects back + view mode tabs + doors toggle -->
     <div id="mobile-top-row1">
-        <div id="mobile-topbar-price">
-            <button id="mobile-topbar-add-btn" title="הוסף לעגלה">
-                <i class="fa-solid fa-plus"></i>
-            </button>
-            <span id="mobile-topbar-price-val">&#8362;0</span>
-        </div>
-        <span style="font-size:0.6rem;color:#94a3b8;flex-shrink:0;padding:0 4px;">v27</span>
+        <a href="projects.html" id="mobile-back-projects" class="mobile-topbar-back" title="חזרה לפרויקטים">
+            <i class="fa-solid fa-arrow-right"></i> פרויקטים
+        </a>
         <button class="mobile-view-tab active" id="mbtn-front-view" onclick="setMobileView('front')">
-            <i class="fa-solid fa-square"></i> קדמי
+            <i class="fa-solid fa-cube"></i> תלת-ממד
         </button>
         <button class="mobile-view-tab" id="mbtn-blueprint-view" onclick="setMobileView('blueprint')">
             <i class="fa-solid fa-ruler-combined"></i> תוכנית
         </button>
-    </div>
-    <!-- Row 2: actions + dimensions -->
-    <div id="mobile-top-row2">
-        <!-- Undo -->
-        <button class="mobile-topbar-btn" id="mbtn-undo2" onclick="undo()" disabled title="בטל">
-            <i class="fa-solid fa-rotate-left"></i>
-        </button>
-        <!-- History -->
-        <button class="mobile-topbar-btn" id="mbtn-history2" onclick="toggleHistoryPanel(event)" title="היסטוריה">
-            <i class="fa-solid fa-clock-rotate-left"></i>
-        </button>
-        <!-- Redo -->
-        <button class="mobile-topbar-btn" id="mbtn-redo2" onclick="redo()" disabled title="שחזר">
-            <i class="fa-solid fa-rotate-right"></i>
-        </button>
-        <!-- Reset -->
-        <button class="mobile-topbar-btn danger" onclick="resetCurrentCabinet()" title="אפס">
-            <i class="fa-solid fa-trash-arrow-up"></i>
-        </button>
-        <div class="mobile-topbar-sep"></div>
-        <!-- Doors toggle -->
-        <button class="mobile-topbar-btn" id="mbtn-doors-toggle" onclick="_toggleMobileDoors()" title="הצג דלתות">
+        <button class="mobile-topbar-btn" id="mbtn-doors-toggle" onclick="_toggleMobileDoors()" title="הצג/הסתר דלתות">
             <i class="fa-solid fa-door-closed"></i>
         </button>
-        <div class="mobile-topbar-sep"></div>
-        <!-- W × H × D tap buttons → open dims modal -->
-        <div class="mobile-topbar-dims">
-            <div class="mobile-topbar-dim-group" onclick="openDimsModal('width')">
-                <span class="mobile-topbar-dim-label">W</span>
-                <span class="mobile-topbar-dim-val" id="mtb-inp-width">160</span>
-            </div>
-            <span class="mobile-topbar-dim-x">×</span>
-            <div class="mobile-topbar-dim-group" onclick="openDimsModal('height')">
-                <span class="mobile-topbar-dim-label">H</span>
-                <span class="mobile-topbar-dim-val" id="mtb-inp-height">240</span>
-            </div>
-            <span class="mobile-topbar-dim-x">×</span>
-            <div class="mobile-topbar-dim-group" onclick="openDimsModal('depth')">
-                <span class="mobile-topbar-dim-label">D</span>
-                <span class="mobile-topbar-dim-val" id="mtb-inp-depth">54</span>
-            </div>
-        </div>
     </div>
+    <!-- Row 2: Desktop-only edit notice -->
+    <div id="mobile-desktop-only-banner">
+        <i class="fa-solid fa-desktop"></i>
+        <span>ניתן לערוך במחשב בלבד · בנייד ניתן לצפות בארונות ולערוך באמצעות AI בלבד</span>
+    </div>
+    <!-- Row 3: Project cabinets switcher (populated by mobile.js) -->
+    <div id="mobile-cabinet-strip" style="display:none;"></div>
 </div>
 
 <!-- ===== DIMS FLOATING MODAL ===== -->
@@ -3505,7 +3469,7 @@
 <script src="room-finishes.js?v=20261110gloss"></script>
 <script src="ui.js?v=20261203deskSpace1"></script>
 <script src="mirror-cabinet.js?v=20261110doormirror"></script>
-<script src="mobile.js?v=20261122depth110"></script>
+<script src="mobile.js?v=20261203mobViewOnly1"></script>
 <script src="part-paint.js?v=20261104egger"></script>
 <script src="shelf-pick.js?v=20261124shelfBar1"></script>
 <script src="export-3d.js?v=20261201cncGate"></script>
@@ -3713,7 +3677,7 @@
 <script src="help-kb.js?v=20261109helpchat"></script>
 <script src="help-chat.js?v=20261202livechat1"></script>
 <script src="live-support.js?v=20261202livechat1"></script>
-<script src="cabinet-chat.js?v=20261201wideDoubleDoors"></script>
+<script src="cabinet-chat.js?v=20261203mobViewOnly1"></script>
 <script src="sidebar-rail.js?v=20261203deskTab1"></script>
 <script src="ai-renders.js?v=20261130hideCamBtn1"></script>
 <script>
