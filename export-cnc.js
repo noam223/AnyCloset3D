@@ -330,6 +330,8 @@
         [/^top_panel/, 'TOP_PANEL', 'פאנל עליון / משטח', 22],
         [/^top_c/, 'TOP', 'גג', 20],
         [/^plinth_external/, 'PLINTH', 'צוקל', 60],
+        [/^kit_end_panel/, 'END_PANEL', 'פאנל צד (בחומר החזית)', 66],
+        [/^kit_filler/, 'FILLER', 'פס מילוי (בחומר החזית)', 67],
         [/^shell_/, 'SHELL_PANEL', 'פלטת מעטפת חיצונית', 65],           // also tagged by the engine (userData.cncRole)
         [/^plinth_(floor|c)/, 'BOTTOM', 'רצפה', 21],
         [/^back_c/, 'BACK', 'גב', 50],
@@ -402,6 +404,7 @@
             if (g.type !== 'BoxGeometry' && g.type !== 'ExtrudeGeometry') return;
             // Drawer boxes were historically skipped — include when drawerBoxes is on
             if (ud.cncSkip) {
+                if (ud.cncSkip === 'kitWorktop' && ud.kitWorktop) (model.worktops = model.worktops || []).push(ud.kitWorktop);
                 if (ud.cncSkip === 'drawerBox' && cfg.drawerBoxes) {
                     // keep going — treat as a normal wood board
                 } else {
@@ -471,6 +474,17 @@
         });
         if (leafGroups.size) {
             model.warnings.push(leafGroups.size + ' דלתות זכוכית / מראה / מסגרת ללא לוח עץ — לא נכללו בייצוא ויש לייצר אותן בנפרד');
+        }
+        if (skipKinds.kitWorktop) {
+            model.skipped.push('משטח עבודה וחיפוי קיר — מיוצרים אצל ספק המשטח, לא בחיתוך הלוחות');
+            (model.worktops || []).forEach(function(w) {
+                const f = function(v) { return Math.round(v * 10) / 10; };
+                const cuts = (w.cutouts || []).map(function(c) {
+                    return (c.kind === 'cooktop' ? 'כיריים' : 'כיור') + ' ' + f(c.w) + '×' + f(c.d);
+                });
+                model.warnings.push('משטח עבודה' + (w.corner ? ' פינת ר' : '') + ' ' + f(w.w) + '×' + f(w.d) + ' ס"מ, עובי ' + f(w.t) + ' ס"מ' +
+                    (cuts.length ? ' — חיתוכים: ' + cuts.join(', ') : ''));
+            });
         }
         if (skipKinds.drawerBox && !cfg.drawerBoxes) {
             model.skipped.push(skipKinds.drawerBox + ' לוחות של ארגזי מגירות פנימיות (תחתית, צדדים, גב) — הפעילו «ארגזי מגירות» בהגדרות');

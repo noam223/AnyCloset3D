@@ -200,12 +200,16 @@
         shelvesY.forEach(sy => lBoard(shelfR, sy - t / 2, sy + t / 2, matInt, 'shelf'));
 
         // ---- Continuous L worktop on top of the carcass ----
-        lBoard({ a0: 0, a1: cw, aIn: wingD + ovF, z0: 0, zF: frontD + ovF, z1: cd }, H, H + WT, matTop, 'worktop');
+        const wt = lBoard({ a0: 0, a1: cw, aIn: wingD + ovF, z0: 0, zF: frontD + ovF, z1: cd }, H, H + WT, matTop, 'worktop');
+        wt.userData.cncSkip = 'kitWorktop';
+        wt.userData.kitWorktop = { w: cw, d: cd, t: WT, cutouts: [], corner: true };
         if (ks && ks.backsplash) {
             const bh = (ks.backsplash === 'full') ? ((window.KIT_UPPER_Y || 145) - (H + WT)) : ks.backsplash;
             if (bh > 0.5) {
-                box(0, cw, H + WT, H + WT + bh, 0, 1, matTop, 'backsplash');
-                box(0, 1, H + WT, H + WT + bh, 1, cd, matTop, 'backsplash');
+                [box(0, cw, H + WT, H + WT + bh, 0, 1, matTop, 'backsplash'),
+                    box(0, 1, H + WT, H + WT + bh, 1, cd, matTop, 'backsplash')].forEach(function(m) {
+                    if (m) m.userData.cncSkip = 'kitWorktop';
+                });
             }
         }
 

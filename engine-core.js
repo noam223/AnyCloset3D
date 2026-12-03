@@ -11789,6 +11789,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
             _ppPartId = 'kit_backsplash';
             const bs = createBoard(rightX - leftX, bh, 1, (leftX + rightX) / 2, topY + bh / 2, -bodyD / 2 + 0.5, _kitTopMatShared);
             _applyHorizBoardUV(bs, leftX, rightX - leftX, 1, state.width);
+            if (bs) bs.userData.cncSkip = 'kitWorktop';
             _ppPartId = '';
         };
         let spanStart = -1;
@@ -11818,17 +11819,22 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         _tpCutouts(ci, colLeftEdges[ci] + _wingCols[ci].width / 2 - panelCenterX)
                             .forEach(cu => cutouts.push(cu));
                     }
+                    let tpMesh;
                     if (cutouts.length && typeof window._createKitchenWorktopWithCutouts === 'function') {
-                        const tpMesh = window._createKitchenWorktopWithCutouts(
+                        tpMesh = window._createKitchenWorktopWithCutouts(
                             panelW, _tpT, _tpD, _kitTopMatShared, cutouts, activeEdgeMat
                         );
                         tpMesh.position.set(panelCenterX, topH, _tpZ);
-                        tpMesh.userData.kitWorktopCutouts = cutouts;
                         _buildGroup.add(tpMesh);
                         if (typeof _ppRegisterMesh === 'function') _ppRegisterMesh(tpMesh, `top_panel_${c0}`);
                     } else {
-                        const tpMesh = createBoard(panelW, _tpT, _tpD, panelCenterX, topH + _tpT / 2, _tpZ, _kitTopMatShared);
+                        tpMesh = createBoard(panelW, _tpT, _tpD, panelCenterX, topH + _tpT / 2, _tpZ, _kitTopMatShared);
                         _applyHorizBoardUV(tpMesh, panelLeftX, panelW, _tpD, state.width);
+                    }
+                    // Kitchen worktops come from the stone supplier, not the board cut list
+                    if (_kitTops && tpMesh) {
+                        tpMesh.userData.cncSkip = 'kitWorktop';
+                        tpMesh.userData.kitWorktop = { w: panelW, d: _tpD, t: _tpT, cutouts: cutouts };
                     }
                     _ppPartId = '';
                     for (let ci = c0; ci <= c1; ci++) _tpDecor(ci, topH + _tpT);
