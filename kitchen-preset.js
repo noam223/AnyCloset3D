@@ -2454,13 +2454,6 @@ window._kitchenOpenEndAddMenu = function(anchor, clientX, clientY) {
     }
     html += mkBtn('corner', 'פינה', 'fa-solid fa-vector-square', !anchor.canCorner);
     html += mkBtn('preset', 'פריסט', 'fa-solid fa-layer-group', !anchor.canUnit);
-    html += '<div class="kit-end-preset-list" hidden>';
-    (window.KITCHEN_UNIT_PRESETS || []).forEach(function(p) {
-        const ic = p.icon || p.faFallback || 'fa-solid fa-cube';
-        html += '<button type="button" class="kit-end-add-item kit-end-preset-item" data-preset="' + p.id + '">' +
-            '<i class="' + ic + '"></i><span>' + p.label + '</span></button>';
-    });
-    html += '</div>';
     html += '<button type="button" class="kit-end-add-cancel">ביטול</button>';
     menu.innerHTML = html;
     document.body.appendChild(menu);
@@ -2510,26 +2503,187 @@ window._kitchenOpenEndAddMenu = function(anchor, clientX, clientY) {
     menu.querySelectorAll('.kit-end-add-item[data-act]').forEach(function(btn) {
         btn.addEventListener('click', function() {
             const act = btn.getAttribute('data-act');
+            close();
             if (act === 'preset') {
-                const list = menu.querySelector('.kit-end-preset-list');
-                if (list) list.hidden = !list.hidden;
+                window._openKitchenPresetPopup(anchor);
                 return;
             }
-            close();
             if (act === 'endPanel') window._kitToggleEndPanel(anchor.end, anchor.wingId);
             else if (act === 'unit') window._kitchenAddUnitOnWing(anchor.wingId, anchor.end);
             else if (act === 'corner') window._kitchenAddCornerAtEnd(anchor.wingId, anchor.end);
         });
     });
-    menu.querySelectorAll('.kit-end-preset-item').forEach(function(btn) {
-        btn.addEventListener('click', function() {
-            const id = btn.getAttribute('data-preset');
+    setTimeout(function() { document.addEventListener('mousedown', outside, true); }, 0);
+};
+
+/** Architectural SVG thumbnail for each kitchen bay preset. */
+function _kitPresetThumbSvg(id) {
+    const base = '<rect x="14" y="24" width="52" height="46" rx="2" fill="#f8fafc" stroke="#1e3a5f" stroke-width="1.8"/>' +
+        '<rect x="12" y="20" width="56" height="4.5" rx="1" fill="#cbd5e1" stroke="#1e3a5f" stroke-width="1.3"/>' +
+        '<rect x="17" y="70" width="46" height="6" fill="#475569"/>';
+    switch (id) {
+        case 'cabinet':
+            return '<svg viewBox="0 0 80 84">' + base +
+                '<rect x="17" y="27" width="46" height="40" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>' +
+                '<line x1="22" y1="42" x2="22" y2="52" stroke="#1e3a5f" stroke-width="2.4" stroke-linecap="round"/>' +
+                '</svg>';
+        case 'drawers2':
+            return '<svg viewBox="0 0 80 84">' + base +
+                '<rect x="17" y="27" width="46" height="19" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>' +
+                '<rect x="17" y="48" width="46" height="19" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>' +
+                '<line x1="33" y1="36.5" x2="47" y2="36.5" stroke="#1e3a5f" stroke-width="2.2" stroke-linecap="round"/>' +
+                '<line x1="33" y1="57.5" x2="47" y2="57.5" stroke="#1e3a5f" stroke-width="2.2" stroke-linecap="round"/>' +
+                '</svg>';
+        case 'drawers':
+            return '<svg viewBox="0 0 80 84">' + base +
+                '<rect x="17" y="27" width="46" height="10" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<rect x="17" y="39" width="46" height="13" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<rect x="17" y="54" width="46" height="13" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<line x1="34" y1="32" x2="46" y2="32" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '<line x1="34" y1="45.5" x2="46" y2="45.5" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '<line x1="34" y1="60.5" x2="46" y2="60.5" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '</svg>';
+        case 'drawers4':
+            return '<svg viewBox="0 0 80 84">' + base +
+                '<rect x="17" y="27" width="46" height="8.5" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<rect x="17" y="37.2" width="46" height="8.5" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<rect x="17" y="47.4" width="46" height="8.5" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<rect x="17" y="57.6" width="46" height="9.4" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<line x1="35" y1="31.2" x2="45" y2="31.2" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
+                '<line x1="35" y1="41.4" x2="45" y2="41.4" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
+                '<line x1="35" y1="51.6" x2="45" y2="51.6" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
+                '<line x1="35" y1="62.2" x2="45" y2="62.2" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
+                '</svg>';
+        case 'cooktop':
+            return '<svg viewBox="0 0 80 84">' + base +
+                '<rect x="20" y="16" width="40" height="4" rx="1" fill="#0f172a"/>' +
+                '<circle cx="30" cy="14" r="3" fill="none" stroke="#ef4444" stroke-width="1.4"/>' +
+                '<circle cx="50" cy="14" r="3" fill="none" stroke="#ef4444" stroke-width="1.4"/>' +
+                '<rect x="17" y="27" width="46" height="10" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<rect x="17" y="39" width="46" height="13" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<rect x="17" y="54" width="46" height="13" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<line x1="34" y1="32" x2="46" y2="32" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '<line x1="34" y1="45.5" x2="46" y2="45.5" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '<line x1="34" y1="60.5" x2="46" y2="60.5" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '</svg>';
+        case 'sink':
+            return '<svg viewBox="0 0 80 84">' + base +
+                '<path d="M40 20 L40 10 C40 6 47 6 47 11 L47 14" fill="none" stroke="#334155" stroke-width="2.2" stroke-linecap="round"/>' +
+                '<rect x="24" y="20" width="32" height="3.5" rx="1" fill="#94a3b8"/>' +
+                '<rect x="17" y="27" width="46" height="40" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>' +
+                '<line x1="58" y1="42" x2="58" y2="52" stroke="#1e3a5f" stroke-width="2.4" stroke-linecap="round"/>' +
+                '</svg>';
+        case 'dishwasher':
+            return '<svg viewBox="0 0 80 84">' + base +
+                '<rect x="17" y="27" width="46" height="8" rx="1" fill="#e2e8f0" stroke="#475569" stroke-width="1.2"/>' +
+                '<circle cx="23" cy="31" r="1.4" fill="#1e3a5f"/><circle cx="28" cy="31" r="1.4" fill="#1e3a5f"/>' +
+                '<rect x="46" y="29.5" width="12" height="3" rx="1" fill="#475569"/>' +
+                '<rect x="17" y="36" width="46" height="31" rx="1" fill="#f1f5f9" stroke="#64748b" stroke-width="1.2"/>' +
+                '</svg>';
+        case 'dishwasherGap':
+            return '<svg viewBox="0 0 80 84">' +
+                '<rect x="12" y="20" width="56" height="4.5" rx="1" fill="#cbd5e1" stroke="#1e3a5f" stroke-width="1.3"/>' +
+                '<rect x="16" y="25" width="48" height="51" rx="2" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 3"/>' +
+                '<text x="40" y="54" text-anchor="middle" font-size="11" font-weight="700" fill="#64748b">60</text>' +
+                '</svg>';
+        case 'oven':
+            return '<svg viewBox="0 0 80 84">' + base +
+                '<rect x="17" y="27" width="46" height="7" fill="#1e293b"/>' +
+                '<circle cx="24" cy="30.5" r="1.5" fill="#cbd5e1"/><circle cx="31" cy="30.5" r="1.5" fill="#cbd5e1"/><circle cx="56" cy="30.5" r="1.5" fill="#cbd5e1"/>' +
+                '<rect x="17" y="34" width="46" height="33" rx="1" fill="#334155" stroke="#0f172a" stroke-width="1.2"/>' +
+                '<rect x="22" y="39" width="36" height="22" rx="2" fill="#0f172a" stroke="#64748b" stroke-width="1"/>' +
+                '<line x1="25" y1="37" x2="55" y2="37" stroke="#e2e8f0" stroke-width="1.8" stroke-linecap="round"/>' +
+                '</svg>';
+        case 'ovenTower':
+            return '<svg viewBox="0 0 80 84">' +
+                '<rect x="18" y="6" width="44" height="66" rx="2" fill="#f8fafc" stroke="#1e3a5f" stroke-width="1.8"/>' +
+                '<rect x="21" y="72" width="38" height="6" fill="#475569"/>' +
+                '<rect x="21" y="9" width="38" height="17" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<rect x="21" y="28" width="38" height="22" rx="1" fill="#1e293b"/>' +
+                '<rect x="25" y="33" width="30" height="13" rx="1.5" fill="#0f172a" stroke="#64748b" stroke-width="1"/>' +
+                '<rect x="21" y="52" width="38" height="17" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '</svg>';
+        case 'pantry':
+            return '<svg viewBox="0 0 80 84">' +
+                '<rect x="18" y="6" width="44" height="66" rx="2" fill="#f8fafc" stroke="#1e3a5f" stroke-width="1.8"/>' +
+                '<rect x="21" y="72" width="38" height="6" fill="#475569"/>' +
+                '<rect x="21" y="9" width="38" height="28" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<rect x="21" y="39" width="38" height="30" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<line x1="25" y1="26" x2="25" y2="34" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '<line x1="25" y1="43" x2="25" y2="51" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '</svg>';
+        case 'fridge':
+            return '<svg viewBox="0 0 80 84">' +
+                '<rect x="18" y="6" width="44" height="72" rx="3" fill="#e2e8f0" stroke="#1e3a5f" stroke-width="1.8"/>' +
+                '<line x1="18" y1="50" x2="62" y2="50" stroke="#64748b" stroke-width="1.4"/>' +
+                '<line x1="24" y1="24" x2="24" y2="44" stroke="#334155" stroke-width="2.4" stroke-linecap="round"/>' +
+                '<line x1="24" y1="56" x2="24" y2="68" stroke="#334155" stroke-width="2.4" stroke-linecap="round"/>' +
+                '</svg>';
+        case 'filler5':
+        case 'filler10': {
+            const w = id === 'filler10' ? 18 : 10;
+            const x = 40 - w / 2;
+            return '<svg viewBox="0 0 80 84">' +
+                '<rect x="' + x + '" y="20" width="' + w + '" height="54" rx="1.5" fill="#e2e8f0" stroke="#1e3a5f" stroke-width="1.8"/>' +
+                '<line x1="' + (x - 8) + '" y1="47" x2="' + (x - 2) + '" y2="47" stroke="#2563eb" stroke-width="1.6"/>' +
+                '<line x1="' + (x + w + 2) + '" y1="47" x2="' + (x + w + 8) + '" y2="47" stroke="#2563eb" stroke-width="1.6"/>' +
+                '</svg>';
+        }
+        default:
+            return '<svg viewBox="0 0 80 84">' + base + '</svg>';
+    }
+}
+
+/** Centered modal popup with visual thumbnails for picking a kitchen bay preset. */
+window._openKitchenPresetPopup = function(anchor) {
+    const prev = document.getElementById('kit-preset-modal-overlay');
+    if (prev) prev.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'kit-preset-modal-overlay';
+    overlay.className = 'kit-preset-modal-overlay';
+    overlay.setAttribute('dir', 'rtl');
+
+    let cardsHtml = '';
+    (window.KITCHEN_UNIT_PRESETS || []).forEach(function(p) {
+        const wBadge = (p.spec && p.spec.width) ? ('<span class="kit-preset-card-badge">' + p.spec.width + ' ס"מ</span>') : '';
+        cardsHtml += '<button type="button" class="kit-preset-card" data-preset="' + p.id + '">' +
+            wBadge +
+            '<div class="kit-preset-card-thumb">' + _kitPresetThumbSvg(p.id) + '</div>' +
+            '<div class="kit-preset-card-label">' + p.label + '</div>' +
+            '</button>';
+    });
+
+    overlay.innerHTML =
+        '<div class="kit-preset-modal" role="dialog" aria-modal="true" aria-label="בחר פריסט יחידת מטבח">' +
+            '<div class="kit-preset-modal-header">' +
+                '<div class="kit-preset-modal-title"><i class="fa-solid fa-layer-group"></i> בחר פריסט יחידת מטבח</div>' +
+                '<button type="button" class="kit-preset-modal-close" aria-label="סגור"><i class="fa-solid fa-xmark"></i></button>' +
+            '</div>' +
+            '<div class="kit-preset-modal-grid">' + cardsHtml + '</div>' +
+        '</div>';
+
+    document.body.appendChild(overlay);
+
+    const closeModal = function() {
+        overlay.remove();
+        document.removeEventListener('keydown', onKey);
+    };
+    const onKey = function(e) { if (e.key === 'Escape') closeModal(); };
+    document.addEventListener('keydown', onKey);
+
+    overlay.addEventListener('click', function(e) {
+        if (e.target === overlay) closeModal();
+    });
+    overlay.querySelector('.kit-preset-modal-close').addEventListener('click', closeModal);
+    overlay.querySelectorAll('.kit-preset-card').forEach(function(card) {
+        card.addEventListener('click', function() {
+            const id = card.getAttribute('data-preset');
             const preset = (window.KITCHEN_UNIT_PRESETS || []).find(function(p) { return p.id === id; });
-            close();
-            window._kitchenAddUnitOnWing(anchor.wingId, anchor.end, preset ? preset.spec : null);
+            closeModal();
+            if (anchor) window._kitchenAddUnitOnWing(anchor.wingId, anchor.end, preset ? preset.spec : null);
         });
     });
-    setTimeout(function() { document.addEventListener('mousedown', outside, true); }, 0);
 };
 
 document.addEventListener('DOMContentLoaded', function() {
