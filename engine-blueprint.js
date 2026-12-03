@@ -105,16 +105,23 @@ function _bpDrawSideDeskFrontParts(p, desk, ox, oy, dW, dH, sc, fill, STROKE, ST
     const legX = dSide === 'left' ? deskX : (deskX + dSvgW - legT);
     const drawRect = (x, y, w, h, f, s, sw) => p.push(`<rect x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" width="${(+w).toFixed(1)}" height="${(+h).toFixed(1)}" fill="${f}" stroke="${s}" stroke-width="${sw || 1.5}"/>`);
     const FILL_DESK = '#fed7aa';
+    const cheekH = (drawerH || 12) * sc;
     if (!floating) drawRect(legX, deskTopY, legT, dSvgH, fill || FILL_DESK, STROKE, 1.5);
+    else if (hasDrawers) {
+        const innerLegX = dSide === 'left' ? (deskX + dSvgW - legT) : deskX;
+        const cheekY = deskTopY + deskSurfT;
+        drawRect(legX, cheekY, legT, cheekH, fill || FILL_DESK, STROKE, 1.5);
+        drawRect(innerLegX, cheekY, legT, cheekH, fill || FILL_DESK, STROKE, 1.5);
+    }
     drawRect(deskX, deskTopY, dSvgW, deskSurfT, fill || FILL_DESK, STROKE, 1.5);
     const dimOuterX = dSide === 'left' ? (deskX - 14) : (deskX + dSvgW + 14);
     if (hasDrawers) {
         const numDrawers = (desk.drawerCount != null) ? desk.drawerCount : (dWidth <= 80 ? 1 : 2);
-        const innerSvgW = floating ? dSvgW : (dSvgW - legT);
+        const innerSvgW = floating ? (dSvgW - 2 * legT) : (dSvgW - legT);
         const drawerSvgW = innerSvgW / numDrawers;
         const drawerSvgH = drawerH * sc;
         const drawerSvgY = deskTopY + deskSurfT;
-        const drawerStartX = floating ? deskX : (dSide === 'left' ? deskX : (deskX + legT));
+        const drawerStartX = floating ? (deskX + legT) : (dSide === 'left' ? deskX : (deskX + legT));
         for (let di = 0; di < numDrawers; di++) {
             const dx = drawerStartX + di * drawerSvgW;
             drawRect(dx + 1, drawerSvgY + 1, drawerSvgW - 2, drawerSvgH - 2, 'rgba(255,255,255,0.7)', STROKE_THIN || STROKE, 0.8);
@@ -175,17 +182,23 @@ function _bpDrawWritingDeskFrontParts(p, wd, ox, oy, dW, dH, sc, fill, STROKE, S
     const deskBotY = oy + dH;
     const deskTopY = oy;
     const FILL_WD = fill || '#e8f0fe';
-    const omitLeg = wd.omitLeg || null;
-    const hasLeftLeg = omitLeg !== 'left';
-    const hasRightLeg = omitLeg !== 'right';
+    const omitBoth = wd.omitLeg === 'both';
+    const cheeks = omitBoth && wd.hasDrawers !== false;
+    const hasLeftLeg = !omitBoth;
+    const hasRightLeg = !omitBoth;
+    const frameLeft = hasLeftLeg || cheeks;
+    const frameRight = hasRightLeg || cheeks;
     const drawRect = (x, y, w, h, f, s, sw) => p.push(`<rect x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" width="${(+w).toFixed(1)}" height="${(+h).toFixed(1)}" fill="${f}" stroke="${s}" stroke-width="${sw || 1.5}"/>`);
 
+    const drawerSvgH0 = drawerHcm * sc;
     if (hasLeftLeg) drawRect(ox, deskTopY + deskSurfT, legT, dH - deskSurfT, FILL_WD, STROKE, 1.5);
+    else if (cheeks) drawRect(ox, deskTopY + deskSurfT, legT, drawerSvgH0, FILL_WD, STROKE, 1.5);
     if (hasRightLeg) drawRect(ox + dW - legT, deskTopY + deskSurfT, legT, dH - deskSurfT, FILL_WD, STROKE, 1.5);
+    else if (cheeks) drawRect(ox + dW - legT, deskTopY + deskSurfT, legT, drawerSvgH0, FILL_WD, STROKE, 1.5);
     drawRect(ox, deskTopY, dW, deskSurfT, FILL_WD, STROKE, 1.5);
 
-    const innerLeft = hasLeftLeg ? (ox + legT) : ox;
-    const innerRight = hasRightLeg ? (ox + dW - legT) : (ox + dW);
+    const innerLeft = frameLeft ? (ox + legT) : ox;
+    const innerRight = frameRight ? (ox + dW - legT) : (ox + dW);
     const innerSvgW = Math.max(innerRight - innerLeft, 2);
     if (wd.hasDrawers !== false) {
         const numDrawers = wd.drawerCount != null ? wd.drawerCount : (dWidth <= 80 ? 1 : 2);
@@ -210,7 +223,7 @@ function _bpDrawWritingDeskFrontParts(p, wd, ox, oy, dW, dH, sc, fill, STROKE, S
     dimHFn(ox, ox + dW, deskBotY + 36, `${_bpMm(dWidth)}`);
     dimVLeftFn(ox - 14, deskTopY, deskBotY, `${_bpMm(dHeight)}`);
     if (innerSvgW > 20) {
-        const openCm = dWidth - (hasLeftLeg ? legTCm : 0) - (hasRightLeg ? legTCm : 0);
+        const openCm = dWidth - (frameLeft ? legTCm : 0) - (frameRight ? legTCm : 0);
         dimHFn(innerLeft, innerRight, deskBotY + 18, `${_bpMm(openCm)}`, false);
     }
     const midX = ox + dW / 2;
@@ -235,7 +248,11 @@ function _bpDrawWritingDeskSideParts(p, wd, ox, oy, dW, dH, sc, fill, STROKE, ST
     const drawRect = (x, y, w, h, f, s, sw) => p.push(`<rect x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" width="${(+w).toFixed(1)}" height="${(+h).toFixed(1)}" fill="${f}" stroke="${s}" stroke-width="${sw || 1.5}"/>`);
 
     drawRect(ox, deskTopY, dW, deskSurfT, FILL_WD, STROKE, 1.5);
-    drawRect(ox + dW - legT, deskTopY + deskSurfT, legT, dH - deskSurfT, FILL_WD, STROKE, 1.5);
+    if (!wd.floating) {
+        drawRect(ox + dW - legT, deskTopY + deskSurfT, legT, dH - deskSurfT, FILL_WD, STROKE, 1.5);
+    } else if (wd.hasDrawers !== false) {
+        drawRect(ox + dW - legT, deskTopY + deskSurfT, legT, drawerHcm * sc, FILL_WD, STROKE, 1.5);
+    }
     if (wd.hasDrawers !== false) {
         const drawerSvgH = drawerHcm * sc;
         const drawerSvgY = deskTopY + deskSurfT;
@@ -3280,8 +3297,9 @@ window._generateMultiViewBlueprintPages = function() {
                 const _legTCm = state.thickness || 1.7;
                 const _legTW = _legTCm * sc;
                 const _legTD = cD * sc;
-                if (_wdTV.omitLeg !== 'left') makeRect(p, wx(-cW/2), wz(0), _legTW, _legTD, '#cbd5e1', STROKE_THIN, 1);
-                if (_wdTV.omitLeg !== 'right') makeRect(p, wx(cW/2) - _legTW, wz(0), _legTW, _legTD, '#cbd5e1', STROKE_THIN, 1);
+                const _wdEnds = _wdTV.omitLeg !== 'both' || _wdTV.hasDrawers !== false;
+                if (_wdEnds && _wdTV.omitLeg !== 'left') makeRect(p, wx(-cW/2), wz(0), _legTW, _legTD, '#cbd5e1', STROKE_THIN, 1);
+                if (_wdEnds && _wdTV.omitLeg !== 'right') makeRect(p, wx(cW/2) - _legTW, wz(0), _legTW, _legTD, '#cbd5e1', STROKE_THIN, 1);
             }
             p.push(`<text x="${wx(0).toFixed(1)}" y="${(wz(cD)+13).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="13" fill="${STROKE}" opacity="0.6">משטח</text>`);
         } else {
