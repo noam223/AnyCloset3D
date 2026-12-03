@@ -8252,6 +8252,8 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         const cabinetW = state.width;
         const halfW = cabinetW / 2;
         const halfD = bodyD / 2;
+        const _kitSet = (typeof window._kitSettings === 'function') ? window._kitSettings() : null;
+        const kitSetback = Math.max(0, Math.min(bodyD / 3, (_kitSet && _kitSet.plinthSetback) || 0));
 
         if (!isBP) {
             // Leveling feet (black plastic) under each kitchen unit
@@ -8262,7 +8264,7 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
             const FOOT_BOT_R = 1.6;
             const insetX = 4;
             const insetZ = 4;
-            const footZs = [-halfD + insetZ, halfD - insetZ - kitPlinthT];
+            const footZs = [-halfD + insetZ, halfD - insetZ - kitPlinthT - kitSetback];
             const cols = state.columns || [];
             let xCursor = -halfW + t;
             const footXs = [];
@@ -8301,9 +8303,9 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         const _kitEndL = !!(_kitEndWing && _kitEndWing.kitEndPanelLeft);
         const _kitEndR = !!(_kitEndWing && _kitEndWing.kitEndPanelRight);
         _ppPartId = 'plinth_external';
-        createBoard(cabinetW, kitPlinthH, kitPlinthT, 0, kitPlinthH / 2, halfD - kitPlinthT / 2, _plinthPaintMat || matBody);
-        const sidePlinthD = Math.max(4, bodyD - kitPlinthT);
-        const sidePlinthZ = -kitPlinthT / 2;
+        createBoard(cabinetW, kitPlinthH, kitPlinthT, 0, kitPlinthH / 2, halfD - kitSetback - kitPlinthT / 2, _plinthPaintMat || matBody);
+        const sidePlinthD = Math.max(4, bodyD - kitSetback - kitPlinthT);
+        const sidePlinthZ = -halfD + sidePlinthD / 2;
         // A floor-length end panel closes that side, so no side kick return there
         if (!_kitEndL) createBoard(kitPlinthT, kitPlinthH, sidePlinthD, -halfW + kitPlinthT / 2, kitPlinthH / 2, sidePlinthZ);
         if (!_kitEndR) createBoard(kitPlinthT, kitPlinthH, sidePlinthD, halfW - kitPlinthT / 2, kitPlinthH / 2, sidePlinthZ);
@@ -11741,6 +11743,54 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
         // Kitchen: merge equal-height worktops into one continuous slab (faster + more realistic);
         // still span each unit's side walls via kitchen column gaps (2t).
         const _kitTops = (state.presetId === 'kitchen' && !_kitIsUpper);
+        // Kitchen worktop: thickness + front overhang past the door face (kitchenSettings)
+        const _kitWs = (_kitTops && typeof window._kitSettings === 'function') ? window._kitSettings() : null;
+        const _tpT = _kitWs ? _kitWs.worktopT : TOP_PANEL_T;
+        const _tpFront = (_kitWs && _kitWs.worktopOverhang != null && _kitWs.worktopOverhang >= 0)
+            ? (t + 0.1 + _kitWs.worktopOverhang) : 0;
+        const _tpD = bodyD + _tpFront;
+        const _tpZ = _tpFront / 2;
+        const _tpWing = _kitTops ? state.wings[state.activeWing] : null;
+        const _tpCornerAt = side => state.activeWing === 'center' && state.wings[side] &&
+            state.wings[side].kitchenCornerL && state.wings[side].wingPosition === 'full_corner';
+        // Worktop also covers a floor-length end panel at a free end of the run
+        const _tpExtL = (_tpWing && _tpWing.kitEndPanelLeft && !_tpCornerAt('left')) ? t : 0;
+        const _tpExtR = (_tpWing && _tpWing.kitEndPanelRight && !_tpCornerAt('right')) ? t : 0;
+        const _tpCutouts = (ci, relX) => {
+            const out = [];
+            if (!_kitTops) return out;
+            const sc = _wingCols[ci];
+            if (typeof window._kitchenColHasSink === 'function' && window._kitchenColHasSink(sc)) {
+                const sd = (window.KIT_APPLIANCE_TYPES && window.KIT_APPLIANCE_TYPES.sink) || { W: 56, D: 48 };
+                const cutD = Math.min(sd.D, bodyD - 4);
+                out.push({ x: relX, z: bodyD / 2 - cutD / 2 - 1 - _tpZ, w: Math.min(sd.W, sc.width - 2), d: cutD, kind: 'sink' });
+            }
+            if (sc.kitCooktop) {
+                const cd = window.KIT_COOKTOP || { W: 58, D: 51, cutW: 56, cutD: 49 };
+                out.push({ x: relX, z: bodyD / 2 - cd.D / 2 - 2 - _tpZ, w: Math.min(cd.cutW, sc.width - 4), d: Math.min(cd.cutD, bodyD - 6), kind: 'cooktop' });
+            }
+            return out;
+        };
+        const _tpDecor = (ci, topY) => {
+            const sc = _wingCols[ci];
+            if (!_kitTops || isBP || !sc.kitCooktop || typeof window._buildKitchenCooktop !== 'function') return;
+            const cd = window.KIT_COOKTOP || { W: 58, D: 51 };
+            const ck = window._buildKitchenCooktop(Math.min(cd.W, sc.width + 2 * t - 2));
+            ck.position.set(colLeftEdges[ci] + sc.width / 2, topY, bodyD / 2 - cd.D / 2 - 2);
+            _buildGroup.add(ck);
+        };
+        const _kitTopMatShared = (_kitTops && typeof window._kitchenCountertopMaterial === 'function')
+            ? window._kitchenCountertopMaterial(matTopPanel) : matTopPanel;
+        const _tpBacksplash = (leftX, rightX, topY) => {
+            if (!_kitWs || !_kitWs.backsplash) return;
+            let bh = _kitWs.backsplash;
+            if (bh === 'full') bh = (window.KIT_UPPER_Y || 145) - topY;
+            if (!(bh > 0.5)) return;
+            _ppPartId = 'kit_backsplash';
+            const bs = createBoard(rightX - leftX, bh, 1, (leftX + rightX) / 2, topY + bh / 2, -bodyD / 2 + 0.5, _kitTopMatShared);
+            _applyHorizBoardUV(bs, leftX, rightX - leftX, 1, state.width);
+            _ppPartId = '';
+        };
         let spanStart = -1;
         for (let c = 0; c <= _wingCols.length; c++) {
             const col = _wingCols[c];
@@ -11753,86 +11803,43 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                 const spanCols = _wingCols.slice(spanStart, spanEnd);
                 const spanH = spanCols[0].height;
                 const allSameH = spanCols.every(sc => Math.abs(sc.height - spanH) < 0.1);
-                const _kitTopMat = (_kitTops && typeof window._kitchenCountertopMaterial === 'function')
-                    ? window._kitchenCountertopMaterial(matTopPanel) : matTopPanel;
-
-                if (allSameH && spanCols.length > 1) {
-                    // One merged board spanning all columns in span
+                const _tpBoard = (c0, c1, topH) => {
                     // Kitchen: each unit owns both side walls → outer edges use full t
-                    const leftOffset = (_kitTops || spanStart === 0) ? t : t / 2;
-                    const lastColIdx = spanEnd - 1;
-                    const rightOffset = (_kitTops || lastColIdx === _wingCols.length - 1) ? t : t / 2;
-                    const panelLeftX = colLeftEdges[spanStart] - leftOffset;
-                    const panelRightX = colLeftEdges[lastColIdx] + _wingCols[lastColIdx].width + rightOffset;
+                    const leftOffset = (_kitTops || c0 === 0) ? t : t / 2;
+                    const rightOffset = (_kitTops || c1 === _wingCols.length - 1) ? t : t / 2;
+                    const panelLeftX = colLeftEdges[c0] - leftOffset - (c0 === 0 ? _tpExtL : 0);
+                    const panelRightX = colLeftEdges[c1] + _wingCols[c1].width + rightOffset
+                        + (c1 === _wingCols.length - 1 ? _tpExtR : 0);
                     const panelW = panelRightX - panelLeftX;
                     const panelCenterX = (panelLeftX + panelRightX) / 2;
-                    const panelY = spanH + TOP_PANEL_T / 2;
-                    _ppPartId = `top_panel_${spanStart}`;
-                    // Kitchen sink cutouts in the worktop
-                    const _sinkCutouts = [];
-                    if (_kitTops && typeof window._kitchenColHasSink === 'function') {
-                        const _sinkDims = (window.KIT_APPLIANCE_TYPES && window.KIT_APPLIANCE_TYPES.sink)
-                            ? window.KIT_APPLIANCE_TYPES.sink : { W: 56, D: 48 };
-                        for (let ci = spanStart; ci < spanEnd; ci++) {
-                            if (!window._kitchenColHasSink(_wingCols[ci])) continue;
-                            const colCx = colLeftEdges[ci] + _wingCols[ci].width / 2;
-                            const cutW = Math.min(_sinkDims.W, _wingCols[ci].width - 2);
-                            const cutD = Math.min(_sinkDims.D, bodyD - 4);
-                            const frontZ = bodyD / 2;
-                            const cutZ = frontZ - cutD / 2 - 1;
-                            _sinkCutouts.push({
-                                x: colCx - panelCenterX,
-                                z: cutZ,
-                                w: cutW,
-                                d: cutD
-                            });
-                        }
+                    _ppPartId = `top_panel_${c0}`;
+                    const cutouts = [];
+                    for (let ci = c0; ci <= c1; ci++) {
+                        _tpCutouts(ci, colLeftEdges[ci] + _wingCols[ci].width / 2 - panelCenterX)
+                            .forEach(cu => cutouts.push(cu));
                     }
-                    if (_sinkCutouts.length && typeof window._createKitchenWorktopWithCutouts === 'function') {
+                    if (cutouts.length && typeof window._createKitchenWorktopWithCutouts === 'function') {
                         const tpMesh = window._createKitchenWorktopWithCutouts(
-                            panelW, TOP_PANEL_T, bodyD, _kitTopMat, _sinkCutouts, activeEdgeMat
+                            panelW, _tpT, _tpD, _kitTopMatShared, cutouts, activeEdgeMat
                         );
-                        tpMesh.position.set(panelCenterX, spanH, 0);
+                        tpMesh.position.set(panelCenterX, topH, _tpZ);
+                        tpMesh.userData.kitWorktopCutouts = cutouts;
                         _buildGroup.add(tpMesh);
-                        if (typeof _ppRegisterMesh === 'function') _ppRegisterMesh(tpMesh, `top_panel_${spanStart}`);
+                        if (typeof _ppRegisterMesh === 'function') _ppRegisterMesh(tpMesh, `top_panel_${c0}`);
                     } else {
-                        const tpMesh = createBoard(panelW, TOP_PANEL_T, bodyD, panelCenterX, panelY, 0, _kitTopMat);
-                        _applyHorizBoardUV(tpMesh, panelLeftX, panelW, bodyD, state.width);
+                        const tpMesh = createBoard(panelW, _tpT, _tpD, panelCenterX, topH + _tpT / 2, _tpZ, _kitTopMatShared);
+                        _applyHorizBoardUV(tpMesh, panelLeftX, panelW, _tpD, state.width);
                     }
                     _ppPartId = '';
+                    for (let ci = c0; ci <= c1; ci++) _tpDecor(ci, topH + _tpT);
+                    if (topH < 100) _tpBacksplash(panelLeftX, panelRightX, topH + _tpT);
+                };
+
+                if (allSameH && spanCols.length > 1) {
+                    _tpBoard(spanStart, spanEnd - 1, spanH);
                 } else {
                     // Individual panel per column (mixed heights)
-                    for (let ci = spanStart; ci < spanEnd; ci++) {
-                        const sc = _wingCols[ci];
-                        const leftOffset = _kitTops ? t : (ci === 0 ? t : t / 2);
-                        const rightOffset = _kitTops ? t : (ci === _wingCols.length - 1 ? t : t / 2);
-                        const panelLeftX = colLeftEdges[ci] - leftOffset;
-                        const panelRightX = colLeftEdges[ci] + sc.width + rightOffset;
-                        const panelW = panelRightX - panelLeftX;
-                        const panelCenterX = (panelLeftX + panelRightX) / 2;
-                        const panelY = sc.height + TOP_PANEL_T / 2;
-                        _ppPartId = `top_panel_${ci}`;
-                        const _hasSink = _kitTops && typeof window._kitchenColHasSink === 'function'
-                            && window._kitchenColHasSink(sc);
-                        if (_hasSink && typeof window._createKitchenWorktopWithCutouts === 'function') {
-                            const _sinkDims = (window.KIT_APPLIANCE_TYPES && window.KIT_APPLIANCE_TYPES.sink)
-                                ? window.KIT_APPLIANCE_TYPES.sink : { W: 56, D: 48 };
-                            const cutW = Math.min(_sinkDims.W, sc.width - 2);
-                            const cutD = Math.min(_sinkDims.D, bodyD - 4);
-                            const cutZ = bodyD / 2 - cutD / 2 - 1;
-                            const tpMesh = window._createKitchenWorktopWithCutouts(
-                                panelW, TOP_PANEL_T, bodyD, _kitTopMat,
-                                [{ x: 0, z: cutZ, w: cutW, d: cutD }],
-                                activeEdgeMat
-                            );
-                            tpMesh.position.set(panelCenterX, sc.height, 0);
-                            _buildGroup.add(tpMesh);
-                        } else {
-                            const tpMesh = createBoard(panelW, TOP_PANEL_T, bodyD, panelCenterX, panelY, 0, _kitTopMat);
-                            _applyHorizBoardUV(tpMesh, panelLeftX, panelW, bodyD, state.width);
-                        }
-                        _ppPartId = '';
-                    }
+                    for (let ci = spanStart; ci < spanEnd; ci++) _tpBoard(ci, ci, _wingCols[ci].height);
                 }
                 spanStart = inSpan ? c : -1;
             }

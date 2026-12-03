@@ -5,6 +5,20 @@ const MAX_COL_WIDTH = 120;
 const MIN_COL_WIDTH = 1;
 const MIN_WARDROBE_WIDTH = 10;
 window.MIN_WARDROBE_WIDTH = MIN_WARDROBE_WIDTH;
+// Kitchen-wide worktop/plinth settings live on state.wings.center.kitchenSettings.
+// Missing keys fall back to the legacy look so older kitchen projects render unchanged.
+// worktopOverhang is measured past the door face; null = legacy worktop flush with the carcass.
+window.KIT_SETTINGS_LEGACY = { worktopT: 2.8, worktopOverhang: null, plinthSetback: 0, backsplash: 0 };
+window.KIT_SETTINGS_NEW = { worktopT: 2, worktopOverhang: 2, plinthSetback: 5, backsplash: 0 };
+window._kitSettings = function() {
+    const c = (typeof state !== 'undefined' && state.wings) ? state.wings.center : null;
+    const s = (c && c.kitchenSettings) || {};
+    const out = {};
+    Object.keys(window.KIT_SETTINGS_LEGACY).forEach(function(k) {
+        out[k] = (s[k] != null) ? s[k] : window.KIT_SETTINGS_LEGACY[k];
+    });
+    return out;
+};
 // Shelves may always touch each other (no minimum gap)
 let MIN_SHELF_GAP = 0;
 window.MIN_SHELF_GAP = MIN_SHELF_GAP;

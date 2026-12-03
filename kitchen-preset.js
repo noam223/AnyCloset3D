@@ -193,6 +193,66 @@ function _kitSyncEndPanelButtons() {
     });
 }
 
+/** New kitchens get professional worktop/plinth defaults; existing projects keep legacy values. */
+function _kitEnsureSettings() {
+    const c = state.wings && state.wings.center;
+    if (!c) return null;
+    if (!c.kitchenSettings) c.kitchenSettings = Object.assign({}, window.KIT_SETTINGS_NEW);
+    return c.kitchenSettings;
+}
+
+function _kitBaseWings() {
+    return Object.keys(state.wings || {}).filter(function(id) {
+        const w = state.wings[id];
+        return w && id.indexOf('upperUnit_') !== 0 && !w._isUpperUnit && w.kitchenRole !== 'upper';
+    }).map(function(id) { return state.wings[id]; });
+}
+
+/** Kitchen-wide setting: worktopT | worktopOverhang | backsplash | plinthSetback | plinthH */
+window._kitSetSetting = function(key, value) {
+    if (!window._isKitchenPreset || !window._isKitchenPreset()) return;
+    const ks = _kitEnsureSettings();
+    if (!ks) return;
+    const num = parseFloat(value);
+    if (key === 'plinthH') {
+        if (!(num > 0)) return;
+        _kitBaseWings().forEach(function(w) { w.plinthHeight = num; });
+        const aw = (typeof getWing === 'function') ? getWing() : null;
+        if (aw && aw.plinthHeight != null) state.plinthHeight = aw.plinthHeight;
+    } else if (key === 'backsplash') {
+        ks.backsplash = (value === 'full') ? 'full' : (num > 0 ? num : 0);
+    } else {
+        if (!isFinite(num)) return;
+        ks[key] = num;
+    }
+    _kitSyncSettingsUI();
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+};
+
+function _kitSyncSettingsUI() {
+    const ks = window._kitSettings();
+    const base = _kitBaseWings();
+    const vals = {
+        worktopT: ks.worktopT,
+        worktopOverhang: ks.worktopOverhang == null ? 'legacy' : ks.worktopOverhang,
+        backsplash: ks.backsplash || 0,
+        plinthSetback: ks.plinthSetback,
+        plinthH: base.length ? base[0].plinthHeight : KIT_PLINTH
+    };
+    document.querySelectorAll('select[data-kit-set]').forEach(function(sel) {
+        const v = String(vals[sel.getAttribute('data-kit-set')]);
+        if (!Array.from(sel.options).some(function(o) { return o.value === v; })) {
+            const o = document.createElement('option');
+            o.value = v;
+            o.textContent = v === 'legacy' ? 'צמוד לגוף' : v;
+            sel.appendChild(o);
+        }
+        sel.value = v;
+    });
+}
+
 /** Sidebar width <select> handler ("custom" prompts for a free width). */
 window._kitOnUnitWidthSelect = function(sel) {
     if (!sel) return;
@@ -541,6 +601,7 @@ window._configureKitchenCarcass = function(role, opts) {
     if (role !== 'upper') {
         cw.orderOpts = Object.assign({}, cw.orderOpts || {}, { levelingFeet: 'yes' });
         if (typeof window._syncOrderOptsUI === 'function') window._syncOrderOptsUI();
+        _kitEnsureSettings();
     }
 
     if (opts.host) {
@@ -1051,6 +1112,7 @@ function _updateKitchenSectionUI() {
     if (isKit) {
         _kitSyncAddButtonsLabel();
         _kitSyncEndPanelButtons();
+        _kitSyncSettingsUI();
     }
 
     const cw = _getKitWing();
@@ -1357,6 +1419,7 @@ function _kitMakeShowcaseCol(spec) {
     }
 
     if (spec.tall) _kitShapeTallUnit(col, spec.tall, unitW);
+    if (spec.cooktop) col.kitCooktop = true;
     return col;
 }
 
@@ -1660,6 +1723,7 @@ window.KITCHEN_UNIT_PRESETS = [
     { id: 'drawers2', label: '2 מגירות', icon: 'fa-solid fa-grip-lines', spec: { drawers: 2 } },
     { id: 'drawers', label: '3 מגירות', icon: 'fa-solid fa-bars', spec: { drawers: 3 } },
     { id: 'drawers4', label: '4 מגירות', icon: 'fa-solid fa-align-justify', spec: { drawers: 4 } },
+    { id: 'cooktop', label: 'מגירות + כיריים', icon: 'fa-solid fa-fire-burner', spec: { drawers: 3, cooktop: true } },
     { id: 'sink', label: 'כיור', icon: 'fa-solid fa-sink', spec: { appliance: 'sink', door: 'right' } },
     { id: 'dishwasher', label: 'מדיח בגוף', icon: 'fa-solid fa-plate-wheat', spec: { appliance: 'dishwasher' } },
     { id: 'dishwasherGap', label: 'נישת מדיח פתוחה (60)', icon: 'fa-solid fa-plate-wheat', spec: { appliance: 'dishwasher', kitUnitType: 'openGap', width: 60 } },

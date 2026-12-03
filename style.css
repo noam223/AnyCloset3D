@@ -3459,6 +3459,26 @@ body.dragging-v { cursor: ns-resize !important; }
     background: #0d9488;
     color: #fff;
 }
+.kit-settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 8px;
+    margin-top: 8px;
+}
+.kit-settings-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.72rem;
+    color: var(--text-light);
+}
+.kit-settings-grid select {
+    padding: 4px 6px;
+    border: 1px solid var(--border, #d1d5db);
+    border-radius: 6px;
+    font-size: 0.8rem;
+    background: #fff;
+}
 .kit-end-width-label {
     font-size: 0.72rem;
     font-weight: 700;

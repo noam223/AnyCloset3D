@@ -1599,6 +1599,36 @@ window._createKitchenWorktopWithCutouts = function(panelW, panelT, panelD, mat, 
     return mesh;
 };
 
+/** Built-in induction cooktop (glass) sitting on the worktop; cutout is cutW×cutD. */
+window.KIT_COOKTOP = { W: 58, D: 51, cutW: 56, cutD: 49 };
+window._buildKitchenCooktop = function(w) {
+    const T = window.KIT_COOKTOP;
+    const W = Math.max(30, w || T.W), D = T.D, glassT = 0.6;
+    const g = new THREE.Group();
+    g.name = 'kitchenCooktop';
+    const glass = new THREE.Mesh(
+        new THREE.BoxGeometry(W, glassT, D),
+        new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.12, metalness: 0.35 })
+    );
+    glass.position.y = glassT / 2;
+    g.add(glass);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x5b6168 });
+    const rings = [[-W / 4, -D / 4, 9], [W / 4, -D / 4, 7.5], [-W / 4, D / 4, 7.5], [W / 4, D / 4, 9]];
+    rings.forEach(function(r) {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(r[2] - 0.35, r[2], 40), ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(r[0], glassT + 0.02, r[1]);
+        g.add(ring);
+    });
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.4, 2.2), new THREE.MeshBasicMaterial({ color: 0x2a2e33 }));
+    panel.rotation.x = -Math.PI / 2;
+    panel.position.set(0, glassT + 0.02, D / 2 - 2.4);
+    g.add(panel);
+    g.userData.isKitchenAppliance = true;
+    g.userData.applianceType = 'cooktop';
+    return g;
+};
+
 window._kitchenApplianceProtrudes = kitchenApplianceProtrudes;
 window.addKitchenAppliancesToCell = addKitchenAppliancesToCell;
 })();

@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20260828delDate">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
-    <link rel="stylesheet" href="style.css?v=20261203kitT1">
+    <link rel="stylesheet" href="style.css?v=20261203kitW1">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -142,6 +142,13 @@
                 <span>פאנל צד:</span>
                 <button type="button" id="btn-kitchen-endpanel-left" class="kit-endpanel-btn" onclick="window._kitToggleEndPanel('left')" title="פאנל סיום בצבע החזית בקצה השמאלי של השורה הפעילה">שמאל</button>
                 <button type="button" id="btn-kitchen-endpanel-right" class="kit-endpanel-btn" onclick="window._kitToggleEndPanel('right')" title="פאנל סיום בצבע החזית בקצה הימני של השורה הפעילה">ימין</button>
+            </div>
+            <div class="kit-settings-grid">
+                <label>עובי משטח<select data-kit-set="worktopT" onchange="window._kitSetSetting('worktopT', this.value)"><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option><option value="4">4 ס"מ</option></select></label>
+                <label>בליטת משטח<select data-kit-set="worktopOverhang" onchange="window._kitSetSetting('worktopOverhang', this.value)"><option value="0">צמוד לדלת</option><option value="1">1 ס"מ</option><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option></select></label>
+                <label>חיפוי קיר<select data-kit-set="backsplash" onchange="window._kitSetSetting('backsplash', this.value)"><option value="0">ללא</option><option value="10">פס 10 ס"מ</option><option value="full">עד העליונים</option></select></label>
+                <label>גובה צוקל<select data-kit-set="plinthH" onchange="window._kitSetSetting('plinthH', this.value)"><option value="10">10 ס"מ</option><option value="12">12 ס"מ</option><option value="15">15 ס"מ</option></select></label>
+                <label>נסיגת צוקל<select data-kit-set="plinthSetback" onchange="window._kitSetSetting('plinthSetback', this.value)"><option value="0">ללא</option><option value="3">3 ס"מ</option><option value="5">5 ס"מ</option><option value="7">7 ס"מ</option></select></label>
             </div>
             <div style="font-size:0.72rem;color:var(--text-light);margin-top:6px;">יחידות: <strong id="kitchen-unit-count-header">3</strong> · עליונה / פינה / שורה נוספת ← הוספת יחידה למרחב</div>
             <div id="kitchen-l-hint" style="display:none;font-size:0.72rem;color:var(--accent);margin-top:6px;line-height:1.35;">פינת ר: בחרו זרוע בהדמיה ואז <strong>הוסף יחידה</strong>.</div>
@@ -2547,6 +2554,13 @@
                 <button type="button" id="mobile-btn-kitchen-endpanel-left" class="kit-endpanel-btn" onclick="window._kitToggleEndPanel('left')">שמאל</button>
                 <button type="button" id="mobile-btn-kitchen-endpanel-right" class="kit-endpanel-btn" onclick="window._kitToggleEndPanel('right')">ימין</button>
             </div>
+            <div class="kit-settings-grid">
+                <label>עובי משטח<select data-kit-set="worktopT" onchange="window._kitSetSetting('worktopT', this.value)"><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option><option value="4">4 ס"מ</option></select></label>
+                <label>בליטת משטח<select data-kit-set="worktopOverhang" onchange="window._kitSetSetting('worktopOverhang', this.value)"><option value="0">צמוד לדלת</option><option value="1">1 ס"מ</option><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option></select></label>
+                <label>חיפוי קיר<select data-kit-set="backsplash" onchange="window._kitSetSetting('backsplash', this.value)"><option value="0">ללא</option><option value="10">פס 10 ס"מ</option><option value="full">עד העליונים</option></select></label>
+                <label>גובה צוקל<select data-kit-set="plinthH" onchange="window._kitSetSetting('plinthH', this.value)"><option value="10">10 ס"מ</option><option value="12">12 ס"מ</option><option value="15">15 ס"מ</option></select></label>
+                <label>נסיגת צוקל<select data-kit-set="plinthSetback" onchange="window._kitSetSetting('plinthSetback', this.value)"><option value="0">ללא</option><option value="3">3 ס"מ</option><option value="5">5 ס"מ</option><option value="7">7 ס"מ</option></select></label>
+            </div>
         </div>
         <div id="mobile-space-cab-tabs" style="display:none;margin:0 0 14px;">
             <div class="space-cab-action-row">
@@ -3455,20 +3469,20 @@
 <script src="trial-watermark.js?v=20261008trial"></script>
 <script src="egger-colors.js?v=20261116eggerKeep1"></script>
 <script src="pricing-core.js?v=20261202slk1"></script>
-<script src="state.js?v=20261203kitT1"></script>
+<script src="state.js?v=20261203kitW1"></script>
 <script src="stock-materials.js?v=20261202slk1"></script>
 <script src="quick-calc.js?v=20261124hideCost1"></script>
 <script src="bathroom-preset.js?v=20261008types"></script>
-<script src="kitchen-preset.js?v=20261203kitT2"></script>
+<script src="kitchen-preset.js?v=20261203kitW1"></script>
 <script src="writing-desk-preset.js?v=20261203deskSpace1"></script>
 <script src="floating-shelf-preset.js?v=20261124fs1"></script>
 <script src="corner-unit-preset.js?v=20261124spaceApp1"></script>
-<script src="engine-appliances.js?v=20261127robotVacFloor1"></script>
+<script src="engine-appliances.js?v=20261203kitW1"></script>
 <script src="space-appliance-preset.js?v=20261124spaceProp1"></script>
 <script src="front-design.js?v=20261202caps2"></script>
-<script src="engine-core.js?v=20261203kitT1"></script>
+<script src="engine-core.js?v=20261203kitW1"></script>
 <script src="engine-corners.js?v=20261130edgeBevel2"></script>
-<script src="kitchen-corner.js?v=20261202kitCornerHover1"></script>
+<script src="kitchen-corner.js?v=20261203kitW1"></script>
 <script src="engine-blueprint.js?v=20261203sideDeskFloat2"></script>
 <script src="engine-room-plan.js?v=20261130room3dEdit1"></script>
 <script src="tambour-color-picker.js?v=20261127tambourRecent1"></script>

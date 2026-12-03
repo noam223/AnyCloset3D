@@ -78,6 +78,10 @@
         const frontD = Math.min(bodyD, cd - 2 * t);
         const wingD = Math.min(wingData.depth || 56, cw - 2 * t);
         const sign = (side === 'right') ? 1 : -1;
+        const ks = (typeof window._kitSettings === 'function') ? window._kitSettings() : null;
+        const WT = ks ? ks.worktopT : KC_WORKTOP_T;
+        const ovF = (ks && ks.worktopOverhang != null && ks.worktopOverhang >= 0) ? (t + 0.1 + ks.worktopOverhang) : 0;
+        const S = Math.max(0, (ks && ks.plinthSetback) || 0);
         // Absolute origin (G-leg tip corners) or classic center-edge placement
         const originX = (opts.originX != null)
             ? opts.originX
@@ -90,7 +94,7 @@
         if (isBP) {
             const bpMat = new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
             const bpEdge = new THREE.LineBasicMaterial({ color: 0x000000 });
-            const hh = H + KC_WORKTOP_T;
+            const hh = H + WT;
             const geo = new THREE.PlaneGeometry(cw, hh);
             const mesh = new THREE.Mesh(geo, bpMat);
             mesh.position.set(originX - sign * cw / 2, hh / 2, opts.offsetZ || 0);
@@ -156,17 +160,18 @@
             const ins = 4;
             [
                 [ins, ins], [wingD, ins], [cw - ins, ins],
-                [cw - ins, frontD - kT - ins], [wingD - kT - ins, frontD - kT - ins],
-                [ins, cd - kT - ins], [wingD - kT - ins, cd - kT - ins]
+                [cw - ins, frontD - S - kT - ins], [wingD - S - kT - ins, frontD - S - kT - ins],
+                [ins, cd - kT - ins], [wingD - S - kT - ins, cd - kT - ins]
             ].forEach(function(p) {
                 const foot = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, P, 12), footMat);
                 foot.position.set(X(p[0]), P / 2, p[1]);
                 g.add(foot);
             });
-            box(wingD - kT, cw, 0, P, frontD - kT, frontD, matBody, 'plinth_external');
-            box(wingD - kT, wingD, 0, P, frontD, cd, matBody, 'plinth_external');
-            box(cw - kT, cw, 0, P, 0, frontD - kT, matBody, 'plinth_external');
-            box(0, wingD - kT, 0, P, cd - kT, cd, matBody, 'plinth_external');
+            // Kick boards are recessed S behind the door line on both open faces
+            box(wingD - S - kT, cw, 0, P, frontD - S - kT, frontD - S, matBody, 'plinth_external');
+            box(wingD - S - kT, wingD - S, 0, P, frontD - S, cd, matBody, 'plinth_external');
+            box(cw - kT, cw, 0, P, 0, frontD - S - kT, matBody, 'plinth_external');
+            box(0, wingD - S - kT, 0, P, cd - kT, cd, matBody, 'plinth_external');
         }
 
         // ---- Carcass: walls run full height, floor/top/shelves sit between them ----
@@ -195,7 +200,14 @@
         shelvesY.forEach(sy => lBoard(shelfR, sy - t / 2, sy + t / 2, matInt, 'shelf'));
 
         // ---- Continuous L worktop on top of the carcass ----
-        lBoard({ a0: 0, a1: cw, aIn: wingD, z0: 0, zF: frontD, z1: cd }, H, H + KC_WORKTOP_T, matTop, 'worktop');
+        lBoard({ a0: 0, a1: cw, aIn: wingD + ovF, z0: 0, zF: frontD + ovF, z1: cd }, H, H + WT, matTop, 'worktop');
+        if (ks && ks.backsplash) {
+            const bh = (ks.backsplash === 'full') ? ((window.KIT_UPPER_Y || 145) - (H + WT)) : ks.backsplash;
+            if (bh > 0.5) {
+                box(0, cw, H + WT, H + WT + bh, 0, 1, matTop, 'backsplash');
+                box(0, 1, H + WT, H + WT + bh, 1, cd, matTop, 'backsplash');
+            }
+        }
 
         // ---- Doors: one leaf per opening, full carcass height, when any compartment has a door ----
         const comps = fc.compartments || [];
