@@ -11809,7 +11809,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
             if (!(bh > 0.5)) return;
             _ppPartId = 'kit_backsplash';
             const bs = createBoard(rightX - leftX, bh, 1, (leftX + rightX) / 2, topY + bh / 2, -bodyD / 2 + 0.5, _kitTopMatShared);
-            _applyHorizBoardUV(bs, leftX, rightX - leftX, 1, state.width);
+            if (!(window._kitWorktopUV && window._kitWorktopUV(bs))) _applyHorizBoardUV(bs, leftX, rightX - leftX, 1, state.width);
             if (bs) bs.userData.cncSkip = 'kitWorktop';
             _ppPartId = '';
         };
@@ -11846,11 +11846,14 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             panelW, _tpT, _tpD, _kitTopMatShared, cutouts, activeEdgeMat
                         );
                         tpMesh.position.set(panelCenterX, topH, _tpZ);
+                        if (window._kitWorktopUV) window._kitWorktopUV(tpMesh);
                         _buildGroup.add(tpMesh);
                         if (typeof _ppRegisterMesh === 'function') _ppRegisterMesh(tpMesh, `top_panel_${c0}`);
                     } else {
                         tpMesh = createBoard(panelW, _tpT, _tpD, panelCenterX, topH + _tpT / 2, _tpZ, _kitTopMatShared);
-                        _applyHorizBoardUV(tpMesh, panelLeftX, panelW, _tpD, state.width);
+                        if (!(window._kitWorktopUV && window._kitWorktopUV(tpMesh))) {
+                            _applyHorizBoardUV(tpMesh, panelLeftX, panelW, _tpD, state.width);
+                        }
                     }
                     // Kitchen worktops come from the stone supplier, not the board cut list
                     if (_kitTops && tpMesh) {

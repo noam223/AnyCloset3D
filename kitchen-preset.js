@@ -18,20 +18,21 @@ window.KIT_PRICE_PER_METER = KIT_PRICE_PER_METER;
 
 /**
  * Leading stone / porcelain / quartz countertop brands commonly sold in Israel (UI examples).
- * texture = stone-like preview map shown on the worktop (local egger samples); colorHex soft-tints the map.
+ * texture = seamless stone slab map; one image covers KIT_STONE_SLAB_CM of real worktop.
  */
 window.KITCHEN_COUNTERTOP_BRANDS = [
-    { id: 'caesarstone', label: 'אבן קיסר', kind: 'קוורץ', colorHex: 0xe8e6e1, texture: 'textures/egger/F426.jpg' },
-    { id: 'silestone', label: 'Silestone', kind: 'קוורץ', colorHex: 0xf2efe8, texture: 'textures/egger/F425.jpg' },
-    { id: 'dekton', label: 'Dekton', kind: 'פורצלן', colorHex: 0xc8cbcf, texture: 'textures/egger/F433.jpg' },
-    { id: 'neolith', label: 'Neolith', kind: 'פורצלן', colorHex: 0xf5f5f3, texture: 'textures/egger/F381.jpg' },
-    { id: 'laminam', label: 'Laminam', kind: 'פורצלן', colorHex: 0xebe4d8, texture: 'textures/egger/F275.jpg' },
-    { id: 'infinity', label: 'Infinity', kind: 'פורצלן', colorHex: 0xdde1e5, texture: 'textures/egger/F424.jpg' },
-    { id: 'sensa', label: 'Sensa', kind: 'שיש טבעי', colorHex: 0xd4c4a8, texture: 'textures/egger/F186.jpg' },
-    { id: 'corian', label: 'Corian', kind: 'אקריל', colorHex: 0xf7f7f5, texture: 'textures/egger/W980.jpg' },
-    { id: 'compac', label: 'Compac', kind: 'קוורץ', colorHex: 0xefe8dc, texture: 'textures/egger/F160.jpg' },
-    { id: 'technistone', label: 'Technistone', kind: 'קוורץ', colorHex: 0xd5d2cc, texture: 'textures/egger/F638.jpg' }
+    { id: 'caesarstone', label: 'אבן קיסר', kind: 'קוורץ', colorHex: 0xe8e6e1, texture: 'textures/countertops/calacatta_quartz.jpg' },
+    { id: 'silestone', label: 'Silestone', kind: 'קוורץ', colorHex: 0xf2efe8, texture: 'textures/countertops/warm_white_quartz.jpg' },
+    { id: 'dekton', label: 'Dekton', kind: 'פורצלן', colorHex: 0xc8cbcf, texture: 'textures/countertops/grey_porcelain.jpg' },
+    { id: 'neolith', label: 'Neolith', kind: 'פורצלן', colorHex: 0xf5f5f3, texture: 'textures/countertops/statuario_marble.jpg' },
+    { id: 'laminam', label: 'Laminam', kind: 'פורצלן', colorHex: 0xebe4d8, texture: 'textures/countertops/travertine_beige.jpg' },
+    { id: 'infinity', label: 'Infinity', kind: 'פורצלן', colorHex: 0xdde1e5, texture: 'textures/countertops/grey_marble.jpg' },
+    { id: 'sensa', label: 'Sensa', kind: 'שיש טבעי', colorHex: 0xd4c4a8, texture: 'textures/countertops/beige_granite.jpg' },
+    { id: 'corian', label: 'Corian', kind: 'אקריל', colorHex: 0xf7f7f5, texture: 'textures/countertops/solid_white.jpg' },
+    { id: 'compac', label: 'Compac', kind: 'קוורץ', colorHex: 0xefe8dc, texture: 'textures/countertops/cream_quartz.jpg' },
+    { id: 'technistone', label: 'Technistone', kind: 'קוורץ', colorHex: 0xd5d2cc, texture: 'textures/countertops/grey_speckle_quartz.jpg' }
 ];
+window.KIT_STONE_SLAB_CM = { w: 300, d: 150 };
 // Back-compat alias if anything still reads the old name
 window.KITCHEN_BRAND_EXAMPLES = window.KITCHEN_COUNTERTOP_BRANDS;
 
@@ -1292,10 +1293,13 @@ window._kitchenBrandTexture = function(brand) {
     if (hit && hit.loading) return null;
     window._kitCtTexCache[key] = { loading: true, map: null };
     const loader = new THREE.TextureLoader();
-    loader.load(brand.texture + (brand.texture.indexOf('?') >= 0 ? '' : '?v=20261116ct'), function(tex) {
+    loader.load(brand.texture + (brand.texture.indexOf('?') >= 0 ? '' : '?v=20261204stone1'), function(tex) {
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(2.2, 2.2);
+        tex.repeat.set(1, 1);
+        if (window.renderer && window.renderer.capabilities) {
+            tex.anisotropy = window.renderer.capabilities.getMaxAnisotropy();
+        }
         if (tex.colorSpace !== undefined && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
         else if (tex.encoding !== undefined && THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
         window._kitCtTexCache[key] = { loading: false, map: tex };
@@ -1318,19 +1322,14 @@ window._kitchenCountertopMaterial = function(fallbackMat) {
     const key = brand.id + '-' + brand.colorHex + (map ? '-tex' : '-solid');
     if (!window._kitCtMatCache[key]) {
         const mat = new THREE.MeshStandardMaterial({
-            // Keep a light tint over the texture so brands stay distinct
             color: map ? 0xffffff : brand.colorHex,
             map: map || null,
-            roughness: brand.kind === 'פורצלן' ? 0.28 : (brand.kind === 'שיש טבעי' ? 0.5 : 0.38),
-            metalness: brand.kind === 'פורצלן' ? 0.08 : 0.03,
+            roughness: brand.kind === 'פורצלן' ? 0.3 : (brand.kind === 'שיש טבעי' ? 0.45 : (brand.kind === 'אקריל' ? 0.5 : 0.34)),
+            metalness: 0.02,
             envMap: window._studioEnvMap || null,
-            envMapIntensity: brand.kind === 'פורצלן' ? 0.55 : 0.25
+            envMapIntensity: brand.kind === 'אקריל' ? 0.2 : 0.45
         });
-        if (map && brand.colorHex != null) {
-            // Soft brand tint without killing the texture detail
-            mat.color.setHex(brand.colorHex);
-            mat.color.lerp(new THREE.Color(0xffffff), 0.55);
-        }
+        mat.userData.kitStone = true;
         window._kitCtMatCache[key] = mat;
     } else {
         const mat = window._kitCtMatCache[key];
@@ -1344,6 +1343,36 @@ window._kitchenCountertopMaterial = function(fallbackMat) {
         }
     }
     return window._kitCtMatCache[key];
+};
+
+/**
+ * Real-size planar UVs for stone worktops: every face is projected in centimetres
+ * onto one KIT_STONE_SLAB_CM slab, so adjacent worktop pieces continue the same
+ * pattern instead of restarting the texture per board.
+ */
+window._kitWorktopUV = function(mesh) {
+    if (!mesh || !mesh.geometry || !mesh.material || !mesh.material.userData || !mesh.material.userData.kitStone) return false;
+    const geo = mesh.geometry;
+    const pos = geo.attributes.position;
+    if (!pos) return false;
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    const nrm = geo.attributes.normal;
+    let uv = geo.attributes.uv;
+    if (!uv || uv.count !== pos.count) {
+        uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+        geo.setAttribute('uv', uv);
+    }
+    const slab = window.KIT_STONE_SLAB_CM || { w: 300, d: 150 };
+    const ox = mesh.position.x, oy = mesh.position.y, oz = mesh.position.z;
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i) + ox, y = pos.getY(i) + oy, z = pos.getZ(i) + oz;
+        const ax = Math.abs(nrm.getX(i)), ay = Math.abs(nrm.getY(i)), az = Math.abs(nrm.getZ(i));
+        if (ay >= ax && ay >= az) uv.setXY(i, x / slab.w, -z / slab.d);
+        else if (az >= ax) uv.setXY(i, x / slab.w, y / slab.d);
+        else uv.setXY(i, z / slab.w, y / slab.d);
+    }
+    uv.needsUpdate = true;
+    return true;
 };
 
 // Kitchen mode: grow/shrink width instead of equal redistribute
