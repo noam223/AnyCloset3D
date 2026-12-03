@@ -2051,7 +2051,7 @@ function fill(cfg) {
     _set('c9LegsSurcharge',     _num(ex.c9LegsSurcharge, dx.c9LegsSurcharge != null ? dx.c9LegsSurcharge : 250));
     _set('topPanelPerCm',       _num(ex.topPanelPerCm, dx.topPanelPerCm != null ? dx.topPanelPerCm : 8));
     _set('closuresCustomer',    _num(ex.closuresCustomer, dx.closuresCustomer != null ? dx.closuresCustomer : 750));
-    _set('closuresInstall',     _num(ex.closuresInstall, dx.closuresInstall != null ? dx.closuresInstall : 300));
+    _set('closuresInstall',     _num(ex.closuresInstall, dx.closuresInstall != null ? dx.closuresInstall : 500));
     _set('backPanelClearanceCost', _num(ex.backPanelClearanceCost, dx.backPanelClearanceCost != null ? dx.backPanelClearanceCost : 350));
 
     updatePreview();
