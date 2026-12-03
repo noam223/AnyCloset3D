@@ -985,36 +985,15 @@ function _updateProjectCardThumb(projectId, dataUrl) {
 }
 
 async function _startMissingThumbnailBackfill() {
-    if (_thumbBackfillQueue) return;
-    var missingIds = [];
-    try { missingIds = await Projects.missingThumbnailIds(); } catch (e) { return; }
-    if (_thumbBackfillQueue) return;
-    var missing = _projects.filter(function(p) { return missingIds.indexOf(p.id) !== -1; });
-    if (!missing.length) return;
-
-    _thumbBackfillQueue = missing.slice();
-    if (!_thumbBackfillIframe) {
-        _thumbBackfillIframe = document.createElement('iframe');
-        _thumbBackfillIframe.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;border:0;';
-        _thumbBackfillIframe.setAttribute('aria-hidden', 'true');
-        document.body.appendChild(_thumbBackfillIframe);
+    // Disabled: spawning hidden index.html (Three.js/WebGL) iframes on projects.html
+    // freezes desktop browsers and OOM-crashes iOS WebKit ("אירעה בעיה חוזרת").
+    // Thumbnails are generated and saved when projects are saved in the editor.
+    if (_thumbBackfillIframe) {
+        try { _thumbBackfillIframe.src = 'about:blank'; _thumbBackfillIframe.remove(); } catch (e) {}
+        _thumbBackfillIframe = null;
     }
-
-    if (!window._thumbBackfillListener) {
-        window._thumbBackfillListener = true;
-        window.addEventListener('message', function(e) {
-            if (!e.data || e.data.type !== 'project-thumbnail') return;
-            var id = e.data.id;
-            var thumb = e.data.thumbnail;
-            var proj = _projects.find(function(x) { return x.id === id; });
-            if (proj) proj.thumbnail = thumb;
-            _updateProjectCardThumb(id, thumb);
-            clearTimeout(_thumbBackfillTimer);
-            _processNextThumbnailBackfill();
-        });
-    }
-
-    _processNextThumbnailBackfill();
+    _thumbBackfillQueue = null;
+    return;
 }
 
 function _processNextThumbnailBackfill() {
