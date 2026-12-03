@@ -60,6 +60,12 @@ function _getKitWing() {
  * selection indices and sidebar all point at the same wing.
  */
 function _kitResolveActiveWing() {
+    // Editing a wall row: unit add / remove / resize act on that row, which then stops following its base
+    const uuKey = state && state._activeUpperUnit;
+    if (uuKey && state.wings && state.wings[uuKey]) {
+        state.wings[uuKey].kitFollow = false;
+        return state.wings[uuKey];
+    }
     const target = _getKitWing();
     if (!target || !state || !state.wings || state._activeUpperUnit) return target;
     if (state.wings[state.activeWing] === target) return target;
@@ -201,6 +207,14 @@ function _kitEnsureSettings() {
     return c.kitchenSettings;
 }
 
+/** Like _kitEnsureSettings, but an older kitchen keeps rendering exactly as before (legacy values). */
+function _kitEnsureSettingsKeep() {
+    const c = state.wings && state.wings.center;
+    if (!c) return null;
+    if (!c.kitchenSettings) c.kitchenSettings = Object.assign({}, window.KIT_SETTINGS_LEGACY);
+    return c.kitchenSettings;
+}
+
 function _kitBaseWings() {
     return Object.keys(state.wings || {}).filter(function(id) {
         const w = state.wings[id];
@@ -239,7 +253,8 @@ function _kitSyncSettingsUI() {
         worktopOverhang: ks.worktopOverhang == null ? 'legacy' : ks.worktopOverhang,
         backsplash: ks.backsplash || 0,
         plinthSetback: ks.plinthSetback,
-        plinthH: base.length ? base[0].plinthHeight : KIT_PLINTH
+        plinthH: base.length ? base[0].plinthHeight : KIT_PLINTH,
+        upperH: ks.upperH || KIT_UPPER_H
     };
     document.querySelectorAll('select[data-kit-set]').forEach(function(sel) {
         const v = String(vals[sel.getAttribute('data-kit-set')]);
@@ -420,7 +435,7 @@ function _makeKitchenCornerArm(side, opts) {
     w.wingPosition = 'full_corner';
     w.fullCorner = {
         size: 90,
-        shelves: 2,
+        shelves: 1,
         shelvesY: [],
         compartments: []
     };
@@ -1113,6 +1128,7 @@ function _updateKitchenSectionUI() {
         _kitSyncAddButtonsLabel();
         _kitSyncEndPanelButtons();
         _kitSyncSettingsUI();
+        _kitSyncUpperUI();
     }
 
     const cw = _getKitWing();
@@ -1424,11 +1440,10 @@ function _kitMakeShowcaseCol(spec) {
 }
 
 /** Floor-to-upper-line tall unit: pantry (shelves, 2 door pairs) or oven housing. */
-const KIT_TALL_H = KIT_UPPER_Y + KIT_UPPER_H;
 function _kitShapeTallUnit(col, kind, unitW) {
     const t = _kitThickness();
     const doorType = unitW >= 80 ? 'double' : 'left';
-    col.height = KIT_TALL_H;
+    col.height = KIT_UPPER_Y + _kitUpperH();
     col.topPanel = false;
     col.kitTall = kind;
     if (kind === 'oven') {
@@ -1458,14 +1473,81 @@ function _kitShapeTallUnit(col, kind, unitW) {
     ];
 }
 
-/** Kitchen wall cabinets above a base/corner arm. */
-function _kitAttachShowcaseUpper(parentId) {
-    const parent = state.wings && state.wings[parentId];
-    if (!parent || !parent.columns || !parent.columns.length) return null;
-    const key = 'upperUnit_' + parentId;
-    const gap = Math.max(20, KIT_UPPER_Y - (parent.globalHeight || KIT_HEIGHT));
+// ---- Kitchen wall cabinets (one upperUnit_<arm> row per base arm + the L corner above the ר) ----
+
+window.KIT_UPPER_HEIGHTS = [60, 70, 80, 90];
+
+function _kitUpperH() {
+    const ks = window._kitSettings ? window._kitSettings() : null;
+    return (ks && ks.upperH) || KIT_UPPER_H;
+}
+
+/** Base bay that rises into the wall-cabinet zone (fridge, pantry, oven tower) — no wall cabinet above it. */
+function _kitIsTallBase(pc, parent) {
+    if (!pc) return false;
+    const gh = (parent && parent.globalHeight) || KIT_HEIGHT;
+    if (pc._kitFridgePrev || pc.kitTall || (pc.height || gh) > gh + 20) return true;
+    return (pc.compartments || []).some(function(c) {
+        return c && Array.isArray(c.appliances) && c.appliances.indexOf('fridge') >= 0;
+    });
+}
+
+function _kitUpperColSig(pc, parent) {
+    return Math.round(((pc && pc.width) || KIT_UNIT_W) * 10) + (_kitIsTallBase(pc, parent) ? 'T' : '') +
+        (pc && pc.kitUnitType === 'filler' ? 'F' : '');
+}
+
+function _kitUpperShelfCount(h) {
+    return h >= 80 ? 2 : 1;
+}
+
+/** One wall cabinet bay; keeps the user's shelves/doors from `prev` when its size still fits. */
+function _kitMakeUpperCol(uu, width, H, kind, idx, prev) {
+    const col = typeof _blankColumn === 'function'
+        ? _blankColumn(width, null)
+        : { type: 'normal', width: width, height: H, shelves: 0, splitY: null, shelvesY: [], compartments: [], doors: [] };
+    col.width = width;
+    col.height = H;
+    col.topPanel = false;
+    col.sinkPanel = false;
+    col.noPlinth = true;
+    col.spaceBottomPanel = true;
+    col.floorOffset = 0;
+    col.splitY = null;
+    if (kind === 'gap' || kind === 'filler') {
+        // Open slot above a tall bay / filler strip: keeps the row aligned with the base seams
+        col.kitUnitType = kind === 'gap' ? 'openGap' : 'filler';
+        col.shelves = 0;
+        col.shelvesY = [];
+        col.compartments = [{ type: 'empty' }];
+        col.doors = [];
+        return col;
+    }
+    const reuse = prev && !prev.kitUnitType && Math.abs((prev.height || 0) - H) < 0.5 &&
+        Math.abs((prev.width || 0) - width) < 0.5;
+    if (reuse) {
+        ['shelves', 'shelvesY', 'compartments', 'doors', 'leds'].forEach(function(f) {
+            if (prev[f] !== undefined) col[f] = JSON.parse(JSON.stringify(prev[f]));
+        });
+        return col;
+    }
+    col.shelves = _kitUpperShelfCount(H);
+    col.shelvesY = [];
+    if (typeof _distributeShelves === 'function') _distributeShelves(col, uu);
+    const rows = (col.shelvesY || []).length + 1;
+    col.compartments = [];
+    for (let i = 0; i < rows; i++) col.compartments.push({ type: 'empty' });
+    col.doors = [{
+        startRow: 0,
+        endRow: rows - 1,
+        type: width >= 80 ? 'double' : ((idx % 2) ? 'left' : 'right')
+    }];
+    return col;
+}
+
+function _kitNewUpperWing(parent, parentId) {
     const uu = typeof createWingData === 'function' ? createWingData() : {};
-    uu.globalHeight = KIT_UPPER_H;
+    uu.globalHeight = _kitUpperH();
     uu.depth = KIT_UPPER_D;
     uu.thickness = parent.thickness || _kitThickness();
     uu.plinthHeight = 0;
@@ -1476,52 +1558,261 @@ function _kitAttachShowcaseUpper(parentId) {
     uu.hasDoors = true;
     uu.wingPosition = 'front';
     uu._isUpperUnit = true;
-    uu._upperGap = gap;
     uu._upperOffsetX = 0;
     uu._parentWingId = parentId;
+    uu.kitFollow = true;
     uu.slidingDoor = { enabled: false };
     ['materialBody', 'materialInternal', 'materialExternal', 'materialOpenCell', 'materialBack',
         'handleType', 'handleStyle', 'handleVariant', 'ridingColor'
     ].forEach(function(f) {
         if (parent[f] !== undefined) uu[f] = JSON.parse(JSON.stringify(parent[f]));
     });
-    const cols = [];
-    parent.columns.forEach(function(pc, i) {
-        const col = typeof _blankColumn === 'function'
-            ? _blankColumn(KIT_UNIT_W, null)
-            : {
-                type: 'normal', width: KIT_UNIT_W, height: KIT_UPPER_H,
-                shelves: 1, splitY: null, shelvesY: [], compartments: [], doors: []
-            };
-        col.width = KIT_UNIT_W;
-        col.height = KIT_UPPER_H;
-        col.topPanel = false;
-        col.noPlinth = true;
-        col.spaceBottomPanel = true;
-        col.floorOffset = 0;
-        if (typeof distributeShelves === 'function') distributeShelves(col);
-        if (!col.compartments || !col.compartments.length) {
-            col.compartments = [{ type: 'empty' }];
-        }
-        // No upper bay above the fridge tower
-        const isFridge = !!(pc && (pc._kitFridgePrev || (pc.height || 0) > (parent.globalHeight || KIT_HEIGHT) + 20));
-        if (!isFridge) {
-            col.doors = [{
-                startRow: 0,
-                endRow: Math.max(0, col.compartments.length - 1),
-                type: (i % 2) ? 'left' : 'right'
-            }];
-        } else {
-            col.doors = [];
-            // Keep open carcass above fridge so width still matches the run
-            col.compartments.forEach(function(c) { if (c) c.type = 'empty'; });
-        }
-        cols.push(col);
-    });
-    uu.columns = cols;
-    uu.width = window._kitchenWidthFromColumns(cols, uu.thickness);
-    state.wings[key] = uu;
     return uu;
+}
+
+/**
+ * Create or re-fit the wall cabinet row of a base arm so every bay sits exactly over its base bay
+ * (same widths and seams, open slot above tall units, bottom on the KIT_UPPER_Y line, flush with the wall).
+ */
+window._kitSyncUpperRow = function(parentId, opts) {
+    opts = opts || {};
+    const parent = state.wings && state.wings[parentId];
+    if (!parent || parent._isUpperUnit || !parent.columns || !parent.columns.length) return null;
+    const key = 'upperUnit_' + parentId;
+    let uu = state.wings[key];
+    if (!uu) {
+        if (!opts.create) return null;
+        uu = _kitNewUpperWing(parent, parentId);
+        state.wings[key] = uu;
+    }
+    const H = opts.height || _kitUpperH();
+    const prevCols = uu.columns || [];
+    uu.globalHeight = H;
+    uu.thickness = parent.thickness || uu.thickness || _kitThickness();
+    uu._upperGap = Math.max(20, KIT_UPPER_Y - (parent.globalHeight || KIT_HEIGHT));
+    uu.columns = parent.columns.map(function(pc, i) {
+        const kind = _kitIsTallBase(pc, parent) ? 'gap' : (pc && pc.kitUnitType === 'filler' ? 'filler' : 'unit');
+        return _kitMakeUpperCol(uu, (pc && pc.width) || KIT_UNIT_W, H, kind, i, prevCols[i]);
+    });
+    uu.width = window._kitchenWidthFromColumns(uu.columns, uu.thickness);
+    uu._kitFollowSig = parent.columns.map(function(pc) { return _kitUpperColSig(pc, parent); }).join('|') + '@' + H;
+    return uu;
+};
+
+/** Called at the start of every build: rows that still follow their base arm re-fit to it. */
+window._kitSyncFollowingUppers = function() {
+    if (!state || state.presetId !== 'kitchen' || !state.wings) return;
+    window._kitMigrateUppers();
+    // Wall cabinets are a kitchen-wide choice: an arm that gains units gets its row too
+    if (window._kitHasAnyUpper()) {
+        _kitUpperParentIds().forEach(function(id) {
+            if (!state.wings['upperUnit_' + id]) window._kitSyncUpperRow(id, { create: true });
+        });
+    }
+    Object.keys(state.wings).forEach(function(k) {
+        if (k.indexOf('upperUnit_') !== 0) return;
+        const uu = state.wings[k];
+        if (!uu || !uu._isUpperUnit || uu.kitFollow === false) return;
+        const parentId = uu._parentWingId || k.replace(/^upperUnit_/, '');
+        const parent = state.wings[parentId];
+        if (!parent || !parent.columns || !parent.columns.length) {
+            // Base arm emptied — its wall row has nothing to hang over
+            if (state._activeUpperUnit === k) {
+                state._activeUpperUnit = null;
+                state._activeUpperUnitParent = null;
+            }
+            delete state.wings[k];
+            return;
+        }
+        const H = _kitUpperH();
+        const sig = parent.columns.map(function(pc) { return _kitUpperColSig(pc, parent); }).join('|') + '@' + H;
+        if (uu._kitFollowSig !== sig) {
+            window._kitSyncUpperRow(parentId);
+            return;
+        }
+        // Base unchanged but the bays no longer match it → the user resized the wall row itself
+        const ucols = uu.columns || [];
+        const drifted = ucols.length !== parent.columns.length || ucols.some(function(c, i) {
+            return !c || Math.abs((c.width || 0) - ((parent.columns[i] && parent.columns[i].width) || KIT_UNIT_W)) > 0.5;
+        });
+        if (drifted) uu.kitFollow = false;
+    });
+};
+
+/** Kitchen arms that can carry a wall row, in display order. */
+function _kitUpperParentIds() {
+    return ['center', 'left', 'right'].filter(function(id) {
+        const w = state.wings && state.wings[id];
+        return !!(w && w.columns && w.columns.length && (id === 'center' || w.kitchenCornerL));
+    });
+}
+
+window._kitHasAnyUpper = function() {
+    return Object.keys((state && state.wings) || {}).some(function(k) {
+        return k.indexOf('upperUnit_') === 0 && state.wings[k] && state.wings[k]._isUpperUnit;
+    });
+};
+
+function _kitCornerSides() {
+    return ['left', 'right'].filter(function(s) {
+        const w = state.wings && state.wings[s];
+        return !!(w && w.kitchenCornerL && w.wingPosition === 'full_corner');
+    });
+}
+
+/** Toggle wall cabinets for the whole kitchen (every arm + the L corner). */
+window._kitToggleUppers = function(on) {
+    if (!window._isKitchenPreset || !window._isKitchenPreset()) return;
+    if (on == null) on = !window._kitHasAnyUpper();
+    if (on) {
+        _kitUpperParentIds().forEach(function(id) { window._kitSyncUpperRow(id, { create: true }); });
+        _kitCornerSides().forEach(function(s) { delete state.wings[s].kitUpperCorner; });
+        // L corner alone (no straight runs yet) still gets its wall corner
+        if (!window._kitHasAnyUpper()) {
+            _kitCornerSides().forEach(function(s) { state.wings[s].kitUpperCorner = true; });
+        }
+    } else {
+        Object.keys(state.wings).forEach(function(k) {
+            if (k.indexOf('upperUnit_') === 0) delete state.wings[k];
+        });
+        _kitCornerSides().forEach(function(s) { delete state.wings[s].kitUpperCorner; });
+        if (state._activeUpperUnit && typeof window._exitUpperUnitEdit === 'function') {
+            window._exitUpperUnitEdit();
+        }
+    }
+    _kitSyncUpperUI();
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+};
+
+/** Toggle the L wall cabinet above the ר on its own. */
+window._kitToggleUpperCorner = function() {
+    const sides = _kitCornerSides();
+    if (!sides.length) return;
+    sides.forEach(function(s) {
+        const fw = state.wings[s];
+        const shown = typeof window._kitUpperCornerSource === 'function' && !!window._kitUpperCornerSource(s);
+        if (shown) fw.kitUpperCorner = false;
+        else if (window._kitHasAnyUpper()) delete fw.kitUpperCorner;
+        else fw.kitUpperCorner = true;
+    });
+    _kitSyncUpperUI();
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+};
+
+/** Re-align a row the user customized back onto its base arm. */
+window._kitRealignUppers = function() {
+    Object.keys(state.wings || {}).forEach(function(k) {
+        const uu = state.wings[k];
+        if (k.indexOf('upperUnit_') !== 0 || !uu || !uu._isUpperUnit) return;
+        uu.kitFollow = true;
+        uu._kitFollowSig = null;
+    });
+    _kitSyncUpperUI();
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+};
+
+/** Wall cabinet height for every row, the L corner and the tall units that meet their top line. */
+window._kitSetUpperHeight = function(h) {
+    h = Math.round(Number(h));
+    if (!(h >= 40 && h <= 120)) return;
+    const ks = _kitEnsureSettingsKeep();
+    if (!ks) return;
+    ks.upperH = h;
+    Object.keys(state.wings || {}).forEach(function(k) {
+        const w = state.wings[k];
+        if (!w || !w.columns) return;
+        if (k.indexOf('upperUnit_') === 0 && w._isUpperUnit) {
+            if (w.kitFollow !== false) { w._kitFollowSig = null; return; }
+            w.globalHeight = h;
+            w.columns.forEach(function(c) {
+                if (!c || c.kitUnitType) return;
+                c.height = h;
+                c.shelves = _kitUpperShelfCount(h);
+                if (typeof _distributeShelves === 'function') _distributeShelves(c, w);
+                const rows = (c.shelvesY || []).length + 1;
+                while (c.compartments.length < rows) c.compartments.push({ type: 'empty' });
+                c.compartments.length = rows;
+                (c.doors || []).forEach(function(d) { d.startRow = 0; d.endRow = rows - 1; });
+            });
+            return;
+        }
+        // Tall units end on the wall-cabinet top line
+        w.columns.forEach(function(c) {
+            if (c && c.kitTall) _kitShapeTallUnit(c, c.kitTall, c.width);
+        });
+    });
+    _kitSyncSettingsUI();
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+};
+
+function _kitSyncUpperUI() {
+    const on = window._kitHasAnyUpper() ||
+        _kitCornerSides().some(function(s) { return state.wings[s].kitUpperCorner === true; });
+    ['btn-kitchen-uppers', 'mobile-btn-kitchen-uppers'].forEach(function(id) {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const hasCorner = _kitCornerSides().length > 0;
+    const cornerOn = hasCorner && _kitCornerSides().some(function(s) {
+        return typeof window._kitUpperCornerSource === 'function' && !!window._kitUpperCornerSource(s);
+    });
+    ['btn-kitchen-upper-corner', 'mobile-btn-kitchen-upper-corner'].forEach(function(id) {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.style.display = (hasCorner && on) ? '' : 'none';
+        b.classList.toggle('active', cornerOn);
+    });
+    const custom = Object.keys(state.wings || {}).some(function(k) {
+        const w = state.wings[k];
+        return k.indexOf('upperUnit_') === 0 && w && w._isUpperUnit && w.kitFollow === false;
+    });
+    ['btn-kitchen-upper-realign', 'mobile-btn-kitchen-upper-realign'].forEach(function(id) {
+        const b = document.getElementById(id);
+        if (b) b.style.display = custom ? '' : 'none';
+    });
+}
+window._kitSyncUpperUI = _kitSyncUpperUI;
+
+/**
+ * Older kitchens: wall rows built before rows followed their base arm (fixed 60 bays,
+ * wardrobe-style single bay, base depth) are re-fitted once on load.
+ */
+window._kitMigrateUppers = function() {
+    if (!state || state.presetId !== 'kitchen' || !state.wings) return false;
+    let changed = false;
+    Object.keys(state.wings).forEach(function(k) {
+        const uu = state.wings[k];
+        if (k.indexOf('upperUnit_') !== 0 || !uu || !uu._isUpperUnit) return;
+        if (uu.kitFollow !== undefined) return;
+        const parentId = uu._parentWingId || k.replace(/^upperUnit_/, '');
+        const parent = state.wings[parentId];
+        if (!parent || !parent.columns || !parent.columns.length) return;
+        uu.kitchenRole = 'upper';
+        uu.kitFollow = true;
+        if (!(uu.depth > 0) || uu.depth > 45) uu.depth = KIT_UPPER_D;
+        const ks = _kitEnsureSettingsKeep();
+        if (ks && ks.upperH == null) {
+            const hs = (uu.columns || []).map(function(c) { return c && c.height; }).filter(function(h) { return h > 30; });
+            ks.upperH = hs.length ? Math.max.apply(null, hs) : KIT_UPPER_H;
+        }
+        window._kitSyncUpperRow(parentId);
+        changed = true;
+    });
+    return changed;
+};
+
+function _kitAttachShowcaseUpper(parentId) {
+    return window._kitSyncUpperRow(parentId, { create: true });
 }
 
 function _kitApplyShowcaseMaterials(wing) {

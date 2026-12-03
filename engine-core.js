@@ -5722,6 +5722,7 @@ function buildCabinet() {
     // Robot-vac keeps צוקל cancelled; restore plinth if the appliance was cleared elsewhere
     if (typeof window._syncAllRobotVacPlinths === 'function') window._syncAllRobotVacPlinths();
     if (typeof window._syncEditorFloorGrid === 'function') window._syncEditorFloorGrid();
+    if (typeof window._kitSyncFollowingUppers === 'function') window._kitSyncFollowingUppers();
 
     // Outside תכנון חדר / תצוגה חופשית the room is only an editor backdrop (see _syncRoomBackdrop).
     // While room-plan UI is open, a temporary front view (autosave thumbnail) must not turn
@@ -5894,6 +5895,16 @@ function buildCabinet() {
             // center: apply horizontal offset only
             upperGroup.position.x = (uuWing._upperOffsetX || 0);
         }
+        // Kitchen wall cabinets hang on the wall: shallower than the base, so push them back
+        // along the parent's local −Z until both backs are flush.
+        if (state.presetId === 'kitchen') {
+            const _uuBack = ((parentWing.depth || 56) - (uuWing.depth || 35)) / 2;
+            if (_uuBack > 0) {
+                const _rotY = upperGroup.rotation.y;
+                upperGroup.position.x += -Math.sin(_rotY) * _uuBack;
+                upperGroup.position.z += -Math.cos(_rotY) * _uuBack;
+            }
+        }
 
         // Temporarily set activeWing to uuKey so _buildWingGeometry renders it correctly
         // (cell overlays, drag handles, etc. only appear when _isActiveWingBuild = true)
@@ -5940,8 +5951,9 @@ function buildCabinet() {
         // For left/right wing upper units: only add the hit box when in edit mode for that parent wing
         // (so in free mode you can't accidentally click the side-wing upper unit).
         // For center wing upper units: add in free mode as before.
+        // Kitchen stays in free mode, so every arm's wall cabinets must be clickable there.
         const _uuHitAllowed = !savedActiveUpperUnit && (
-            parentId === 'center'
+            (parentId === 'center' || state.presetId === 'kitchen')
                 ? !inEditMode
                 : (inEditMode && savedActiveWing === parentId)
         );
@@ -6367,6 +6379,9 @@ function buildCabinet() {
                 kOffZ = -(-kCenterD / 2 + kFc + (fw.width || 80) / 2);
             }
             const kGroup = window.buildKitchenCornerUnit(side, fw, { offsetX: kOffX, offsetZ: kOffZ });
+            if (!inEditMode && typeof window.buildKitchenUpperCornerUnit === 'function') {
+                window.buildKitchenUpperCornerUnit(side, fw, { offsetX: kOffX, offsetZ: kOffZ });
+            }
             if (!inEditMode && kGroup && kGroup.isGroup) {
                 const kSign = (side === 'right') ? 1 : -1;
                 const kW = (fw.fullCorner && fw.fullCorner.size) || 90;
@@ -6702,6 +6717,9 @@ function _buildKitchenCornerArmsInto(targetGroup, centerWing) {
         const fw = state.wings[side];
         if (!fw || !window._isKitchenCornerWing(fw)) return;
         window.buildKitchenCornerUnit(side, fw, { parent: targetGroup });
+        if (typeof window.buildKitchenUpperCornerUnit === 'function') {
+            window.buildKitchenUpperCornerUnit(side, fw, { parent: targetGroup });
+        }
         if (!fw.columns || !fw.columns.length) return;
         const sign = (side === 'right') ? 1 : -1;
         const fcSize = (fw.fullCorner && fw.fullCorner.size) || 100;
@@ -6764,6 +6782,9 @@ window.buildCabinetIntoGroup = function(targetGroup) {
             const upperGroup = new THREE.Group();
             upperGroup.position.y = mainH + (uuWing._upperGap || 60);
             upperGroup.position.x = (uuWing._upperOffsetX || 0);
+            if (state.presetId === 'kitchen') {
+                upperGroup.position.z = -Math.max(0, ((centerWing.depth || 56) - (uuWing.depth || 35)) / 2);
+            }
             state.activeWing = uuKey;
             _buildGroup = upperGroup;
             _isActiveWingBuild = false;

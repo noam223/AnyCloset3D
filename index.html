@@ -143,14 +143,21 @@
                 <button type="button" id="btn-kitchen-endpanel-left" class="kit-endpanel-btn" onclick="window._kitToggleEndPanel('left')" title="פאנל סיום בצבע החזית בקצה השמאלי של השורה הפעילה">שמאל</button>
                 <button type="button" id="btn-kitchen-endpanel-right" class="kit-endpanel-btn" onclick="window._kitToggleEndPanel('right')" title="פאנל סיום בצבע החזית בקצה הימני של השורה הפעילה">ימין</button>
             </div>
+            <div class="kit-endpanel-row">
+                <span>עליונים:</span>
+                <button type="button" id="btn-kitchen-uppers" class="kit-endpanel-btn" onclick="window._kitToggleUppers()" title="ארונות עליונים מעל כל השורות — כל יחידה מעל היחידה התחתונה שלה">ארונות עליונים</button>
+                <button type="button" id="btn-kitchen-upper-corner" class="kit-endpanel-btn" style="display:none;" onclick="window._kitToggleUpperCorner()" title="ארון ר עליון מעל הפינה, עם דלת מתקפלת">פינה עליונה</button>
+                <button type="button" id="btn-kitchen-upper-realign" class="kit-endpanel-btn" style="display:none;" onclick="window._kitRealignUppers()" title="החזר את העליונים להתאמה מלאה ליחידות התחתונות">יישר לתחתונים</button>
+            </div>
             <div class="kit-settings-grid">
                 <label>עובי משטח<select data-kit-set="worktopT" onchange="window._kitSetSetting('worktopT', this.value)"><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option><option value="4">4 ס"מ</option></select></label>
                 <label>בליטת משטח<select data-kit-set="worktopOverhang" onchange="window._kitSetSetting('worktopOverhang', this.value)"><option value="0">צמוד לדלת</option><option value="1">1 ס"מ</option><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option></select></label>
                 <label>חיפוי קיר<select data-kit-set="backsplash" onchange="window._kitSetSetting('backsplash', this.value)"><option value="0">ללא</option><option value="10">פס 10 ס"מ</option><option value="full">עד העליונים</option></select></label>
                 <label>גובה צוקל<select data-kit-set="plinthH" onchange="window._kitSetSetting('plinthH', this.value)"><option value="10">10 ס"מ</option><option value="12">12 ס"מ</option><option value="15">15 ס"מ</option></select></label>
                 <label>נסיגת צוקל<select data-kit-set="plinthSetback" onchange="window._kitSetSetting('plinthSetback', this.value)"><option value="0">ללא</option><option value="3">3 ס"מ</option><option value="5">5 ס"מ</option><option value="7">7 ס"מ</option></select></label>
+                <label>גובה עליונים<select data-kit-set="upperH" onchange="window._kitSetUpperHeight(this.value)"><option value="60">60 ס"מ</option><option value="70">70 ס"מ</option><option value="80">80 ס"מ</option><option value="90">90 ס"מ</option></select></label>
             </div>
-            <div style="font-size:0.72rem;color:var(--text-light);margin-top:6px;">יחידות: <strong id="kitchen-unit-count-header">3</strong> · עליונה / פינה / שורה נוספת ← הוספת יחידה למרחב</div>
+            <div style="font-size:0.72rem;color:var(--text-light);margin-top:6px;">יחידות: <strong id="kitchen-unit-count-header">3</strong> · פינה / שורה נוספת ← הוספת יחידה למרחב</div>
             <div id="kitchen-l-hint" style="display:none;font-size:0.72rem;color:var(--accent);margin-top:6px;line-height:1.35;">פינת ר: בחרו זרוע בהדמיה ואז <strong>הוסף יחידה</strong>.</div>
         </div>
         <div id="space-cab-tabs" style="display:none;">
@@ -771,8 +778,8 @@
                 <button type="button" class="space-unit-add-btn space-unit-wardrobe-only" onclick="addEmbeddedCornerDesk()" title="מוסיף שולחן פינתי כחלק מהארון — ממוזג לפינה שנבחרה">
                     <i class="fa-solid fa-turn-up"></i><span>שולחן פינתי</span>
                 </button>
-                <button type="button" class="space-unit-add-btn space-unit-kitchen-only" onclick="addSpaceUnit('kitchenUpper')" title="מוסיף יחידה עליונה כארון נפרד במרחב" style="display:none;">
-                    <i class="fa-solid fa-arrow-up"></i><span>יחידה עליונה</span>
+                <button type="button" class="space-unit-add-btn space-unit-kitchen-only" onclick="window._kitToggleUppers(true)" title="ארונות עליונים מעל כל השורות, כולל פינה עליונה" style="display:none;">
+                    <i class="fa-solid fa-arrow-up"></i><span>ארונות עליונים</span>
                 </button>
                 <button type="button" class="space-unit-add-btn space-unit-kitchen-only" onclick="window._kitchenMakeCorner()" title="הופך לפינת ר מלאה עם מדפים" style="display:none;">
                     <i class="fa-solid fa-turn-up"></i><span>פינת מטבח</span>
@@ -2554,12 +2561,19 @@
                 <button type="button" id="mobile-btn-kitchen-endpanel-left" class="kit-endpanel-btn" onclick="window._kitToggleEndPanel('left')">שמאל</button>
                 <button type="button" id="mobile-btn-kitchen-endpanel-right" class="kit-endpanel-btn" onclick="window._kitToggleEndPanel('right')">ימין</button>
             </div>
+            <div class="kit-endpanel-row">
+                <span>עליונים:</span>
+                <button type="button" id="mobile-btn-kitchen-uppers" class="kit-endpanel-btn" onclick="window._kitToggleUppers()">ארונות עליונים</button>
+                <button type="button" id="mobile-btn-kitchen-upper-corner" class="kit-endpanel-btn" style="display:none;" onclick="window._kitToggleUpperCorner()">פינה עליונה</button>
+                <button type="button" id="mobile-btn-kitchen-upper-realign" class="kit-endpanel-btn" style="display:none;" onclick="window._kitRealignUppers()">יישר לתחתונים</button>
+            </div>
             <div class="kit-settings-grid">
                 <label>עובי משטח<select data-kit-set="worktopT" onchange="window._kitSetSetting('worktopT', this.value)"><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option><option value="4">4 ס"מ</option></select></label>
                 <label>בליטת משטח<select data-kit-set="worktopOverhang" onchange="window._kitSetSetting('worktopOverhang', this.value)"><option value="0">צמוד לדלת</option><option value="1">1 ס"מ</option><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option></select></label>
                 <label>חיפוי קיר<select data-kit-set="backsplash" onchange="window._kitSetSetting('backsplash', this.value)"><option value="0">ללא</option><option value="10">פס 10 ס"מ</option><option value="full">עד העליונים</option></select></label>
                 <label>גובה צוקל<select data-kit-set="plinthH" onchange="window._kitSetSetting('plinthH', this.value)"><option value="10">10 ס"מ</option><option value="12">12 ס"מ</option><option value="15">15 ס"מ</option></select></label>
                 <label>נסיגת צוקל<select data-kit-set="plinthSetback" onchange="window._kitSetSetting('plinthSetback', this.value)"><option value="0">ללא</option><option value="3">3 ס"מ</option><option value="5">5 ס"מ</option><option value="7">7 ס"מ</option></select></label>
+                <label>גובה עליונים<select data-kit-set="upperH" onchange="window._kitSetUpperHeight(this.value)"><option value="60">60 ס"מ</option><option value="70">70 ס"מ</option><option value="80">80 ס"מ</option><option value="90">90 ס"מ</option></select></label>
             </div>
         </div>
         <div id="mobile-space-cab-tabs" style="display:none;margin:0 0 14px;">
@@ -2723,7 +2737,7 @@
                 <button type="button" class="space-unit-add-btn space-unit-any" onclick="addSpaceUnit('floatingShelf')" title="מוסיף מדף במרחב — אפשר לשלוט באורך, ברוחב ובעובי"><i class="fa-solid fa-minus"></i><span>מדף</span></button>
                 <button type="button" class="space-unit-add-btn space-unit-any" onclick="window._askSpaceApplianceType()" title="מוסיף מוצר חשמל למרחב של הארון הנוכחי — GIZMO ומחיקה, בלי ארון נפרד"><i class="fa-solid fa-plug"></i><span>מוצר חשמל</span></button>
                 <button type="button" class="space-unit-add-btn space-unit-wardrobe-only" onclick="addEmbeddedCornerDesk()" title="מוסיף שולחן פינתי כחלק מהארון — ממוזג לפינה שנבחרה"><i class="fa-solid fa-turn-up"></i><span>שולחן פינתי</span></button>
-                <button type="button" class="space-unit-add-btn space-unit-kitchen-only" onclick="addSpaceUnit('kitchenUpper')" style="display:none;"><i class="fa-solid fa-arrow-up"></i><span>יחידה עליונה</span></button>
+                <button type="button" class="space-unit-add-btn space-unit-kitchen-only" onclick="window._kitToggleUppers(true)" style="display:none;"><i class="fa-solid fa-arrow-up"></i><span>ארונות עליונים</span></button>
                 <button type="button" class="space-unit-add-btn space-unit-kitchen-only" onclick="window._kitchenMakeCorner()" style="display:none;"><i class="fa-solid fa-turn-up"></i><span>פינת מטבח</span></button>
                 <button type="button" class="space-unit-add-btn space-unit-kitchen-only" onclick="addSpaceUnit('kitchenBase')" style="display:none;"><i class="fa-solid fa-kitchen-set"></i><span>שורת מטבח</span></button>
             </div>
@@ -3469,20 +3483,20 @@
 <script src="trial-watermark.js?v=20261008trial"></script>
 <script src="egger-colors.js?v=20261116eggerKeep1"></script>
 <script src="pricing-core.js?v=20261202slk1"></script>
-<script src="state.js?v=20261203kitW1"></script>
+<script src="state.js?v=20261203kitU1"></script>
 <script src="stock-materials.js?v=20261202slk1"></script>
 <script src="quick-calc.js?v=20261124hideCost1"></script>
 <script src="bathroom-preset.js?v=20261008types"></script>
-<script src="kitchen-preset.js?v=20261203kitW1"></script>
+<script src="kitchen-preset.js?v=20261203kitU1"></script>
 <script src="writing-desk-preset.js?v=20261203deskSpace1"></script>
 <script src="floating-shelf-preset.js?v=20261124fs1"></script>
 <script src="corner-unit-preset.js?v=20261124spaceApp1"></script>
 <script src="engine-appliances.js?v=20261203sink3"></script>
 <script src="space-appliance-preset.js?v=20261124spaceProp1"></script>
 <script src="front-design.js?v=20261202caps2"></script>
-<script src="engine-core.js?v=20261203kitC1"></script>
+<script src="engine-core.js?v=20261203kitU1"></script>
 <script src="engine-corners.js?v=20261130edgeBevel2"></script>
-<script src="kitchen-corner.js?v=20261203kitC1"></script>
+<script src="kitchen-corner.js?v=20261203kitU1"></script>
 <script src="engine-blueprint.js?v=20261203kitB1"></script>
 <script src="engine-room-plan.js?v=20261130room3dEdit1"></script>
 <script src="tambour-color-picker.js?v=20261127tambourRecent1"></script>
