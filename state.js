@@ -4929,7 +4929,7 @@ window.updateQE = function(field, delta, unit) {
         if (state.presetId === 'kitchen') {
             // Separate carcasses: grow/shrink the run, do not steal from the neighbor unit
             const newW = Math.round(col.width + delta);
-            if (newW >= MIN_COL_WIDTH) {
+            if (newW >= (window.KIT_MIN_COL_W || MIN_COL_WIDTH)) {
                 col.width = newW;
                 if (typeof window._kitchenCommitRunWidth === 'function') {
                     window._kitchenCommitRunWidth(state.wings[state.activeWing]);
@@ -4984,8 +4984,9 @@ window._applyColumnWidthWeights = function(weights) {
     if (!cols || !weights || weights.length !== cols.length) return false;
     const numCols = cols.length;
     const t = state.thickness || 1.7;
-    const minW = (typeof MIN_COL_WIDTH !== 'undefined') ? MIN_COL_WIDTH : 1;
     const isKit = state.presetId === 'kitchen';
+    const minW = (isKit && window.KIT_MIN_COL_W) ? window.KIT_MIN_COL_W
+        : ((typeof MIN_COL_WIDTH !== 'undefined') ? MIN_COL_WIDTH : 1);
 
     if (isKit) {
         const totalW = weights.reduce(function(s, w) { return s + w; }, 0) || numCols;
@@ -5090,10 +5091,11 @@ window._setColumnWidthCm = function(cIndex, desiredCm) {
     if (!cols || cIndex < 0 || cIndex >= cols.length) return null;
     const col = cols[cIndex];
     if (!col) return null;
-    const minW = (typeof MIN_COL_WIDTH !== 'undefined') ? MIN_COL_WIDTH : 20;
+    const isKit = state.presetId === 'kitchen';
+    const minW = (isKit && window.KIT_MIN_COL_W) ? window.KIT_MIN_COL_W
+        : ((typeof MIN_COL_WIDTH !== 'undefined') ? MIN_COL_WIDTH : 20);
     let desired = Math.round(desiredCm);
     if (isNaN(desired)) return Math.round(col.width);
-    const isKit = state.presetId === 'kitchen';
     const t = state.thickness || 1.7;
 
     if (cols.length === 1 || isKit) {

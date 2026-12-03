@@ -54,6 +54,29 @@ function _getKitWing() {
     return state && state.wings && state.wings.center ? state.wings.center : null;
 }
 
+/**
+ * Before mutating units: if the active wing is the empty corner stub, make the
+ * L arm that _getKitWing redirects to the real active wing, so the state proxy,
+ * selection indices and sidebar all point at the same wing.
+ */
+function _kitResolveActiveWing() {
+    const target = _getKitWing();
+    if (!target || !state || !state.wings || state._activeUpperUnit) return target;
+    if (state.wings[state.activeWing] === target) return target;
+    if (state.activeWing === 'full_corner_right' || state.activeWing === 'full_corner_left') return target;
+    const id = Object.keys(state.wings).find(function(k) { return state.wings[k] === target; });
+    if (!id) return target;
+    state.activeWing = id;
+    state.selection = { colIndex: -1, rows: [] };
+    state.activeEditCol = -1;
+    if (typeof syncSidebarToWing === 'function') syncSidebarToWing();
+    return target;
+}
+
+/** Smallest kitchen carcass/filler width the UI may set (cm). */
+const KIT_MIN_COL_W = 15;
+window.KIT_MIN_COL_W = KIT_MIN_COL_W;
+
 /** Shrink legacy empty stubs (width≈56) so the ר sits flush against adjacent runs. */
 window._normalizeKitchenCornerStub = function() {
     if (!window._isKitchenPreset || !window._isKitchenPreset()) return false;
@@ -252,7 +275,7 @@ window._kitchenCommitRunWidth = function(wing) {
 
 function _kitInitColumns(opts) {
     opts = opts || {};
-    const cw = _getKitWing();
+    const cw = opts.wing || _getKitWing();
     if (!cw) return;
     const t = _kitThickness();
     const n = Math.max(1, opts.numCols != null ? opts.numCols : 3);
@@ -278,7 +301,6 @@ function _kitInitColumns(opts) {
         cols.push(col);
     }
     cw.columns = cols;
-    state.columns = cols;
     window._kitchenCommitRunWidth(cw);
     if (typeof _syncColumnCountInputs === 'function') _syncColumnCountInputs(n);
 }
@@ -309,7 +331,8 @@ window._configureKitchenCarcass = function(role, opts) {
         if (typeof _showToast === 'function') _showToast('Preset מטבח זמין רק למנהל מערכת', 3500);
         return false;
     }
-    const cw = _getKitWing();
+    // The L anchor is always the center wing; never let the stub redirect hit an existing arm.
+    const cw = (role === 'corner' && state.wings && state.wings.center) ? state.wings.center : _getKitWing();
     if (!cw) return false;
 
     state.presetId = 'kitchen';
@@ -373,23 +396,18 @@ window._configureKitchenCarcass = function(role, opts) {
         if (opts.columns && opts.columns.length) {
             // In-place convert: keep the cabinets the user already built
             cw.columns = JSON.parse(JSON.stringify(opts.columns));
-            state.columns = cw.columns;
             window._kitchenCommitRunWidth(cw);
             if (typeof _syncColumnCountInputs === 'function') _syncColumnCountInputs(cw.columns.length);
         } else {
             const nCorner = opts.numCols != null ? opts.numCols : 0;
             if (nCorner <= 0) {
                 cw.columns = [];
-                state.columns = [];
                 // Tiny stub so only the full-corner L is visible and sits flush next to adjacent runs.
                 cw.kitchenCornerL = true;
                 window._kitchenCommitRunWidth(cw);
-                // Re-clear in case anything still tried to seed a column
-                cw.columns = [];
-                state.columns = [];
                 if (typeof _syncColumnCountInputs === 'function') _syncColumnCountInputs(0);
             } else {
-                _kitInitColumns({ numCols: nCorner, height: KIT_HEIGHT, topPanel: true });
+                _kitInitColumns({ wing: cw, numCols: nCorner, height: KIT_HEIGHT, topPanel: true });
             }
         }
     } else {
@@ -513,7 +531,6 @@ window._configureKitchenCornerL = function(side, opts) {
         // Carcass may have cleared/rebuilt — restore exact units if we had them
         if (preserved && preserved.length) {
             cw.columns = preserved;
-            state.columns = preserved;
             if (typeof window._kitchenCommitRunWidth === 'function') {
                 window._kitchenCommitRunWidth(cw);
             }
@@ -628,7 +645,7 @@ window._leaveKitchenRoomView = _leaveKitchenRoomView;
 
 window._kitchenAddUnit = function(side) {
     if (!window._isKitchenPreset()) return;
-    const cw = _getKitWing();
+    const cw = _kitResolveActiveWing();
     if (!cw) return;
     side = side === 'left' ? 'left' : 'right';
     if (!Array.isArray(cw.columns)) cw.columns = [];
@@ -660,8 +677,11 @@ window._kitchenAddUnit = function(side) {
     }
 
     cw.columns = side === 'left' ? [newCol].concat(liveCols) : liveCols.concat([newCol]);
-    const isCenterArm = state.activeWing === 'center' || (!state.wings.left && !state.wings.right);
-    if (isCenterArm) state.columns = cw.columns;
+    // Prepending shifts every existing unit one slot right
+    if (side === 'left') {
+        if (state.selection && state.selection.colIndex >= 0) state.selection.colIndex += 1;
+        if (state.activeEditCol >= 0) state.activeEditCol += 1;
+    }
     // Keep unit carcass widths intact — grow the run by 2 side walls + unit
     window._kitchenCommitRunWidth(cw);
 
@@ -676,7 +696,7 @@ window._kitchenAddUnit = function(side) {
 /** Remove one kitchen unit by column index (middle units allowed — run stays one cabinet). */
 window._kitchenRemoveUnitAt = function(idx) {
     if (!window._isKitchenPreset()) return false;
-    const cw = _getKitWing();
+    const cw = _kitResolveActiveWing();
     if (!cw || !cw.columns) return false;
     const cols = cw.columns;
     if (cols.length <= 1) {
@@ -687,8 +707,6 @@ window._kitchenRemoveUnitAt = function(idx) {
     if (isNaN(idx) || idx < 0 || idx >= cols.length) return false;
 
     cw.columns = cols.slice(0, idx).concat(cols.slice(idx + 1));
-    const isCenterArm = state.activeWing === 'center' || (!state.wings.left && !state.wings.right);
-    if (isCenterArm) state.columns = cw.columns;
     window._kitchenCommitRunWidth(cw);
 
     // Clear selection so UI doesn't point at a removed column
@@ -730,7 +748,7 @@ window._kitchenRemoveSelectedUnit = function() {
 
 window._kitchenRemoveUnit = function(side) {
     if (!window._isKitchenPreset()) return;
-    const cw = _getKitWing();
+    const cw = _kitResolveActiveWing();
     if (!cw || !cw.columns || cw.columns.length <= 1) {
         if (typeof _showToast === 'function') _showToast('חייבת להישאר לפחות יחידה אחת', 3000);
         return;
@@ -832,8 +850,6 @@ function _updateKitchenSectionUI() {
     if (headerCols) headerCols.style.display = isKit ? 'none' : '';
     const mobileCols = document.getElementById('mobile-columns-block');
     if (mobileCols) mobileCols.style.display = isKit ? 'none' : '';
-    const mobileKit = document.getElementById('mobile-kitchen-block');
-    if (mobileKit) mobileKit.style.display = isKit ? '' : 'none';
 
     const cw = _getKitWing();
     const nUnits = (cw && cw.columns) ? cw.columns.length : 0;
@@ -854,16 +870,15 @@ function _updateKitchenSectionUI() {
         const isL = window._isKitchenCornerL && window._isKitchenCornerL();
         kitHint.style.display = isL ? '' : 'none';
     }
-    // Hide old mobile add block if still present
-    const mobileKitBlock = document.getElementById('mobile-kitchen-block');
-    if (mobileKitBlock) mobileKitBlock.style.display = 'none';
-
-    // Soft height clamp for floor base cabinets only (not upper wall units)
+    // Base height outside the usual range: warn once per value, never rewrite the user's height
     const role = (cw && cw.kitchenRole) || 'base';
     if (isKit && cw && (role === 'base' || role === 'corner')) {
         const h = cw.globalHeight || state.height;
-        if (h != null && (h < 80 || h > 95)) {
-            _applyKitDim('height', Math.max(80, Math.min(95, h)));
+        if (h != null && (h < 80 || h > 95) && window._kitHeightWarned !== h) {
+            window._kitHeightWarned = h;
+            if (typeof _showToast === 'function') {
+                _showToast('גובה ' + Math.round(h) + ' ס"מ חריג לארון בסיס (מקובל 80-95)', 3500);
+            }
         }
     }
 
@@ -1215,7 +1230,10 @@ function _kitApplyShowcaseMaterials(wing) {
  * wall uppers on both arms, coloured stone worktop.
  */
 window._buildKitchenShowcase4x4 = function() {
-    window._kitchenAdminUnlocked = true;
+    if (!window._kitchenAdminUnlocked) {
+        if (typeof _showToast === 'function') _showToast('Preset מטבח זמין רק למנהל מערכת', 3500);
+        return false;
+    }
     if (typeof window._setKitchenPresetButtonsVisible === 'function') {
         window._setKitchenPresetButtonsVisible(true);
     }
@@ -1668,6 +1686,10 @@ window._kitchenAddUnitOnWing = function(wingId, end, presetSpec) {
     const wing = state.wings && state.wings[wingId];
     if (!wing) return false;
 
+    if (state.activeWing !== wingId) {
+        state.selection = { colIndex: -1, rows: [] };
+        state.activeEditCol = -1;
+    }
     state.activeWing = wingId;
     if (typeof syncSidebarToWing === 'function') syncSidebarToWing();
 
@@ -1705,12 +1727,9 @@ window._kitchenAddUnitOnWing = function(wingId, end, presetSpec) {
     }
 
     wing.columns = end === 'left' ? [newCol].concat(liveCols) : liveCols.concat([newCol]);
-    // Leaving empty-stub mode: center becomes a real run beside the L
-    if (wingId === 'center' && wing.kitchenCornerL) {
-        // keep kitchenCornerL so the L arm stays attached
-    }
-    if (wingId === 'center') {
-        try { state.columns = wing.columns; } catch (e) { /* proxy */ }
+    if (end === 'left') {
+        if (state.selection && state.selection.colIndex >= 0) state.selection.colIndex += 1;
+        if (state.activeEditCol >= 0) state.activeEditCol += 1;
     }
     window._kitchenCommitRunWidth(wing);
 
