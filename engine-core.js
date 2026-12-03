@@ -6908,6 +6908,37 @@ function _spaceRotY(off) {
     return -((off && off.rot) || 0) * Math.PI / 180;
 }
 
+/**
+ * Floating writing / side desk: which end leg to omit ('left' | 'right'), or null.
+ * The dropped leg is the one facing away from the neighbouring cabinet.
+ */
+window._writingDeskOmitLeg = function(wd) {
+    if (!wd || !wd.floating) return null;
+    let omit = 'right';
+    try {
+        const info = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
+        if (info && info.members && info.members.length >= 2 && typeof window._spaceOffsetForSlot === 'function') {
+            const slot = window._spaceBuildSlot != null ? window._spaceBuildSlot : info.activeSlot;
+            const me = window._spaceOffsetForSlot(slot) || {};
+            let other = null;
+            for (let i = 0; i < info.members.length; i++) {
+                if (info.members[i].slot === slot) continue;
+                other = window._spaceOffsetForSlot(info.members[i].slot) || {};
+                break;
+            }
+            if (other) {
+                const rot = ((me.rot || 0) % 360 + 360) % 360;
+                const rad = rot * Math.PI / 180;
+                const dx = (me.x || 0) - (other.x || 0);
+                const dz = (me.z || 0) - (other.z || 0);
+                const dot = Math.cos(rad) * dx + Math.sin(rad) * dz;
+                if (Math.abs(dx) + Math.abs(dz) > 1) omit = dot >= 0 ? 'right' : 'left';
+            }
+        }
+    } catch (e) { /* keep the right-end default */ }
+    return omit;
+};
+
 /** True when blueprint should show the whole shared space as a front elevation (no side profiles). */
 window._isSpaceBlueprintFrontOnly = function() {
     if (!state || state.viewMode !== 'blueprint') return false;
@@ -8638,30 +8669,40 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         const drawerH = wd.drawerHeight != null ? wd.drawerHeight : 12;
         const hasDrawers = wd.hasDrawers !== false;
         const deskT = _deskT(hasDrawers);
+        const omitLeg = window._writingDeskOmitLeg(wd);
+        const hasLeftLeg = omitLeg !== 'left';
+        const hasRightLeg = omitLeg !== 'right';
         const legLeftX = -dWidth / 2 + t / 2;
         const legRightX = dWidth / 2 - t / 2;
         const legH = dHeight - deskT;
+        const outerEdgeX = omitLeg === 'left' ? legLeftX : legRightX;
 
         _ppPartId = 'wd_surface';
         createBoard(dWidth, deskT, bodyD, 0, dHeight - deskT / 2, 0, matBody);
-        _ppPartId = 'wd_leg_left';
-        createBoard(t, legH, bodyD, legLeftX, legH / 2, 0, matBody);
-        _ppPartId = 'wd_leg_right';
-        createBoard(t, legH, bodyD, legRightX, legH / 2, 0, matBody);
+        if (hasLeftLeg) {
+            _ppPartId = 'wd_leg_left';
+            createBoard(t, legH, bodyD, legLeftX, legH / 2, 0, matBody);
+        }
+        if (hasRightLeg) {
+            _ppPartId = 'wd_leg_right';
+            createBoard(t, legH, bodyD, legRightX, legH / 2, 0, matBody);
+        }
         _ppPartId = '';
 
         if (hasDrawers) {
             const numDrawers = (wd.drawerCount != null) ? wd.drawerCount : (dWidth <= 80 ? 1 : 2);
             const gap = 0.4;
-            const innerWidth = dWidth - 2 * t;
+            const innerLeft = hasLeftLeg ? (-dWidth / 2 + t) : (-dWidth / 2);
+            const innerRight = hasRightLeg ? (dWidth / 2 - t) : (dWidth / 2);
+            const innerWidth = innerRight - innerLeft;
             const drawerWidth = (innerWidth - gap * (numDrawers + 1)) / numDrawers;
             const drawerBottomY = dHeight - deskT - drawerH;
             const drawerCenterY = drawerBottomY + drawerH / 2;
             _ppPartId = 'wd_drawer_bottom';
-            if (!isBP) createBoard(innerWidth, deskT, bodyD - 2, 0, drawerBottomY + deskT / 2, 0, matBody);
+            if (!isBP) createBoard(innerWidth, deskT, bodyD - 2, (innerLeft + innerRight) / 2, drawerBottomY + deskT / 2, 0, matBody);
             _ppPartId = '';
             for (let i = 0; i < numDrawers; i++) {
-                const dx = -innerWidth / 2 + gap + drawerWidth / 2 + i * (drawerWidth + gap);
+                const dx = innerLeft + gap + drawerWidth / 2 + i * (drawerWidth + gap);
                 _ppPartId = `wd_drawer_d${i}`;
                 const mesh = createBoard(drawerWidth, drawerH, t, dx, drawerCenterY, _deskDrawerFZ, matExternal);
                 _ppPartId = '';
@@ -8678,19 +8719,19 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         }
 
         if (isActiveWing) {
-            state.dimData.push({ isDeskHeight: true, x: legRightX + 20, y: dHeight / 2, h: dHeight });
+            state.dimData.push({ isDeskHeight: true, x: outerEdgeX + (omitLeg === 'left' ? -20 : 20), y: dHeight / 2, h: dHeight });
             state.dimData.push({ isDeskWidth: true, x: 0, y: dHeight + 20, h: dWidth });
             if (isBP) {
                 state.bpData.push({ type: 'width', val: Math.round(dWidth), x: 0, y: -20, halfW: dWidth / 2 });
-                state.bpData.push({ type: 'height', val: Math.round(dHeight), x: legRightX + 15, y: dHeight / 2, halfH: dHeight / 2 });
+                state.bpData.push({ type: 'height', val: Math.round(dHeight), x: outerEdgeX + (omitLeg === 'left' ? -15 : 15), y: dHeight / 2, halfH: dHeight / 2 });
                 // Depth dim belongs to single-cabinet side elevation — skip in shared-space front BP
                 if (!window._isSpaceBlueprintFrontOnly || !window._isSpaceBlueprintFrontOnly()) {
                     state.bpData.push({ type: 'width', val: Math.round(state.depth), x: 0, y: -45, halfW: state.depth / 2 });
                 }
             }
             if (!isBP) {
-                dragHandlesData.desk.push({ type: 'deskHeight', x: legRightX, y: dHeight, writingDesk: true });
-                dragHandlesData.desk.push({ type: 'deskWidth', side: 'right', x: legRightX, y: dHeight / 2, writingDesk: true });
+                dragHandlesData.desk.push({ type: 'deskHeight', x: outerEdgeX, y: dHeight, writingDesk: true });
+                dragHandlesData.desk.push({ type: 'deskWidth', side: omitLeg === 'left' ? 'left' : 'right', x: outerEdgeX, y: dHeight / 2, writingDesk: true });
                 if (hasDrawers) dragHandlesData.desk.push({ type: 'deskDrawer', x: 0, y: dHeight - deskT - drawerH, writingDesk: true });
                 const deskHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false });
                 const deskHitBox = new THREE.Mesh(new THREE.BoxGeometry(dWidth, dHeight, bodyD), deskHitMat);
@@ -8716,15 +8757,18 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         let startX = (dSide === 'left') ? (-state.width/2) : (state.width/2);
         let dir = (dSide === 'left') ? -1 : 1;
         const surfaceCenterX = startX + dir * (dWidth / 2);
+        const sideDeskFloating = !!state.desk.floating;
         _ppPartId = 'side_desk_surface';
         createBoard(dWidth, deskT, _sideDeskD, surfaceCenterX, dHeight - deskT/2, _sideDeskZ, matDesk);
-        _ppPartId = 'side_desk_leg';
         const legX = startX + dir * (dWidth - t/2);
-        createBoard(t, dHeight - deskT, _sideDeskD, legX, (dHeight - deskT)/2, _sideDeskZ, matDesk);
+        if (!sideDeskFloating) {
+            _ppPartId = 'side_desk_leg';
+            createBoard(t, dHeight - deskT, _sideDeskD, legX, (dHeight - deskT)/2, _sideDeskZ, matDesk);
+        }
         _ppPartId = '';
         if (state.desk.hasDrawers && !state.desk.mergeDrawers) {
             const numDrawers = (state.desk.drawerCount != null) ? state.desk.drawerCount : (dWidth <= 80 ? 1 : 2);
-            const gap = 0.4; const innerWidth = dWidth - t;
+            const gap = 0.4; const innerWidth = sideDeskFloating ? dWidth : (dWidth - t);
             const drawerWidth = (innerWidth - gap*(numDrawers+1)) / numDrawers;
             const drawerBottomY = dHeight - deskT - drawerH;
             const drawerCenterY = drawerBottomY + drawerH/2;

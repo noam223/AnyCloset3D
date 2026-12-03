@@ -139,8 +139,8 @@ function createWingData(overrides) {
         activeColorPart: 'materialBody',
         columns: [],
         wingPosition: 'side',
-        desk: { side: 'none', width: 100, height: 80, hasDrawers: true, drawerHeight: 12, drawerCount: null, mergeDrawers: false },
-        writingDesk: { height: 75, hasDrawers: true, drawerCount: 2, drawerHeight: 12 },
+        desk: { side: 'none', width: 100, height: 80, hasDrawers: true, drawerHeight: 12, drawerCount: null, mergeDrawers: false, floating: false },
+        writingDesk: { height: 75, hasDrawers: true, drawerCount: 2, drawerHeight: 12, floating: false },
         floatingShelf: { thicknessMm: 17 },
         spaceAppliance: null,
         corner: { side: 'none', width: 60, height: 90, depth: 54, type: 'shelves', shelves: 3, drawerCount: 4 },
@@ -343,7 +343,7 @@ function _createSideCabinetData(mainWing) {
         activeColorPart: 'materialBody',
         columns: [col],
         wingPosition: 'side',
-        desk: { side: 'none', width: 100, height: 80, hasDrawers: false, drawerHeight: 12, drawerCount: null, mergeDrawers: false },
+        desk: { side: 'none', width: 100, height: 80, hasDrawers: false, drawerHeight: 12, drawerCount: null, mergeDrawers: false, floating: false },
         corner: { side: 'none', width: 60, height: 90, depth: 54, type: 'shelves', shelves: 3, drawerCount: 4 },
         fullCorner: {
             size: 100, shelves: 1, shelvesY: [],
@@ -2144,6 +2144,7 @@ window.syncSidebarToWing = function() {
         if (dcRow) dcRow.style.display = (w.desk && w.desk.hasDrawers && w.desk.side !== 'none') ? 'block' : 'none';
     })();
     if (typeof window._syncDeskMergeUI === 'function') window._syncDeskMergeUI();
+    if (typeof window._syncSideDeskFloatUI === 'function') window._syncSideDeskFloatUI(w);
     const deskControls = document.getElementById('desk-controls');
     if (deskControls) deskControls.style.display = (w.desk && w.desk.side !== 'none') ? 'block' : 'none';
 
@@ -3357,6 +3358,31 @@ function restoreHistoryState() {
 }
 
 // ---- Side Cabinet (ארון צד הפוך) ----
+function _paintDeskFloatBtn(btn, on) {
+    if (!btn) return;
+    btn.classList.toggle('active', !!on);
+    btn.style.background = on ? 'var(--accent)' : 'var(--bg-light)';
+    btn.style.color = on ? 'white' : 'var(--text-dark)';
+    btn.style.borderColor = on ? 'var(--accent)' : 'var(--border)';
+}
+
+window._syncSideDeskFloatUI = function(w) {
+    if (!w && typeof getWing === 'function') w = getWing();
+    const on = !!(w && w.desk && w.desk.floating);
+    document.querySelectorAll('.side-desk-float-btn').forEach(function(btn) {
+        _paintDeskFloatBtn(btn, on);
+    });
+};
+
+window._setSideDeskFloating = function(on) {
+    const w = getWing();
+    if (!w) return;
+    if (!w.desk) w.desk = { side: 'right', width: 100, height: 80, hasDrawers: true, drawerHeight: 12, drawerCount: null, mergeDrawers: false, floating: false };
+    w.desk.floating = !!on;
+    window._syncSideDeskFloatUI(w);
+    buildCabinet(); calculatePrice(); saveHistoryState();
+};
+
 window.updateSideUnitType = function(type) {
     const w = getWing();
     if (!w) return;
@@ -3368,7 +3394,7 @@ window.updateSideUnitType = function(type) {
     } else if (type === 'desk') {
         // Enable desk, disable side cabinet
         w.sideCabinet = null;
-        if (!w.desk) w.desk = { side: 'none', width: 100, height: 80, hasDrawers: true, drawerHeight: 12, drawerCount: null, mergeDrawers: false };
+        if (!w.desk) w.desk = { side: 'none', width: 100, height: 80, hasDrawers: true, drawerHeight: 12, drawerCount: null, mergeDrawers: false, floating: false };
         // Default desk side to right if currently none
         if (w.desk.side === 'none') w.desk.side = 'right';
     } else if (type === 'side_cabinet') {
@@ -3398,6 +3424,7 @@ window.updateSideUnitType = function(type) {
         if (deskSideEl) deskSideEl.value = w.desk.side;
         const deskControls = document.getElementById('desk-controls');
         if (deskControls) deskControls.style.display = 'block';
+        window._syncSideDeskFloatUI(w);
     }
 
     // Sync side cabinet UI if side_cabinet

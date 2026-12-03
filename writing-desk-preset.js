@@ -45,7 +45,8 @@ window._applyWritingDeskPreset = function() {
         height: WD_DEFAULT_HEIGHT,
         hasDrawers: true,
         drawerCount: 2,
-        drawerHeight: 12
+        drawerHeight: 12,
+        floating: false
     };
     cw.activeColorPart = 'materialBody';
     cw.materialDesk = cw.materialBody || 'white_matte';
@@ -69,6 +70,26 @@ window._applyWritingDeskPreset = function() {
     }
 
     _updateWritingDeskSectionUI();
+};
+
+function _paintWdFloatBtn(on) {
+    const btn = document.getElementById('wd-float-btn');
+    if (!btn) return;
+    btn.classList.toggle('active', !!on);
+    btn.style.background = on ? 'var(--accent)' : 'var(--bg-light)';
+    btn.style.color = on ? 'white' : 'var(--text-dark)';
+    btn.style.borderColor = on ? 'var(--accent)' : 'var(--border)';
+}
+
+window._setWritingDeskFloating = function(on) {
+    const cw = _getWDWing();
+    if (!cw) return;
+    if (!cw.writingDesk) cw.writingDesk = {};
+    cw.writingDesk.floating = !!on;
+    _paintWdFloatBtn(cw.writingDesk.floating);
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
 };
 
 window._setWritingDeskDrawers = function(enabled) {
@@ -137,6 +158,7 @@ function _updateWritingDeskSectionUI() {
     const dhLbl = document.getElementById('wd-val-drawer-height');
     if (dhSlider) dhSlider.value = dh;
     if (dhLbl) dhLbl.innerText = dh + ' ס\'\'מ';
+    _paintWdFloatBtn(!!wd.floating);
 }
 
 window._updateWritingDeskSectionVisibility = function() {

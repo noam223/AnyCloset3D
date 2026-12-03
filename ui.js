@@ -16732,7 +16732,9 @@ function _formatDeskAddition(item, itemObj, liveState) {
     }
     const sd = _sideDeskFromSources(itemObj, liveState);
     if (sd) {
-        labels.push(sd.side === 'left' ? 'מצורף שולחן חיצוני (משמאל)' : 'מצורף שולחן חיצוני (מימין)');
+        let sdLab = sd.side === 'left' ? 'מצורף שולחן חיצוני (משמאל)' : 'מצורף שולחן חיצוני (מימין)';
+        if (sd.floating) sdLab += ' — מרחף';
+        labels.push(sdLab);
         dimLines.push('רוחב: ' + Math.round(sd.width || 100) + ' ס"מ | גובה: ' + Math.round(sd.height || 80) + ' ס"מ');
     }
     if (_hasInternalDeskFromSources(itemObj, liveState)) {
@@ -16964,6 +16966,7 @@ const preview = (typeof window._captureCabinetPreviewImages === 'function')
             writingDeskHasDrawers: !_isWritingDeskCart || _wdCart.hasDrawers !== false,
             writingDeskDrawerCount: _isWritingDeskCart ? _wdDrawerCountCart : undefined,
             writingDeskDrawerHeight: _isWritingDeskCart && _wdCart.drawerHeight != null ? _wdCart.drawerHeight : undefined,
+            writingDeskFloating: _isWritingDeskCart ? !!_wdCart.floating : undefined,
             hasOpenCells: openCellsCount > 0,
             extraColors: extraColorsStr,
             shelves: (_isWritingDeskCart || _isFloatingShelfCart) ? 0 : totalShelves,
@@ -19424,6 +19427,13 @@ function _cartIsWritingDesk(itemObj) {
     return !!(rs && rs.presetId === 'writing-desk');
 }
 
+function _writingDeskIsFloating(item, itemObj) {
+    if (item && item.writingDeskFloating) return true;
+    const rs = itemObj && itemObj.rawState;
+    const wd = rs && rs.wings && rs.wings.center && rs.wings.center.writingDesk;
+    return !!(wd && wd.floating);
+}
+
 function _cartIsFloatingShelf(itemObj) {
     if (!itemObj) return false;
     if (itemObj.spec && itemObj.spec.isFloatingShelf) return true;
@@ -19919,6 +19929,7 @@ function _collectPrintSpecRows(item, itemObj) {
         } else {
             rows.push({ id: 'writingDeskDrawers', label: 'מגירות', value: 'ללא' });
         }
+        rows.push({ id: 'writingDeskFloating', label: 'רגל בקצה', value: _writingDeskIsFloating(item, itemObj) ? 'ללא — שולחן מרחף' : 'כן' });
     } else if ((itemObj && _ensureSlidingDoorSpec(itemObj)) || item.slidingDoor) {
         const _sdHw = (itemObj && itemObj.spec && itemObj.spec.slidingDoor) || item.slidingDoor;
         rows.push({ id: 'slidingNumDoors', label: 'מספר דלתות הזזה', value: `${_sdHw.numDoors} דלתות` });
@@ -20993,6 +21004,7 @@ function _printHardwareRows(item, itemObj, thStyle, tdStyle, sectionStyle) {
         } else {
             html += _printTr(thStyle, tdStyle, 'מגירות', 'ללא');
         }
+        html += _printTr(thStyle, tdStyle, 'רגל בקצה', _writingDeskIsFloating(item, itemObj) ? 'ללא — שולחן מרחף' : 'כן');
         return html;
     }
     const _sdHwPrint = (itemObj && _ensureSlidingDoorSpec(itemObj)) || item.slidingDoor;
@@ -22984,6 +22996,7 @@ function _buildCustomerSummaryDetails(itemObj) {
         } else {
             details.push('מגירות: ללא');
         }
+        if (_writingDeskIsFloating(item, itemObj)) details.push('רגל בקצה: ללא — שולחן מרחף');
         if (typeof window._appendOrderOptsSummaryLines === 'function') {
             window._appendOrderOptsSummaryLines(details, rawState);
         }

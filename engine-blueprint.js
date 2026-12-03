@@ -96,6 +96,7 @@ function _bpDrawSideDeskFrontParts(p, desk, ox, oy, dW, dH, sc, fill, STROKE, ST
     const dSvgH = dHeight * sc;
     const legT = (state.thickness || 1.7) * sc;
     const hasDrawers = desk.hasDrawers !== false;
+    const floating = !!desk.floating;
     const deskSurfCm = _bpDeskSurfaceT(hasDrawers);
     const deskSurfT = deskSurfCm * sc;
     const deskX = dSide === 'left' ? (ox - dSvgW) : (ox + dW);
@@ -104,16 +105,16 @@ function _bpDrawSideDeskFrontParts(p, desk, ox, oy, dW, dH, sc, fill, STROKE, ST
     const legX = dSide === 'left' ? deskX : (deskX + dSvgW - legT);
     const drawRect = (x, y, w, h, f, s, sw) => p.push(`<rect x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" width="${(+w).toFixed(1)}" height="${(+h).toFixed(1)}" fill="${f}" stroke="${s}" stroke-width="${sw || 1.5}"/>`);
     const FILL_DESK = '#fed7aa';
-    drawRect(legX, deskTopY, legT, dSvgH, fill || FILL_DESK, STROKE, 1.5);
+    if (!floating) drawRect(legX, deskTopY, legT, dSvgH, fill || FILL_DESK, STROKE, 1.5);
     drawRect(deskX, deskTopY, dSvgW, deskSurfT, fill || FILL_DESK, STROKE, 1.5);
     const dimOuterX = dSide === 'left' ? (deskX - 14) : (deskX + dSvgW + 14);
     if (hasDrawers) {
         const numDrawers = (desk.drawerCount != null) ? desk.drawerCount : (dWidth <= 80 ? 1 : 2);
-        const innerSvgW = dSvgW - legT;
+        const innerSvgW = floating ? dSvgW : (dSvgW - legT);
         const drawerSvgW = innerSvgW / numDrawers;
         const drawerSvgH = drawerH * sc;
         const drawerSvgY = deskTopY + deskSurfT;
-        const drawerStartX = dSide === 'left' ? deskX : (deskX + legT);
+        const drawerStartX = floating ? deskX : (dSide === 'left' ? deskX : (deskX + legT));
         for (let di = 0; di < numDrawers; di++) {
             const dx = drawerStartX + di * drawerSvgW;
             drawRect(dx + 1, drawerSvgY + 1, drawerSvgW - 2, drawerSvgH - 2, 'rgba(255,255,255,0.7)', STROKE_THIN || STROKE, 0.8);
@@ -142,7 +143,7 @@ function _bpDrawSideDeskFrontParts(p, desk, ox, oy, dW, dH, sc, fill, STROKE, ST
     }
     const midX = deskX + dSvgW / 2;
     const midY = deskTopY + dSvgH / 2;
-    p.push(`<text x="${midX.toFixed(1)}" y="${(midY + 4).toFixed(1)}" text-anchor="middle" font-family="${FONT || 'Rubik,Tahoma,sans-serif'}" font-size="11" fill="${STROKE}" opacity="0.85">שולחן צד</text>`);
+    p.push(`<text x="${midX.toFixed(1)}" y="${(midY + 4).toFixed(1)}" text-anchor="middle" font-family="${FONT || 'Rubik,Tahoma,sans-serif'}" font-size="11" fill="${STROKE}" opacity="0.85">${floating ? 'שולחן צד (מרחף)' : 'שולחן צד'}</text>`);
 }
 
 function _bpCenterWritingDesk(cw) {
@@ -155,7 +156,9 @@ function _bpCenterWritingDesk(cw) {
         height: wing.writingDesk.height != null ? wing.writingDesk.height : (wing.globalHeight || 75),
         hasDrawers: wing.writingDesk.hasDrawers !== false,
         drawerCount: wing.writingDesk.drawerCount,
-        drawerHeight: wing.writingDesk.drawerHeight != null ? wing.writingDesk.drawerHeight : 12
+        drawerHeight: wing.writingDesk.drawerHeight != null ? wing.writingDesk.drawerHeight : 12,
+        floating: !!wing.writingDesk.floating,
+        omitLeg: (typeof window._writingDeskOmitLeg === 'function') ? window._writingDeskOmitLeg(wing.writingDesk) : (wing.writingDesk.floating ? 'right' : null)
     };
 }
 
@@ -172,19 +175,24 @@ function _bpDrawWritingDeskFrontParts(p, wd, ox, oy, dW, dH, sc, fill, STROKE, S
     const deskBotY = oy + dH;
     const deskTopY = oy;
     const FILL_WD = fill || '#e8f0fe';
+    const omitLeg = wd.omitLeg || null;
+    const hasLeftLeg = omitLeg !== 'left';
+    const hasRightLeg = omitLeg !== 'right';
     const drawRect = (x, y, w, h, f, s, sw) => p.push(`<rect x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" width="${(+w).toFixed(1)}" height="${(+h).toFixed(1)}" fill="${f}" stroke="${s}" stroke-width="${sw || 1.5}"/>`);
 
-    drawRect(ox, deskTopY + deskSurfT, legT, dH - deskSurfT, FILL_WD, STROKE, 1.5);
-    drawRect(ox + dW - legT, deskTopY + deskSurfT, legT, dH - deskSurfT, FILL_WD, STROKE, 1.5);
+    if (hasLeftLeg) drawRect(ox, deskTopY + deskSurfT, legT, dH - deskSurfT, FILL_WD, STROKE, 1.5);
+    if (hasRightLeg) drawRect(ox + dW - legT, deskTopY + deskSurfT, legT, dH - deskSurfT, FILL_WD, STROKE, 1.5);
     drawRect(ox, deskTopY, dW, deskSurfT, FILL_WD, STROKE, 1.5);
 
+    const innerLeft = hasLeftLeg ? (ox + legT) : ox;
+    const innerRight = hasRightLeg ? (ox + dW - legT) : (ox + dW);
+    const innerSvgW = Math.max(innerRight - innerLeft, 2);
     if (wd.hasDrawers !== false) {
         const numDrawers = wd.drawerCount != null ? wd.drawerCount : (dWidth <= 80 ? 1 : 2);
-        const innerSvgW = dW - 2 * legT;
         const drawerSvgW = innerSvgW / numDrawers;
         const drawerSvgH = drawerHcm * sc;
         const drawerSvgY = deskTopY + deskSurfT;
-        const drawerStartX = ox + legT;
+        const drawerStartX = innerLeft;
         for (let di = 0; di < numDrawers; di++) {
             const dx = drawerStartX + di * drawerSvgW;
             drawRect(dx + 1, drawerSvgY + 1, drawerSvgW - 2, drawerSvgH - 2, 'rgba(255,255,255,0.7)', STROKE_THIN || STROKE, 0.8);
@@ -196,17 +204,19 @@ function _bpDrawWritingDeskFrontParts(p, wd, ox, oy, dW, dH, sc, fill, STROKE, S
         dimVFn(ox + dW + 14, drawerSvgY, drawerSvgY + drawerSvgH, `${_bpMm(drawerHcm)}`);
         dimVFn(ox + dW + 48, drawerSvgY + drawerSvgH, deskBotY, `${_bpMm((dHeight - deskSurfCm - drawerHcm))}`);
     } else {
-        drawRect(ox + legT, deskTopY + deskSurfT, dW - 2 * legT, dH - deskSurfT, 'white', STROKE_THIN || STROKE, 0.5);
+        drawRect(innerLeft, deskTopY + deskSurfT, innerSvgW, dH - deskSurfT, 'white', STROKE_THIN || STROKE, 0.5);
     }
 
     dimHFn(ox, ox + dW, deskBotY + 36, `${_bpMm(dWidth)}`);
     dimVLeftFn(ox - 14, deskTopY, deskBotY, `${_bpMm(dHeight)}`);
-    if (dW - 2 * legT > 20) {
-        dimHFn(ox + legT, ox + dW - legT, deskBotY + 18, `${_bpMm((dWidth - 2 * legTCm))}`, false);
+    if (innerSvgW > 20) {
+        const openCm = dWidth - (hasLeftLeg ? legTCm : 0) - (hasRightLeg ? legTCm : 0);
+        dimHFn(innerLeft, innerRight, deskBotY + 18, `${_bpMm(openCm)}`, false);
     }
     const midX = ox + dW / 2;
     const midY = deskTopY + dH / 2;
-    p.push(`<text x="${midX.toFixed(1)}" y="${(midY + 4).toFixed(1)}" text-anchor="middle" font-family="${FONT || 'Rubik,Tahoma,sans-serif'}" font-size="12" fill="${STROKE}" opacity="0.85">שולחן כתיבה</text>`);
+    const wdLabel = wd.floating ? 'שולחן כתיבה (מרחף)' : 'שולחן כתיבה';
+    p.push(`<text x="${midX.toFixed(1)}" y="${(midY + 4).toFixed(1)}" text-anchor="middle" font-family="${FONT || 'Rubik,Tahoma,sans-serif'}" font-size="12" fill="${STROKE}" opacity="0.85">${wdLabel}</text>`);
 }
 
 /** Writing desk — side profile (depth × height) */
@@ -3270,8 +3280,8 @@ window._generateMultiViewBlueprintPages = function() {
                 const _legTCm = state.thickness || 1.7;
                 const _legTW = _legTCm * sc;
                 const _legTD = cD * sc;
-                makeRect(p, wx(-cW/2), wz(0), _legTW, _legTD, '#cbd5e1', STROKE_THIN, 1);
-                makeRect(p, wx(cW/2) - _legTW, wz(0), _legTW, _legTD, '#cbd5e1', STROKE_THIN, 1);
+                if (_wdTV.omitLeg !== 'left') makeRect(p, wx(-cW/2), wz(0), _legTW, _legTD, '#cbd5e1', STROKE_THIN, 1);
+                if (_wdTV.omitLeg !== 'right') makeRect(p, wx(cW/2) - _legTW, wz(0), _legTW, _legTD, '#cbd5e1', STROKE_THIN, 1);
             }
             p.push(`<text x="${wx(0).toFixed(1)}" y="${(wz(cD)+13).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="13" fill="${STROKE}" opacity="0.6">משטח</text>`);
         } else {
