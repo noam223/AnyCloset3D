@@ -2978,6 +2978,34 @@ body.color-tab-sd-nocolor #mobile-sd-door-panels-container {
     cursor:pointer; font-family:inherit; display:flex; align-items:center; justify-content:center; gap:8px;
 }
 .space-cab-leave-btn:hover { background: rgba(180,83,9,0.14); }
+
+/* Space cabinet actions: one row, each button a distinct solid color.
+   Selectors repeat the .sidebar-header variants so they win in the dark sidebar. */
+.space-cab-action-row { display:flex; gap:6px; margin-top:6px; }
+.space-cab-action-row .space-cab-add-btn,
+.space-cab-action-row .space-cab-join-btn,
+.space-cab-action-row .space-cab-leave-btn,
+.sidebar-header .space-cab-action-row .space-cab-add-btn,
+.sidebar-header .space-cab-action-row .space-cab-join-btn,
+.sidebar-header .space-cab-action-row .space-cab-leave-btn {
+    flex:1 1 0; min-width:0; width:auto; margin:0; padding:8px 4px;
+    font-size:0.72rem; font-weight:700; line-height:1.25; color:#fff;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+    text-align:center; white-space:normal; border-radius:8px; border:1.5px solid transparent;
+    box-shadow:none; cursor:pointer; font-family:inherit;
+}
+.space-cab-action-row .space-cab-add-btn,
+.sidebar-header .space-cab-action-row .space-cab-add-btn { background:#2563eb; border-color:#1d4ed8; }
+.space-cab-action-row .space-cab-join-btn,
+.sidebar-header .space-cab-action-row .space-cab-join-btn { background:#0d9488; border-color:#0f766e; }
+.space-cab-action-row .space-cab-leave-btn,
+.sidebar-header .space-cab-action-row .space-cab-leave-btn { background:#d97706; border-color:#b45309; }
+.space-cab-action-row .space-cab-add-btn:hover,
+.sidebar-header .space-cab-action-row .space-cab-add-btn:hover { background:#1d4ed8; border-color:#1e40af; color:#fff; }
+.space-cab-action-row .space-cab-join-btn:hover,
+.sidebar-header .space-cab-action-row .space-cab-join-btn:hover { background:#0f766e; border-color:#115e59; color:#fff; }
+.space-cab-action-row .space-cab-leave-btn:hover,
+.sidebar-header .space-cab-action-row .space-cab-leave-btn:hover { background:#b45309; border-color:#92400e; color:#fff; }
 .space-cab-join-list { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
 .space-cab-join-item {
     width:100%; padding:8px 10px; border-radius:8px; border:1.5px solid #99f6e4;

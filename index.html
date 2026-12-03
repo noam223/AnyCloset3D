@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20260828delDate">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
-    <link rel="stylesheet" href="style.css?v=20261203deskTab1">
+    <link rel="stylesheet" href="style.css?v=20261203spaceRow1">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -141,6 +141,7 @@
             <div id="kitchen-l-hint" style="display:none;font-size:0.72rem;color:var(--accent);margin-top:6px;line-height:1.35;">פינת ר: בחרו זרוע בהדמיה ואז <strong>+60</strong>.</div>
         </div>
         <div id="space-cab-tabs" style="display:none;">
+            <div class="space-cab-action-row">
             <button type="button" id="btn-add-space-cab" class="space-cab-add-btn" onclick="addSpaceCabinet()">
                 <i class="fa-solid fa-plus"></i> הוסף ארון במרחב
             </button>
@@ -150,6 +151,7 @@
             <button type="button" id="btn-leave-space-cab" class="space-cab-leave-btn" onclick="removeCabinetFromSpace()" style="display:none;" title="הוצא את הארון הנוכחי מהמרחב המשותף — הארון יישאר בפרויקט כארון נפרד">
                 <i class="fa-solid fa-link-slash"></i> הוצא מהמרחב
             </button>
+            </div>
             <div id="space-cab-join-list" class="space-cab-join-list" style="display:none;"></div>
             <div id="space-cab-tabs-btns" class="space-cab-tabs-row" style="display:none;">
                 <button type="button" id="space-cab-tab-0" class="space-cab-tab" onclick="switchSpaceCabinet(0)">ארון 1</button>
@@ -2533,6 +2535,7 @@
             </div>
         </div>
         <div id="mobile-space-cab-tabs" style="display:none;margin:0 0 14px;">
+            <div class="space-cab-action-row">
             <button type="button" id="mobile-btn-add-space-cab" class="space-cab-add-btn" onclick="addSpaceCabinet()">
                 <i class="fa-solid fa-plus"></i> הוסף ארון במרחב
             </button>
@@ -2542,6 +2545,7 @@
             <button type="button" id="mobile-btn-leave-space-cab" class="space-cab-leave-btn" onclick="removeCabinetFromSpace()" style="display:none;" title="הוצא את הארון הנוכחי מהמרחב המשותף — הארון יישאר בפרויקט כארון נפרד">
                 <i class="fa-solid fa-link-slash"></i> הוצא מהמרחב
             </button>
+            </div>
             <div id="mobile-space-cab-join-list" class="space-cab-join-list" style="display:none;"></div>
             <div id="mobile-space-cab-tabs-btns" class="space-cab-tabs-row" style="display:none;margin-top:8px;">
                 <button type="button" id="mobile-space-cab-tab-0" class="space-cab-tab" onclick="switchSpaceCabinet(0)">ארון 1</button>
