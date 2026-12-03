@@ -1293,15 +1293,14 @@ window._kitchenBrandTexture = function(brand) {
     if (hit && hit.loading) return null;
     window._kitCtTexCache[key] = { loading: true, map: null };
     const loader = new THREE.TextureLoader();
-    loader.load(brand.texture + (brand.texture.indexOf('?') >= 0 ? '' : '?v=20261204stone1'), function(tex) {
+    loader.load(brand.texture + (brand.texture.indexOf('?') >= 0 ? '' : '?v=20261204stone3'), function(tex) {
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(1, 1);
         if (window.renderer && window.renderer.capabilities) {
             tex.anisotropy = window.renderer.capabilities.getMaxAnisotropy();
         }
-        if (tex.colorSpace !== undefined && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
-        else if (tex.encoding !== undefined && THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+        // Do NOT set sRGBEncoding — engine uses linear pipeline so JPG bytes match source swatch colors
         window._kitCtTexCache[key] = { loading: false, map: tex };
         // Rebuild so the worktop picks up the loaded map
         if (window._isKitchenPreset && window._isKitchenPreset() && typeof buildCabinet === 'function') {
@@ -1321,25 +1320,31 @@ window._kitchenCountertopMaterial = function(fallbackMat) {
     const map = window._kitchenBrandTexture(brand);
     const key = brand.id + '-' + brand.colorHex + (map ? '-tex' : '-solid');
     if (!window._kitCtMatCache[key]) {
-        const mat = new THREE.MeshStandardMaterial({
+        const env = window._hdrEnvMap || window._studioEnvMap || null;
+        const isPolished = brand.kind !== 'אקריל' && brand.finish !== 'matte';
+        const mat = new THREE.MeshPhysicalMaterial({
             color: map ? 0xffffff : brand.colorHex,
             map: map || null,
-            roughness: brand.kind === 'פורצלן' ? 0.3 : (brand.kind === 'שיש טבעי' ? 0.45 : (brand.kind === 'אקריל' ? 0.5 : 0.34)),
-            metalness: 0.02,
-            envMap: window._studioEnvMap || null,
-            envMapIntensity: brand.kind === 'אקריל' ? 0.2 : 0.45
+            roughness: isPolished ? 0.14 : 0.42,
+            metalness: 0.04,
+            clearcoat: isPolished ? 0.85 : 0.15,
+            clearcoatRoughness: isPolished ? 0.08 : 0.35,
+            reflectivity: isPolished ? 0.9 : 0.35,
+            envMap: env,
+            envMapIntensity: isPolished ? 0.85 : 0.25
         });
         mat.userData.kitStone = true;
         if (brand.slab) mat.userData.kitSlab = brand.slab;
         window._kitCtMatCache[key] = mat;
     } else {
         const mat = window._kitCtMatCache[key];
+        const env = window._hdrEnvMap || window._studioEnvMap || null;
         if (map && mat.map !== map) {
             mat.map = map;
             mat.needsUpdate = true;
         }
-        if (window._studioEnvMap && mat.envMap !== window._studioEnvMap) {
-            mat.envMap = window._studioEnvMap;
+        if (env && mat.envMap !== env) {
+            mat.envMap = env;
             mat.needsUpdate = true;
         }
     }
