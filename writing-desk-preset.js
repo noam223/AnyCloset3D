@@ -90,6 +90,8 @@ window._setWritingDeskFloating = function(on) {
     cw.writingDesk.floating = !!on;
     _paintWdFloatBtn(cw.writingDesk.floating);
     if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof window._buildSpaceCabMoveHandle === 'function') window._buildSpaceCabMoveHandle();
+    if (typeof updateDragHandlesPosition === 'function') updateDragHandlesPosition();
     if (typeof calculatePrice === 'function') calculatePrice();
     if (typeof saveHistoryState === 'function') saveHistoryState();
 };
@@ -101,6 +103,8 @@ window._setWritingDeskDrawers = function(enabled) {
     cw.writingDesk.hasDrawers = !!enabled;
     _updateWritingDeskSectionUI();
     if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof window._buildSpaceCabMoveHandle === 'function') window._buildSpaceCabMoveHandle();
+    if (typeof updateDragHandlesPosition === 'function') updateDragHandlesPosition();
     if (typeof calculatePrice === 'function') calculatePrice();
     if (typeof saveHistoryState === 'function') saveHistoryState();
 };
@@ -132,6 +136,8 @@ window._setWritingDeskDrawerHeight = function(val) {
     if (slider) slider.value = h;
     if (lbl) lbl.innerText = h + ' ס\'\'מ';
     if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof window._buildSpaceCabMoveHandle === 'function') window._buildSpaceCabMoveHandle();
+    if (typeof updateDragHandlesPosition === 'function') updateDragHandlesPosition();
     if (typeof calculatePrice === 'function') calculatePrice();
     if (typeof saveHistoryState === 'function') saveHistoryState();
 };

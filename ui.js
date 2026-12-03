@@ -15395,9 +15395,109 @@ window._spaceCarcassPivotLocalY = function(fp) {
     return fo + (h - fo) / 2;
 };
 
+function _spaceSlotMeta(slot) {
+    const info = window._getSpacePairInfo();
+    if (!info || info.slotIndices[slot] == null) return null;
+    const idx = info.slotIndices[slot];
+    if (state.editingCartIndex === idx) {
+        return {
+            presetId: state.presetId,
+            wings: state.wings,
+            thickness: state.thickness || 1.7,
+            writingDesk: (state.wings && state.wings.center && state.wings.center.writingDesk) || state.writingDesk || null,
+            item: state.orderCart[idx] || null
+        };
+    }
+    const item = state.orderCart[idx];
+    const rs = (item && item.rawState) || {};
+    const c = rs.wings && rs.wings.center;
+    return {
+        presetId: rs.presetId,
+        wings: rs.wings || null,
+        thickness: rs.thickness || (c && c.thickness) || 1.7,
+        writingDesk: (c && c.writingDesk) || rs.writingDesk || null,
+        item: item || null
+    };
+}
+
+function _spaceRotateLocalBox(b, rot) {
+    const r = ((Math.round((Number(rot) || 0) / 90) * 90) % 360 + 360) % 360;
+    if (r === 90) {
+        return { minX: -b.maxZ, maxX: -b.minZ, minY: b.minY, maxY: b.maxY, minZ: b.minX, maxZ: b.maxX };
+    }
+    if (r === 180) {
+        return { minX: -b.maxX, maxX: -b.minX, minY: b.minY, maxY: b.maxY, minZ: -b.maxZ, maxZ: -b.minZ };
+    }
+    if (r === 270) {
+        return { minX: b.minZ, maxX: b.maxZ, minY: b.minY, maxY: b.maxY, minZ: -b.maxX, maxZ: -b.minX };
+    }
+    return { minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY, minZ: b.minZ, maxZ: b.maxZ };
+}
+
+window._spaceFootprintSolids = function(fp) {
+    if (fp && fp.solids && fp.solids.length) return fp.solids;
+    const cx = (fp && fp.cx) || 0;
+    const cz = (fp && fp.cz) || 0;
+    const w = (fp && fp.w) || 160;
+    const d = (fp && fp.d) || 54;
+    const fo = (fp && fp.floorOffset) || 0;
+    const h = (fp && fp.h) || 240;
+    return [{
+        minX: cx - w / 2, maxX: cx + w / 2,
+        minY: fo, maxY: h,
+        minZ: cz - d / 2, maxZ: cz + d / 2
+    }];
+};
+
 window._spaceCabinetFootprint = function(slot) {
-    const wings = window._spaceWingsForSlot(slot);
+    const meta = _spaceSlotMeta(slot);
+    const wings = (meta && meta.wings) || window._spaceWingsForSlot(slot);
     const c = wings && wings.center;
+    const rot = (window._spaceOffsetForSlot(slot).rot || 0);
+
+    if (meta && meta.presetId === 'writing-desk') {
+        const wd = meta.writingDesk || {};
+        const w = (c && c.width) || 120;
+        const d = (c && c.depth) || 60;
+        const h = (wd.height != null) ? wd.height : ((c && c.globalHeight) || 75);
+        const hasDrawers = wd.hasDrawers !== false;
+        const drawerH = (wd.drawerHeight != null) ? wd.drawerHeight : 12;
+        const t = Math.max(0.5, Number(meta.thickness) || 1.7);
+        const deskT = (typeof window._deskSurfaceThickness === 'function')
+            ? window._deskSurfaceThickness(hasDrawers, t)
+            : (hasDrawers ? t : 2.8);
+        const isLive = meta.item && state.orderCart && state.orderCart[state.editingCartIndex] === meta.item;
+        const wdEff = (!isLive && meta.item && meta.item.writingDeskFloating && !wd.floating)
+            ? Object.assign({}, wd, { floating: true }) : wd;
+        const floating = (typeof window._writingDeskOmitLeg === 'function')
+            ? (window._writingDeskOmitLeg(wdEff) === 'both')
+            : !!wdEff.floating;
+        const bandBottom = Math.max(0, h - deskT - (hasDrawers ? drawerH : 0));
+        const solidsLocal = [{
+            minX: -w / 2, maxX: w / 2,
+            minY: bandBottom, maxY: h,
+            minZ: -d / 2, maxZ: d / 2
+        }];
+        if (!floating && bandBottom > 0.1) {
+            solidsLocal.push({
+                minX: -w / 2, maxX: -w / 2 + t,
+                minY: 0, maxY: bandBottom,
+                minZ: -d / 2, maxZ: d / 2
+            });
+            solidsLocal.push({
+                minX: w / 2 - t, maxX: w / 2,
+                minY: 0, maxY: bandBottom,
+                minZ: -d / 2, maxZ: d / 2
+            });
+        }
+        const solids = solidsLocal.map(function(b) { return _spaceRotateLocalBox(b, rot); });
+        const fo = floating ? bandBottom : 0;
+        if (rot === 90 || rot === 270) {
+            return { w: d, h: h, d: w, cx: 0, cz: 0, floorOffset: fo, rot: rot, solids: solids };
+        }
+        return { w: w, h: h, d: d, cx: 0, cz: 0, floorOffset: fo, rot: rot, solids: solids };
+    }
+
     let w = (c && c.width) || 160;
     let d = (c && c.depth) || 54;
     let cx = 0;
@@ -15442,7 +15542,6 @@ window._spaceCabinetFootprint = function(slot) {
         h += (uu._upperGap || 0) + uuH;
     }
     // World-axis extents: a quarter turn swaps width (X) and depth (Z), and their centres
-    const rot = (window._spaceOffsetForSlot(slot).rot || 0);
     if (rot === 90 || rot === 270) {
         return { w: d, h: h, d: w, cx: cz, cz: -cx, floorOffset: fo, rot: rot };
     }
@@ -15522,10 +15621,10 @@ window._applySpaceOverviewViewMode = function() {
 window._clampSpaceOffsetAgainstOthers = function(x, y, movingSlot, opts) {
     opts = opts || {};
     const info = window._getSpacePairInfo();
-    x = Math.max(-800, Math.min(800, Number(x) || 0));
-    y = Math.max(0, Math.min(400, Number(y) || 0));
-    let z = Math.max(-400, Math.min(600, Number(opts.z) || 0));
-    if (!info || movingSlot == null) return { x: Math.round(x), y: Math.round(y), z: Math.round(z) };
+    x = Math.round(Math.max(-800, Math.min(800, Number(x) || 0)));
+    y = Math.round(Math.max(0, Math.min(400, Number(y) || 0)));
+    let z = Math.round(Math.max(-400, Math.min(600, Number(opts.z) || 0)));
+    if (!info || movingSlot == null) return { x: x, y: y, z: z };
 
     const dM = window._spaceCabinetFootprint(movingSlot);
     const foM = dM.floorOffset || 0;
@@ -15539,71 +15638,144 @@ window._clampSpaceOffsetAgainstOthers = function(x, y, movingSlot, opts) {
         const off0 = window._spaceOffsetForSlot(0);
         const hostBack = (off0.z || 0) + (fp0.cz || 0) - fp0.d / 2;
         const moverBackLocal = mCz0 - dM.d / 2;
-        minCenterZ = hostBack - moverBackLocal;
+        minCenterZ = Math.ceil((hostBack - moverBackLocal) - 1e-9);
         z = Math.max(minCenterZ, z);
     }
 
-    function overlapZAt(zz, oOffZ, dO) {
-        const a0 = (oOffZ + (dO.cz || 0)) - dO.d / 2;
-        const a1 = (oOffZ + (dO.cz || 0)) + dO.d / 2;
-        const b0 = (zz + mCz0) - dM.d / 2;
-        const b1 = (zz + mCz0) + dM.d / 2;
-        return Math.min(a1, b1) - Math.max(a0, b0);
+    const mSolids = window._spaceFootprintSolids(dM);
+    const outerM = {
+        minX: mCx0 - dM.w / 2, maxX: mCx0 + dM.w / 2,
+        minY: foM, maxY: dM.h,
+        minZ: mCz0 - dM.d / 2, maxZ: mCz0 + dM.d / 2
+    };
+
+    function shiftBox(b, ox, oy, oz) {
+        return {
+            minX: b.minX + ox, maxX: b.maxX + ox,
+            minY: b.minY + oy, maxY: b.maxY + oy,
+            minZ: b.minZ + oz, maxZ: b.maxZ + oz
+        };
     }
 
-    function overlapYAt(yy, oOffY, dO, foO) {
-        const b0 = oOffY + foO;
-        const t0 = oOffY + dO.h;
-        const b1 = yy + foM;
-        const t1 = yy + dM.h;
-        return Math.min(t0, t1) - Math.max(b0, b1);
+    function boxOverlap(a, b) {
+        const ox = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+        if (ox <= 1e-6) return null;
+        const oy = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
+        if (oy <= 1e-6) return null;
+        const oz = Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ);
+        if (oz <= 1e-6) return null;
+        return { ox: ox, oy: oy, oz: oz };
     }
 
-    info.members.forEach(function(m) {
-        if (m.slot === movingSlot) return;
-        const dO = window._spaceCabinetFootprint(m.slot);
-        const oOff = window._spaceOffsetForSlot(m.slot);
-        const foO = dO.floorOffset || 0;
-        const oCx = oOff.x + (dO.cx || 0);
-        const oCz = (oOff.z || 0) + (dO.cz || 0);
-        const half = (dO.w + dM.w) / 2;
-        const dx = (x + mCx0) - oCx;
-        const overlapX = half - Math.abs(dx);
-        const overlapY = overlapYAt(y, oOff.y, dO, foO);
-        const oZ = oOff.z || 0;
-        if (overlapX > 0 && overlapY > 0 && overlapZAt(z, oZ, dO) > 0) {
-            const prefer = opts.preferAxis;
-            const pushX = prefer === 'x' ? true : prefer === 'y' ? false : (overlapX <= overlapY);
-            if (prefer === 'z') {
-                const halfD = Math.ceil((dO.d + dM.d) / 2 - 1e-9);
-                const prevZ = opts.prevZ != null ? opts.prevZ : z;
-                const mCz = z + mCz0;
-                const nextCz = (mCz < oCz || (mCz === oCz && (prevZ + mCz0) < oCz))
-                    ? oCz - halfD : oCz + halfD;
-                z = nextCz - mCz0;
-                if (z < minCenterZ) z = (oCz + halfD) - mCz0;
-            } else if (pushX) {
-                let sign = dx < 0 ? -1 : (dx > 0 ? 1 : 0);
-                if (!sign && opts.prevX != null) {
-                    const prevDx = ((opts.prevX || 0) + mCx0) - oCx;
-                    sign = prevDx < 0 ? -1 : 1;
-                }
-                if (!sign) sign = 1;
-                x = (oCx + sign * Math.ceil(half - 1e-9)) - mCx0;
-            } else {
-                y = Math.max(0, Math.ceil(oOff.y + dO.h - foM - 1e-9));
-                if (overlapX > 0 && overlapYAt(y, oOff.y, dO, foO) > 0) {
-                    let sign = dx < 0 ? -1 : (dx > 0 ? 1 : 0);
-                    if (!sign && opts.prevX != null) {
-                        const prevDx = ((opts.prevX || 0) + mCx0) - oCx;
-                        sign = prevDx < 0 ? -1 : 1;
-                    }
-                    if (!sign) sign = 1;
-                    x = (oCx + sign * Math.ceil(half - 1e-9)) - mCx0;
-                }
+    function anyOverlapAt(cx, cy, cz, oSolids) {
+        for (let i = 0; i < mSolids.length; i++) {
+            const wm = shiftBox(mSolids[i], cx, cy, cz);
+            for (let j = 0; j < oSolids.length; j++) {
+                if (boxOverlap(wm, oSolids[j])) return true;
             }
         }
-    });
+        return false;
+    }
+
+    function resolvePair(cx, cy, cz, mBox, oBox) {
+        const wm = shiftBox(mBox, cx, cy, cz);
+        const ov = boxOverlap(wm, oBox);
+        if (!ov) return null;
+        const mBoxCx = (mBox.minX + mBox.maxX) / 2;
+        const mBoxCy = (mBox.minY + mBox.maxY) / 2;
+        const mBoxCz = (mBox.minZ + mBox.maxZ) / 2;
+        const mCx = cx + mBoxCx;
+        const oCx = (oBox.minX + oBox.maxX) / 2;
+        const dx = mCx - oCx;
+        const mCy = cy + mBoxCy;
+        const oCy = (oBox.minY + oBox.maxY) / 2;
+        const dy = mCy - oCy;
+        const mCz = cz + mBoxCz;
+        const oCz = (oBox.minZ + oBox.maxZ) / 2;
+        const prefer = opts.preferAxis;
+        if (prefer === 'z') {
+            const prevZ = opts.prevZ != null ? opts.prevZ : cz;
+            const goBack = mCz < oCz - 1e-6 || (Math.abs(mCz - oCz) <= 1e-6 && (prevZ + mBoxCz) < oCz);
+            let nz = goBack
+                ? Math.floor(oBox.minZ - mBox.maxZ + 1e-9)
+                : Math.ceil(oBox.maxZ - mBox.minZ - 1e-9);
+            if (nz < minCenterZ) nz = Math.ceil(oBox.maxZ - mBox.minZ - 1e-9);
+            return { x: cx, y: cy, z: nz };
+        }
+        const pushX = prefer === 'x' ? true : prefer === 'y' ? false : (ov.ox <= ov.oy);
+        if (pushX) {
+            let sign = dx < -1e-6 ? -1 : (dx > 1e-6 ? 1 : 0);
+            if (!sign && opts.prevX != null) {
+                const prevDx = ((opts.prevX || 0) + mBoxCx) - oCx;
+                sign = prevDx < 0 ? -1 : 1;
+            }
+            if (!sign) sign = 1;
+            const nx = sign < 0
+                ? Math.floor(oBox.minX - mBox.maxX + 1e-9)
+                : Math.ceil(oBox.maxX - mBox.minX - 1e-9);
+            return { x: nx, y: cy, z: cz };
+        }
+        const yDown = Math.floor(oBox.minY - mBox.maxY + 1e-9);
+        const yUp = Math.max(0, Math.ceil(oBox.maxY - mBox.minY - 1e-9));
+        const prevY = opts.prevY != null ? opts.prevY : cy;
+        const wantDown = yDown >= 0 && (dy < -1e-6 || (Math.abs(dy) <= 1e-6 && (prevY + mBoxCy) < oCy));
+        const ny = wantDown ? yDown : yUp;
+        if (boxOverlap(shiftBox(mBox, cx, ny, cz), oBox)) {
+            let sign = dx < -1e-6 ? -1 : (dx > 1e-6 ? 1 : 0);
+            if (!sign && opts.prevX != null) {
+                const prevDx = ((opts.prevX || 0) + mBoxCx) - oCx;
+                sign = prevDx < 0 ? -1 : 1;
+            }
+            if (!sign) sign = 1;
+            const nx = sign < 0
+                ? Math.floor(oBox.minX - mBox.maxX + 1e-9)
+                : Math.ceil(oBox.maxX - mBox.minX - 1e-9);
+            return { x: nx, y: ny, z: cz };
+        }
+        return { x: cx, y: ny, z: cz };
+    }
+
+    for (let outerPass = 0; outerPass < 2; outerPass++) {
+        let movedAny = false;
+        info.members.forEach(function(m) {
+            if (m.slot === movingSlot) return;
+            const dO = window._spaceCabinetFootprint(m.slot);
+            const oOff = window._spaceOffsetForSlot(m.slot);
+            const oZ = oOff.z || 0;
+            const foO = dO.floorOffset || 0;
+            const oSolids = window._spaceFootprintSolids(dO).map(function(b) {
+                return shiftBox(b, oOff.x, oOff.y, oZ);
+            });
+            if (!anyOverlapAt(x, y, z, oSolids)) return;
+            const sx = x, sy = y, sz = z;
+            for (let pass = 0; pass < 4; pass++) {
+                let hit = false;
+                for (let i = 0; i < mSolids.length; i++) {
+                    for (let j = 0; j < oSolids.length; j++) {
+                        const res = resolvePair(x, y, z, mSolids[i], oSolids[j]);
+                        if (res) {
+                            x = res.x; y = res.y; z = res.z;
+                            hit = true;
+                        }
+                    }
+                }
+                if (!hit) break;
+            }
+            // If moving piece cannot fit cleanly inside a multi-solid cavity (e.g. wider than desk legs),
+            // fall back to resolving against the full outer AABB so it never remains stuck inside a leg.
+            if (anyOverlapAt(x, y, z, oSolids)) {
+                const outerO = shiftBox({
+                    minX: (dO.cx || 0) - dO.w / 2, maxX: (dO.cx || 0) + dO.w / 2,
+                    minY: foO, maxY: dO.h,
+                    minZ: (dO.cz || 0) - dO.d / 2, maxZ: (dO.cz || 0) + dO.d / 2
+                }, oOff.x, oOff.y, oZ);
+                const fb = resolvePair(sx, sy, sz, outerM, outerO);
+                if (fb) { x = fb.x; y = fb.y; z = fb.z; }
+            }
+            if (x !== sx || y !== sy || z !== sz) movedAny = true;
+        });
+        if (!movedAny) break;
+    }
 
     // Hard limit: the cabinet (rotated footprint) stays inside the room walls / under the ceiling
     const rb = window._spaceRoomBoundsScene();
@@ -15662,6 +15834,7 @@ window._setSpaceOffset = function(x, y, opts) {
     const offset = window._clampSpaceOffsetAgainstOthers(x, y, movingSlot, {
         preferAxis: opts.preferAxis,
         prevX: prev.x,
+        prevY: prev.y,
         prevZ: prev.z,
         z: zIn
     });
@@ -15701,18 +15874,18 @@ window._spaceSnapOffset = function(x, y, z, slot, axes) {
     if (!info || !axes) return { x: x, y: y, z: z };
     const dM = window._spaceCabinetFootprint(slot);
     const foM = dM.floorOffset || 0;
-    const mCx = dM.cx || 0;
-    const mCz = dM.cz || 0;
+    const mSolids = window._spaceFootprintSolids(dM);
     const xs = [], zs = [], ys = [foM];
     info.members.forEach(function(m) {
         if (m.slot === slot) return;
         const dO = window._spaceCabinetFootprint(m.slot);
         const o = window._spaceOffsetForSlot(m.slot);
-        const ox = o.x + (dO.cx || 0);
-        const oz = (o.z || 0) + (dO.cz || 0);
-        xs.push(ox - dO.w / 2, ox + dO.w / 2);
-        zs.push(oz - dO.d / 2, oz + dO.d / 2);
-        ys.push(o.y + (dO.floorOffset || 0), o.y + dO.h);
+        const oz = o.z || 0;
+        window._spaceFootprintSolids(dO).forEach(function(b) {
+            xs.push(o.x + b.minX, o.x + b.maxX);
+            zs.push(oz + b.minZ, oz + b.maxZ);
+            ys.push(o.y + b.minY, o.y + b.maxY);
+        });
     });
     const rb = window._spaceRoomBoundsScene();
     if (rb) { xs.push(rb.minX, rb.maxX); zs.push(rb.minZ, rb.maxZ); }
@@ -15727,15 +15900,21 @@ window._spaceSnapOffset = function(x, y, z, slot, axes) {
         });
         return best === null ? v : v + best;
     }
+    const mXs = [], mZs = [], mYs = [];
+    mSolids.forEach(function(b) {
+        mXs.push(b.minX, b.maxX);
+        mZs.push(b.minZ, b.maxZ);
+        mYs.push(b.minY, b.maxY);
+    });
     const a = String(axes).toLowerCase();
-    // Snap using AABB centre offsets so kitchen ר edges align flush
+    // Snap using solid faces so legs act like side walls and cabinets align flush under drawers
     if (a.indexOf('x') !== -1) {
-        x = snapEdges(Number(x) || 0, [mCx - dM.w / 2, mCx + dM.w / 2], xs);
+        x = snapEdges(Number(x) || 0, mXs, xs);
     }
     if (a.indexOf('z') !== -1) {
-        z = snapEdges(Number(z) || 0, [mCz - dM.d / 2, mCz + dM.d / 2], zs);
+        z = snapEdges(Number(z) || 0, mZs, zs);
     }
-    if (a.indexOf('y') !== -1) y = snapEdges(Number(y) || 0, [foM, dM.h], ys);
+    if (a.indexOf('y') !== -1) y = snapEdges(Number(y) || 0, mYs, ys);
     return { x: x, y: y, z: z };
 };
 

@@ -6800,9 +6800,13 @@ window._clearSpaceCompanion = function() {
     groups.forEach(function(g) {
         if (g && g.parent) g.parent.remove(g);
     });
+    (window._spaceHostHits || []).forEach(function(h) {
+        if (h && h.parent) h.parent.remove(h);
+    });
     if (window._spaceHostHit && window._spaceHostHit.parent) {
         window._spaceHostHit.parent.remove(window._spaceHostHit);
     }
+    window._spaceHostHits = [];
     window._spaceHostHit = null;
     window._spaceCompanionGroups = [];
     window._spaceCompanionHits = [];
@@ -6819,14 +6823,64 @@ window._clearSpaceCompanion = function() {
     }
 };
 
+/** Hit meshes matching a writing-desk's solid parts so space underneath stays click-through. */
+function _createWritingDeskSpaceHits(g, slot, cartIndex, isHost) {
+    const cw = state.wings && state.wings.center;
+    const wd = (cw && cw.writingDesk) || state.writingDesk || {};
+    const dWidth = (cw && cw.width) || state.width || 120;
+    const dDepth = (cw && cw.depth) || state.depth || 60;
+    const dHeight = (wd.height != null) ? wd.height : ((cw && cw.globalHeight) || state.globalHeight || 75);
+    const t = Math.max(0.5, state.thickness || 1.7);
+    const hasDrawers = wd.hasDrawers !== false;
+    const drawerH = (wd.drawerHeight != null) ? wd.drawerHeight : 12;
+    const deskT = (typeof window._deskSurfaceThickness === 'function')
+        ? window._deskSurfaceThickness(hasDrawers, t)
+        : (hasDrawers ? t : 2.8);
+    const floating = (typeof window._writingDeskOmitLeg === 'function')
+        ? (window._writingDeskOmitLeg(wd) === 'both')
+        : !!wd.floating;
+    const bandBottom = Math.max(0, dHeight - deskT - (hasDrawers ? drawerH : 0));
+    const bandH = Math.max(6, dHeight - bandBottom);
+    const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    const hits = [];
+    function addPart(pw, ph, pd, px, py) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), hitMat);
+        m.position.set(px, py, 0);
+        m.userData.spaceCompanion = true;
+        if (isHost) m.userData.spaceHost = true;
+        m.userData.spaceSlot = slot;
+        m.userData.cartIndex = cartIndex;
+        g.add(m);
+        hits.push(m);
+    }
+    addPart(dWidth, bandH, dDepth, 0, dHeight - bandH / 2);
+    if (!floating && bandBottom > 0.5) {
+        addPart(t, bandBottom, dDepth, -dWidth / 2 + t / 2, bandBottom / 2);
+        addPart(t, bandBottom, dDepth, dWidth / 2 - t / 2, bandBottom / 2);
+    }
+    return hits;
+}
+
 /** Invisible hit volume on the active host so overview click isolates that unit. */
 window._ensureSpaceHostHit = function(info) {
     info = info || ((typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null);
+    (window._spaceHostHits || []).forEach(function(h) {
+        if (h && h.parent) h.parent.remove(h);
+    });
     if (window._spaceHostHit && window._spaceHostHit.parent) {
         window._spaceHostHit.parent.remove(window._spaceHostHit);
     }
+    window._spaceHostHits = [];
     window._spaceHostHit = null;
     if (!info || info.count < 2 || window._spaceIsolateMode || !cabinetGroup) return;
+    if (!window._spaceCompanionHits) window._spaceCompanionHits = [];
+    if (state.presetId === 'writing-desk') {
+        const hits = _createWritingDeskSpaceHits(cabinetGroup, info.activeSlot, info.activeIndex, true);
+        window._spaceHostHits = hits;
+        window._spaceHostHit = hits[0] || null;
+        hits.forEach(function(h) { window._spaceCompanionHits.push(h); });
+        return;
+    }
     const cw = state.wings && state.wings.center;
     let hitW = (cw && cw.width) || state.width || 160;
     let hitH = (cw && cw.globalHeight) || state.globalHeight || 240;
@@ -6853,8 +6907,8 @@ window._ensureSpaceHostHit = function(info) {
     hit.userData.spaceSlot = info.activeSlot;
     hit.userData.cartIndex = info.activeIndex;
     cabinetGroup.add(hit);
+    window._spaceHostHits = [hit];
     window._spaceHostHit = hit;
-    if (!window._spaceCompanionHits) window._spaceCompanionHits = [];
     window._spaceCompanionHits.push(hit);
 };
 
@@ -7074,48 +7128,56 @@ window._rebuildSpaceCompanion = function() {
             if (!window._spaceCompanionDoorMeshes) window._spaceCompanionDoorMeshes = [];
             window._spaceCompanionDoorMeshes = window._spaceCompanionDoorMeshes.concat(_companionNewDoors);
 
-            const cw = state.wings && state.wings.center;
-            const hitW = (cw && cw.width) || state.width || 160;
-            let hitH = (cw && cw.globalHeight) || state.globalHeight || 240;
-            const hitD = (cw && cw.depth) || state.depth || 54;
-            // Hit only the remaining carcass — empty floorOffset below must stay click-through
-            let hitFo = 0;
-            const hitCols = (cw && cw.columns) || state.columns || [];
-            if (hitCols.length) {
-                hitH = Math.max.apply(null, hitCols.map(function(col) { return (col && col.height) || hitH; }));
-                hitFo = Math.min.apply(null, hitCols.map(function(col) { return (col && col.floorOffset) || 0; }));
-            }
-            const carcassH = Math.max(20, hitH - hitFo);
-            const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-            const hit = new THREE.Mesh(new THREE.BoxGeometry(hitW, carcassH, hitD), hitMat);
-            hit.position.set(0, hitFo + carcassH / 2, 0);
-            {
-                // Prefer real mesh AABB so raised/shortened units match what you see
-                const kBox = new THREE.Box3().setFromObject(g);
-                if (!kBox.isEmpty()) {
-                    const kSize = kBox.getSize(new THREE.Vector3());
-                    const kCtr = kBox.getCenter(new THREE.Vector3()).sub(g.position);
-                    hit.geometry.dispose();
-                    hit.geometry = new THREE.BoxGeometry(
-                        Math.max(kSize.x, 40),
-                        Math.max(kSize.y, 20),
-                        Math.max(kSize.z, 20)
-                    );
-                    hit.position.copy(kCtr);
+            let compHits;
+            if (state.presetId === 'writing-desk') {
+                compHits = _createWritingDeskSpaceHits(g, member.slot, member.index, false);
+            } else {
+                const cw = state.wings && state.wings.center;
+                const hitW = (cw && cw.width) || state.width || 160;
+                let hitH = (cw && cw.globalHeight) || state.globalHeight || 240;
+                const hitD = (cw && cw.depth) || state.depth || 54;
+                // Hit only the remaining carcass — empty floorOffset below must stay click-through
+                let hitFo = 0;
+                const hitCols = (cw && cw.columns) || state.columns || [];
+                if (hitCols.length) {
+                    hitH = Math.max.apply(null, hitCols.map(function(col) { return (col && col.height) || hitH; }));
+                    hitFo = Math.min.apply(null, hitCols.map(function(col) { return (col && col.floorOffset) || 0; }));
                 }
+                const carcassH = Math.max(20, hitH - hitFo);
+                const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+                const hit = new THREE.Mesh(new THREE.BoxGeometry(hitW, carcassH, hitD), hitMat);
+                hit.position.set(0, hitFo + carcassH / 2, 0);
+                {
+                    // Prefer real mesh AABB so raised/shortened units match what you see
+                    const kBox = new THREE.Box3().setFromObject(g);
+                    if (!kBox.isEmpty()) {
+                        const kSize = kBox.getSize(new THREE.Vector3());
+                        const kCtr = kBox.getCenter(new THREE.Vector3()).sub(g.position);
+                        hit.geometry.dispose();
+                        hit.geometry = new THREE.BoxGeometry(
+                            Math.max(kSize.x, 40),
+                            Math.max(kSize.y, 20),
+                            Math.max(kSize.z, 20)
+                        );
+                        hit.position.copy(kCtr);
+                    }
+                }
+                hit.userData.spaceCompanion = true;
+                hit.userData.spaceSlot = member.slot;
+                hit.userData.cartIndex = member.index;
+                g.add(hit);
+                compHits = [hit];
             }
-            hit.userData.spaceCompanion = true;
-            hit.userData.spaceSlot = member.slot;
-            hit.userData.cartIndex = member.index;
-            g.add(hit);
 
             window._spaceCompanionGroups.push(g);
             // Isolate: keep ghosts visible but not clickable
-            if (!window._spaceIsolateMode) {
-                window._spaceCompanionHits.push(hit);
-            } else {
-                hit.raycast = function() {};
-            }
+            compHits.forEach(function(h) {
+                if (!window._spaceIsolateMode) {
+                    window._spaceCompanionHits.push(h);
+                } else {
+                    h.raycast = function() {};
+                }
+            });
         });
         // Legacy pointers → first companion (older click paths)
         window._spaceCompanionGroup = window._spaceCompanionGroups[0] || null;
@@ -8707,15 +8769,25 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
                 }
             }
             if (!isBP) {
+                const bandBottom = Math.max(0, dHeight - deskT - (hasDrawers ? drawerH : 0));
+                const bandH = Math.max(4, dHeight - bandBottom);
+                const bandCenterY = dHeight - bandH / 2;
                 dragHandlesData.desk.push({ type: 'deskHeight', x: outerEdgeX, y: dHeight, writingDesk: true });
-                dragHandlesData.desk.push({ type: 'deskWidth', side: 'right', x: outerEdgeX, y: dHeight / 2, writingDesk: true });
+                dragHandlesData.desk.push({ type: 'deskWidth', side: 'right', x: outerEdgeX, y: floating ? bandCenterY : (dHeight / 2), writingDesk: true });
                 if (hasDrawers) dragHandlesData.desk.push({ type: 'deskDrawer', x: 0, y: dHeight - deskT - drawerH, writingDesk: true });
                 const deskHitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false });
-                const deskHitBox = new THREE.Mesh(new THREE.BoxGeometry(dWidth, dHeight, bodyD), deskHitMat);
-                deskHitBox.position.set(0, dHeight / 2, 0);
-                deskHitBox.userData = { isDesk: true };
-                _buildGroup.add(deskHitBox);
-                deskHitBoxes.push(deskHitBox);
+                const addDeskHit = function(pw, ph, pd, px, py) {
+                    const hb = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), deskHitMat);
+                    hb.position.set(px, py, 0);
+                    hb.userData = { isDesk: true };
+                    _buildGroup.add(hb);
+                    deskHitBoxes.push(hb);
+                };
+                addDeskHit(dWidth, bandH, bodyD, 0, bandCenterY);
+                if (!floating && bandBottom > 0.5) {
+                    addDeskHit(t, bandBottom, bodyD, legLeftX, bandBottom / 2);
+                    addDeskHit(t, bandBottom, bodyD, legRightX, bandBottom / 2);
+                }
             }
         }
         return;
