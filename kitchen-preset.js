@@ -1363,6 +1363,7 @@ function _kitMakeShowcaseCol(spec) {
 /** Floor-to-upper-line tall unit: pantry (shelves, 2 door pairs) or oven housing. */
 const KIT_TALL_H = KIT_UPPER_Y + KIT_UPPER_H;
 function _kitShapeTallUnit(col, kind, unitW) {
+    const t = _kitThickness();
     const doorType = unitW >= 80 ? 'double' : 'left';
     col.height = KIT_TALL_H;
     col.topPanel = false;
