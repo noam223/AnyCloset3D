@@ -3421,6 +3421,57 @@ body.dragging-v { cursor: ns-resize !important; }
     cursor: not-allowed;
 }
 .kit-end-add-item i { width: 18px; text-align: center; color: #0d9488; }
+.kit-unit-width-sel {
+    flex: 0 0 auto;
+    padding: 6px 6px;
+    border-radius: 8px;
+    border: 1.5px solid var(--border, #e5e7eb);
+    background: var(--bg-light, #fff);
+    color: var(--text-dark, #111827);
+    font-size: 0.78rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+}
+.kit-end-width-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #6b7280;
+    text-align: right;
+    margin: 0 2px 4px;
+}
+.kit-end-width-row {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    margin-bottom: 8px;
+    max-width: 230px;
+}
+.kit-end-width-chip,
+.kit-end-width-input {
+    padding: 6px 0;
+    border-radius: 8px;
+    border: 1.5px solid #e5e7eb;
+    background: #fff;
+    font-size: 0.78rem;
+    font-weight: 700;
+    font-family: inherit;
+    color: #374151;
+    text-align: center;
+    cursor: pointer;
+    min-width: 0;
+}
+.kit-end-width-input { cursor: text; -moz-appearance: textfield; }
+.kit-end-width-input::-webkit-outer-spin-button,
+.kit-end-width-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.kit-end-width-chip:hover { border-color: #0d9488; color: #0f766e; }
+.kit-end-width-chip.active,
+.kit-end-width-input.active {
+    border-color: #0d9488;
+    background: #0d9488;
+    color: #fff;
+}
+.kit-end-width-input.active::placeholder { color: rgba(255, 255, 255, 0.8); }
 .kit-end-preset-list {
     display: flex;
     flex-direction: column;

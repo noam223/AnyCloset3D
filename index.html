@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20260828delDate">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
-    <link rel="stylesheet" href="style.css?v=20261203spaceRow1">
+    <link rel="stylesheet" href="style.css?v=20261203kitW1">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -131,14 +131,15 @@
         <div id="kitchen-unit-tabs" style="display:none;margin:0 0 10px;">
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button type="button" id="btn-kitchen-add-unit" class="space-cab-add-btn" style="flex:1;display:inline-flex;" onclick="window._kitchenAddUnit('right')">
-                    <i class="fa-solid fa-plus"></i> הוסף יחידה (+60)
+                    <i class="fa-solid fa-plus"></i> הוסף יחידה (60)
                 </button>
+                <select id="kitchen-unit-width-sel" class="kit-unit-width-sel" title="רוחב היחידה הבאה" onchange="window._kitOnUnitWidthSelect(this)"></select>
                 <button type="button" id="btn-kitchen-remove-selected" class="space-cab-leave-btn" style="flex:1;display:none;" onclick="window._kitchenRemoveSelectedUnit()" title="בחרו יחידה בהדמיה כדי למחוק אותה">
                     <i class="fa-solid fa-trash"></i> מחק נבחרת
                 </button>
             </div>
             <div style="font-size:0.72rem;color:var(--text-light);margin-top:6px;">יחידות: <strong id="kitchen-unit-count-header">3</strong> · עליונה / פינה / שורה נוספת ← הוספת יחידה למרחב</div>
-            <div id="kitchen-l-hint" style="display:none;font-size:0.72rem;color:var(--accent);margin-top:6px;line-height:1.35;">פינת ר: בחרו זרוע בהדמיה ואז <strong>+60</strong>.</div>
+            <div id="kitchen-l-hint" style="display:none;font-size:0.72rem;color:var(--accent);margin-top:6px;line-height:1.35;">פינת ר: בחרו זרוע בהדמיה ואז <strong>הוסף יחידה</strong>.</div>
         </div>
         <div id="space-cab-tabs" style="display:none;">
             <div class="space-cab-action-row">
@@ -1109,7 +1110,7 @@
         <!-- ===== KITCHEN SECTION (app-admin only, shown for kitchen preset) ===== -->
         <div class="section" id="kitchen-section" data-sbgroup="cabinet" style="display:none;">
             <div class="section-title"><i class="fa-solid fa-kitchen-set"></i> מטבח</div>
-            <p style="font-size:0.75rem;color:var(--text-light);margin:0 0 10px;">כמו ארון רגיל בגובה נמוך: <strong>+60</strong> מוסיף יחידה, משטח ב<strong>צבעים → משטח</strong>, פינה/עליונה מ<strong>הוספת יחידה למרחב</strong>. רגלי פילוס + צוקל. תמחור זמני: <strong>1,300 ₪/מ׳</strong>.</p>
+            <p style="font-size:0.75rem;color:var(--text-light);margin:0 0 10px;">כמו ארון רגיל בגובה נמוך: <strong>הוסף יחידה</strong> (30-120 ס"מ) מוסיף יחידה, משטח ב<strong>צבעים → משטח</strong>, פינה/עליונה מ<strong>הוספת יחידה למרחב</strong>. רגלי פילוס + צוקל. תמחור זמני: <strong>1,300 ₪/מ׳</strong>.</p>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <span style="font-size:0.8rem;color:var(--text-dark);">יחידות: <strong id="kitchen-unit-count">3</strong></span>
                 <span style="font-size:0.72rem;color:var(--text-light);">סנדוויץ׳ · 88×56</span>
@@ -2083,6 +2084,8 @@
         <!-- Kitchen: delete the selected unit from the run (any position) -->
         <div class="qe-group" id="qe-kitchen-delete-group" style="display:none;">
             <div class="qe-divider"></div>
+            <span class="qe-label"><i class="fa-solid fa-ruler-horizontal"></i> רוחב</span>
+            <select id="qe-kitchen-width-sel" class="kit-unit-width-sel" title="רוחב יחידה סטנדרטי" onchange="window._kitSetSelectedUnitWidth(this.value)"></select>
             <button id="qe-btn-kitchen-delete" class="qe-toggle-btn" onclick="window._kitchenRemoveSelectedUnit()" title="מחק את היחידה הנבחרת מהשורה" style="color:#b91c1c;border-color:#fecaca;">
                 <i class="fa-solid fa-trash"></i> מחק יחידה
             </button>
@@ -2526,9 +2529,10 @@
         </div>
         <div id="mobile-kitchen-unit-tabs" style="display:none;margin:0 0 14px;">
             <div style="display:flex;gap:6px;">
-                <button type="button" class="space-cab-add-btn" style="flex:1;" onclick="window._kitchenAddUnit('right')">
-                    <i class="fa-solid fa-plus"></i> הוסף יחידה (+60)
+                <button type="button" id="mobile-btn-kitchen-add-unit" class="space-cab-add-btn" style="flex:1;" onclick="window._kitchenAddUnit('right')">
+                    <i class="fa-solid fa-plus"></i> הוסף יחידה (60)
                 </button>
+                <select id="mobile-kitchen-unit-width-sel" class="kit-unit-width-sel" title="רוחב היחידה הבאה" onchange="window._kitOnUnitWidthSelect(this)"></select>
                 <button type="button" id="mobile-btn-kitchen-remove-selected" class="space-cab-leave-btn" style="flex:1;display:none;" onclick="window._kitchenRemoveSelectedUnit()">
                     <i class="fa-solid fa-trash"></i> מחק נבחרת
                 </button>
@@ -3445,7 +3449,7 @@
 <script src="stock-materials.js?v=20261202slk1"></script>
 <script src="quick-calc.js?v=20261124hideCost1"></script>
 <script src="bathroom-preset.js?v=20261008types"></script>
-<script src="kitchen-preset.js?v=20261203kitP1"></script>
+<script src="kitchen-preset.js?v=20261203kitW1"></script>
 <script src="writing-desk-preset.js?v=20261203deskSpace1"></script>
 <script src="floating-shelf-preset.js?v=20261124fs1"></script>
 <script src="corner-unit-preset.js?v=20261124spaceApp1"></script>

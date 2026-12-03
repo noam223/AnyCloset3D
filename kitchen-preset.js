@@ -76,6 +76,141 @@ function _kitResolveActiveWing() {
 /** Smallest kitchen carcass/filler width the UI may set (cm). */
 const KIT_MIN_COL_W = 15;
 window.KIT_MIN_COL_W = KIT_MIN_COL_W;
+const KIT_MAX_COL_W = 150;
+
+/** Standard kitchen carcass widths (cm) offered in the add menu and quick edit. */
+window.KIT_UNIT_WIDTHS = [30, 40, 45, 50, 60, 80, 90, 100, 120];
+
+/** Width used by the next "+ יחידה" (session-wide, defaults to 60). */
+window._kitNextUnitW = KIT_UNIT_W;
+
+/** Wide bays get a door pair, narrow bays a single leaf. */
+function _kitFitDoorsToWidth(col) {
+    if (!col) return;
+    const w = col.width || KIT_UNIT_W;
+    (col.doors || []).forEach(function(d) {
+        if (!d) return;
+        if (w >= 80 && (d.type === 'left' || d.type === 'right')) d.type = 'double';
+        else if (w < 50 && d.type === 'double') d.type = 'left';
+    });
+}
+
+function _kitClampUnitW(w) {
+    w = Math.round(Number(w));
+    if (!isFinite(w) || w <= 0) return KIT_UNIT_W;
+    return Math.max(KIT_MIN_COL_W, Math.min(KIT_MAX_COL_W, w));
+}
+
+window._kitSetNextUnitW = function(w) {
+    window._kitNextUnitW = _kitClampUnitW(w);
+    _kitSyncAddButtonsLabel();
+    return window._kitNextUnitW;
+};
+
+function _kitSyncAddButtonsLabel() {
+    const w = window._kitNextUnitW || KIT_UNIT_W;
+    ['btn-kitchen-add-unit', 'mobile-btn-kitchen-add-unit'].forEach(function(id) {
+        const btn = document.getElementById(id);
+        if (btn) btn.innerHTML = '<i class="fa-solid fa-plus"></i> הוסף יחידה (' + w + ')';
+    });
+    ['kitchen-unit-width-sel', 'mobile-kitchen-unit-width-sel'].forEach(function(id) {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        if (!sel.options.length) {
+            window.KIT_UNIT_WIDTHS.forEach(function(v) {
+                const o = document.createElement('option');
+                o.value = String(v);
+                o.textContent = v + ' ס"מ';
+                sel.appendChild(o);
+            });
+            const custom = document.createElement('option');
+            custom.value = 'custom';
+            custom.textContent = 'רוחב אחר...';
+            sel.appendChild(custom);
+        }
+        const hasStd = window.KIT_UNIT_WIDTHS.indexOf(w) >= 0;
+        let extra = sel.querySelector('option[data-extra]');
+        if (!hasStd) {
+            if (!extra) {
+                extra = document.createElement('option');
+                extra.setAttribute('data-extra', '1');
+                sel.insertBefore(extra, sel.querySelector('option[value="custom"]'));
+            }
+            extra.value = String(w);
+            extra.textContent = w + ' ס"מ';
+        } else if (extra) {
+            extra.remove();
+        }
+        sel.value = String(w);
+    });
+}
+
+/** Sidebar width <select> handler ("custom" prompts for a free width). */
+window._kitOnUnitWidthSelect = function(sel) {
+    if (!sel) return;
+    if (sel.value === 'custom') {
+        const raw = window.prompt('רוחב יחידה בס"מ (' + KIT_MIN_COL_W + '-' + KIT_MAX_COL_W + ')', String(window._kitNextUnitW || KIT_UNIT_W));
+        if (raw == null || raw === '') { _kitSyncAddButtonsLabel(); return; }
+        window._kitSetNextUnitW(raw);
+        return;
+    }
+    window._kitSetNextUnitW(sel.value);
+};
+
+/** Quick edit: snap the selected kitchen unit to a standard (or custom) width. */
+window._kitSetSelectedUnitWidth = function(value) {
+    if (!window._isKitchenPreset || !window._isKitchenPreset()) return;
+    const idx = (state.activeEditCol >= 0) ? state.activeEditCol
+        : ((state.selection && state.selection.colIndex >= 0) ? state.selection.colIndex : -1);
+    if (idx < 0 || !state.columns || !state.columns[idx]) return;
+    let w = value;
+    if (value === 'custom') {
+        const raw = window.prompt('רוחב יחידה בס"מ (' + KIT_MIN_COL_W + '-' + KIT_MAX_COL_W + ')', String(Math.round(state.columns[idx].width)));
+        if (raw == null || raw === '') { window._kitSyncQeWidthSelect(); return; }
+        w = raw;
+    }
+    w = _kitClampUnitW(w);
+    if (typeof window._setColumnWidthCm === 'function') window._setColumnWidthCm(idx, w);
+    else state.columns[idx].width = w;
+    _kitFitDoorsToWidth(state.columns[idx]);
+    if (typeof window._refreshAfterColumnWidthLayout === 'function') window._refreshAfterColumnWidthLayout();
+    if (typeof updateQuickEditPanelUI === 'function') updateQuickEditPanelUI();
+    window._kitSyncQeWidthSelect();
+};
+
+window._kitSyncQeWidthSelect = function() {
+    const sel = document.getElementById('qe-kitchen-width-sel');
+    if (!sel) return;
+    const idx = (state.activeEditCol >= 0) ? state.activeEditCol
+        : ((state.selection && state.selection.colIndex >= 0) ? state.selection.colIndex : -1);
+    const col = idx >= 0 && state.columns ? state.columns[idx] : null;
+    if (!sel.options.length) {
+        window.KIT_UNIT_WIDTHS.forEach(function(v) {
+            const o = document.createElement('option');
+            o.value = String(v);
+            o.textContent = String(v);
+            sel.appendChild(o);
+        });
+        const custom = document.createElement('option');
+        custom.value = 'custom';
+        custom.textContent = 'אחר...';
+        sel.appendChild(custom);
+    }
+    let extra = sel.querySelector('option[data-extra]');
+    const w = col ? Math.round(col.width) : KIT_UNIT_W;
+    if (window.KIT_UNIT_WIDTHS.indexOf(w) < 0) {
+        if (!extra) {
+            extra = document.createElement('option');
+            extra.setAttribute('data-extra', '1');
+            sel.insertBefore(extra, sel.querySelector('option[value="custom"]'));
+        }
+        extra.value = String(w);
+        extra.textContent = String(w);
+    } else if (extra) {
+        extra.remove();
+    }
+    sel.value = String(w);
+};
 
 /** Shrink legacy empty stubs (width≈56) so the ר sits flush against adjacent runs. */
 window._normalizeKitchenCornerStub = function() {
@@ -564,8 +699,8 @@ window._configureKitchenCornerL = function(side, opts) {
     if (typeof syncSidebarToWing === 'function') syncSidebarToWing();
     if (typeof _showToast === 'function') {
         _showToast(hasRun
-            ? 'פינת ר נוספה — היחידות הקיימות נשמרו. הוסיפו לזרוע עם +60'
-            : 'פינת ר מלאה עם מדפים — הוסיפו יחידות עם +60 להמשך הזרועות', 4000);
+            ? 'פינת ר נוספה — היחידות הקיימות נשמרו. הוסיפו יחידות לזרוע עם +'
+            : 'פינת ר מלאה עם מדפים — הוסיפו יחידות עם + להמשך הזרועות', 4000);
     }
     return true;
 };
@@ -643,24 +778,26 @@ function _syncKitchenRoomFurnitureUI() {
 window._applyKitchenRoomView = _applyKitchenRoomView;
 window._leaveKitchenRoomView = _leaveKitchenRoomView;
 
-window._kitchenAddUnit = function(side) {
+window._kitchenAddUnit = function(side, width) {
     if (!window._isKitchenPreset()) return;
     const cw = _kitResolveActiveWing();
     if (!cw) return;
     side = side === 'left' ? 'left' : 'right';
+    const unitW = _kitClampUnitW(width != null ? width : window._kitNextUnitW);
     if (!Array.isArray(cw.columns)) cw.columns = [];
     const liveCols = cw.columns;
     const template = liveCols.length
         ? (side === 'left' ? liveCols[0] : liveCols[liveCols.length - 1])
         : null;
     const newCol = typeof _blankColumn === 'function'
-        ? _blankColumn(KIT_UNIT_W, template)
+        ? _blankColumn(unitW, template)
         : {
-            type: 'normal', width: KIT_UNIT_W, height: cw.globalHeight || KIT_HEIGHT,
+            type: 'normal', width: unitW, height: cw.globalHeight || KIT_HEIGHT,
             shelves: 0, splitY: null, shelvesY: [], compartments: [], doors: [],
             floorOffset: 0, topPanel: true, sinkPanel: false, noPlinth: false
         };
-    newCol.width = KIT_UNIT_W;
+    newCol.width = unitW;
+    _kitFitDoorsToWidth(newCol);
     newCol.sinkPanel = false;
     newCol.height = cw.globalHeight || KIT_HEIGHT;
     // Preserve upper-unit flags — do not force base plinth/worktop onto wall cabinets
@@ -774,6 +911,7 @@ window._syncKitchenDeleteSelectedUI = function() {
     );
     const qeGroup = document.getElementById('qe-kitchen-delete-group');
     if (qeGroup) qeGroup.style.display = hasSel ? '' : 'none';
+    if (hasSel) window._kitSyncQeWidthSelect();
     ['btn-kitchen-remove-selected', 'mobile-btn-kitchen-remove-selected'].forEach(function(id) {
         const btn = document.getElementById(id);
         if (!btn) return;
@@ -850,6 +988,7 @@ function _updateKitchenSectionUI() {
     if (headerCols) headerCols.style.display = isKit ? 'none' : '';
     const mobileCols = document.getElementById('mobile-columns-block');
     if (mobileCols) mobileCols.style.display = isKit ? 'none' : '';
+    if (isKit) _kitSyncAddButtonsLabel();
 
     const cw = _getKitWing();
     const nUnits = (cw && cw.columns) ? cw.columns.length : 0;
@@ -1094,14 +1233,15 @@ window._setKitchenPresetButtonsVisible = function(visible) {
 function _kitMakeShowcaseCol(spec) {
     spec = spec || {};
     const baseH = KIT_HEIGHT;
+    const unitW = spec.width > 0 ? spec.width : KIT_UNIT_W;
     const col = typeof _blankColumn === 'function'
-        ? _blankColumn(KIT_UNIT_W, null)
+        ? _blankColumn(unitW, null)
         : {
-            type: 'normal', width: KIT_UNIT_W, height: baseH,
+            type: 'normal', width: unitW, height: baseH,
             shelves: 0, splitY: null, shelvesY: [], compartments: [], doors: [],
             floorOffset: 0
         };
-    col.width = KIT_UNIT_W;
+    col.width = unitW;
     col.height = baseH;
     col.topPanel = true;
     col.sinkPanel = false;
@@ -1133,7 +1273,8 @@ function _kitMakeShowcaseCol(spec) {
         col.doors = [{
             startRow: 0,
             endRow: Math.max(0, col.compartments.length - 1),
-            type: spec.door
+            // Single leaves wider than ~60 sag and hit the neighbour — use a pair
+            type: (unitW >= 80 && (spec.door === 'left' || spec.door === 'right')) ? 'double' : spec.door
         }];
     } else {
         col.doors = [];
@@ -1679,10 +1820,11 @@ window._configureKitchenGLeg = function(parentSide, opts) {
 };
 
 /** Add a 60cm bay on a specific wing/end (does not redirect empty center stub to the L arm). */
-window._kitchenAddUnitOnWing = function(wingId, end, presetSpec) {
+window._kitchenAddUnitOnWing = function(wingId, end, presetSpec, width) {
     if (!window._isKitchenPreset || !window._isKitchenPreset()) return false;
     wingId = wingId || 'center';
     end = end === 'left' ? 'left' : 'right';
+    const unitW = _kitClampUnitW(width != null ? width : window._kitNextUnitW);
     const wing = state.wings && state.wings[wingId];
     if (!wing) return false;
 
@@ -1697,7 +1839,10 @@ window._kitchenAddUnitOnWing = function(wingId, end, presetSpec) {
     const liveCols = wing.columns;
     let newCol;
     if (presetSpec && typeof _kitMakeShowcaseCol === 'function') {
-        newCol = _kitMakeShowcaseCol(presetSpec);
+        // Appliance bays keep the appliance's own module width; cabinet presets follow the chosen width
+        const spec = Object.assign({}, presetSpec);
+        if (!(spec.width > 0)) spec.width = spec.appliance ? KIT_UNIT_W : unitW;
+        newCol = _kitMakeShowcaseCol(spec);
         // Drawer preset: one external_drawers bay
         if (presetSpec.drawers) {
             const n = Math.max(2, Math.min(5, presetSpec.drawers | 0));
@@ -1711,13 +1856,13 @@ window._kitchenAddUnitOnWing = function(wingId, end, presetSpec) {
             ? (end === 'left' ? liveCols[0] : liveCols[liveCols.length - 1])
             : null;
         newCol = typeof _blankColumn === 'function'
-            ? _blankColumn(KIT_UNIT_W, template)
+            ? _blankColumn(unitW, template)
             : {
-                type: 'normal', width: KIT_UNIT_W, height: wing.globalHeight || KIT_HEIGHT,
+                type: 'normal', width: unitW, height: wing.globalHeight || KIT_HEIGHT,
                 shelves: 0, splitY: null, shelvesY: [], compartments: [], doors: [],
                 floorOffset: 0, topPanel: true, sinkPanel: false, noPlinth: false
             };
-        newCol.width = KIT_UNIT_W;
+        newCol.width = unitW;
         newCol.sinkPanel = false;
         newCol.height = wing.globalHeight || KIT_HEIGHT;
         newCol.topPanel = true;
@@ -1814,6 +1959,18 @@ window._kitchenOpenEndAddMenu = function(anchor, clientX, clientY) {
     };
 
     let html = '<div class="kit-end-add-menu-title">הוספה</div>';
+    if (anchor.canUnit) {
+        const curW = window._kitNextUnitW || KIT_UNIT_W;
+        html += '<div class="kit-end-width-label">רוחב יחידה (ס"מ)</div><div class="kit-end-width-row">';
+        (window.KIT_UNIT_WIDTHS || []).forEach(function(v) {
+            html += '<button type="button" class="kit-end-width-chip' + (v === curW ? ' active' : '') +
+                '" data-w="' + v + '">' + v + '</button>';
+        });
+        const isCustom = (window.KIT_UNIT_WIDTHS || []).indexOf(curW) < 0;
+        html += '<input type="number" class="kit-end-width-input' + (isCustom ? ' active' : '') + '" min="' +
+            KIT_MIN_COL_W + '" max="' + KIT_MAX_COL_W + '" placeholder="אחר" value="' + (isCustom ? curW : '') + '">';
+        html += '</div>';
+    }
     html += mkBtn('unit', 'יחידה', 'fa-solid fa-plus', !anchor.canUnit);
     html += mkBtn('corner', 'פינה', 'fa-solid fa-vector-square', !anchor.canCorner);
     html += mkBtn('preset', 'פריסט', 'fa-solid fa-layer-group', !anchor.canUnit);
@@ -1847,6 +2004,29 @@ window._kitchenOpenEndAddMenu = function(anchor, clientX, clientY) {
     };
 
     menu.querySelector('.kit-end-add-cancel').addEventListener('click', close);
+    const widthInput = menu.querySelector('.kit-end-width-input');
+    const markWidth = function(w) {
+        menu.querySelectorAll('.kit-end-width-chip').forEach(function(c) {
+            c.classList.toggle('active', Number(c.getAttribute('data-w')) === w);
+        });
+        if (widthInput) widthInput.classList.toggle('active', (window.KIT_UNIT_WIDTHS || []).indexOf(w) < 0);
+    };
+    menu.querySelectorAll('.kit-end-width-chip').forEach(function(chip) {
+        chip.addEventListener('click', function() {
+            const w = window._kitSetNextUnitW(chip.getAttribute('data-w'));
+            if (widthInput) widthInput.value = '';
+            markWidth(w);
+        });
+    });
+    if (widthInput) {
+        widthInput.addEventListener('change', function() {
+            if (widthInput.value === '') return;
+            const w = window._kitSetNextUnitW(widthInput.value);
+            widthInput.value = String(w);
+            markWidth(w);
+        });
+        widthInput.addEventListener('keydown', function(e) { e.stopPropagation(); });
+    }
     menu.querySelectorAll('.kit-end-add-item[data-act]').forEach(function(btn) {
         btn.addEventListener('click', function() {
             const act = btn.getAttribute('data-act');
