@@ -1490,6 +1490,54 @@ function _bpIsKitchenPreset() {
 }
 
 /**
+ * Kitchen floor plan: unit numbers + seams, worktop outline (overhang / end panels),
+ * sink and cooktop cutouts. Plan coords: z=0 back wall, z=cD carcass front.
+ */
+function _bpKitchenTopViewOverlay(p, wing, cW, cD, wx, wz, sc, STROKE, STROKE_THIN, FONT) {
+    const cols = (wing && wing.columns) || [];
+    if (!cols.length) return;
+    const t = wing.thickness || state.thickness || 1.7;
+    const ks = (typeof window._kitSettings === 'function') ? window._kitSettings() : null;
+    const ovF = (ks && ks.worktopOverhang != null && ks.worktopOverhang >= 0) ? (t + 0.1 + ks.worktopOverhang) : 0;
+    const cornerAt = s => state.wings && state.wings[s] && state.wings[s].kitchenCornerL && state.wings[s].wingPosition === 'full_corner';
+    const extL = (wing.kitEndPanelLeft && !cornerAt('left')) ? t : 0;
+    const extR = (wing.kitEndPanelRight && !cornerAt('right')) ? t : 0;
+    const f = v => v.toFixed(1);
+    const hasTop = cols.some(c => c && c.topPanel);
+    if (hasTop) {
+        p.push(`<rect x="${f(wx(-cW / 2 - extL))}" y="${f(wz(0))}" width="${f((cW + extL + extR) * sc)}" height="${f((cD + ovF) * sc)}" fill="none" stroke="#0d9488" stroke-width="1.2" stroke-dasharray="6 3"/>`);
+    }
+    if (extL) p.push(`<rect x="${f(wx(-cW / 2 - t))}" y="${f(wz(0))}" width="${f(t * sc)}" height="${f((cD + t) * sc)}" fill="#94a3b8" stroke="${STROKE}" stroke-width="0.8"/>`);
+    if (extR) p.push(`<rect x="${f(wx(cW / 2))}" y="${f(wz(0))}" width="${f(t * sc)}" height="${f((cD + t) * sc)}" fill="#94a3b8" stroke="${STROKE}" stroke-width="0.8"/>`);
+    const sinkT = (window.KIT_APPLIANCE_TYPES && window.KIT_APPLIANCE_TYPES.sink) || { W: 56, D: 48 };
+    const ckT = window.KIT_COOKTOP || { W: 58, D: 51, cutW: 56, cutD: 49 };
+    let x = -cW / 2;
+    cols.forEach(function(col, i) {
+        const unitW = col.width + 2 * t;
+        if (i > 0) p.push(`<line x1="${f(wx(x))}" y1="${f(wz(0))}" x2="${f(wx(x))}" y2="${f(wz(cD))}" stroke="${STROKE}" stroke-width="1"/>`);
+        const cx = x + unitW / 2;
+        const isSink = typeof window._kitchenColHasSink === 'function' && window._kitchenColHasSink(col);
+        if (isSink) {
+            const w = Math.min(sinkT.W, col.width - 2), d = Math.min(sinkT.D, cD - 4);
+            p.push(`<rect x="${f(wx(cx - w / 2))}" y="${f(wz(cD - 1 - d))}" width="${f(w * sc)}" height="${f(d * sc)}" rx="${f(3 * sc)}" fill="#e2e8f0" stroke="${STROKE}" stroke-width="1"/>`);
+        }
+        if (col.kitCooktop) {
+            const w = Math.min(ckT.cutW, col.width - 4), d = Math.min(ckT.cutD, cD - 6);
+            const z0 = cD - 2 - ckT.D / 2 - d / 2;
+            p.push(`<rect x="${f(wx(cx - w / 2))}" y="${f(wz(z0))}" width="${f(w * sc)}" height="${f(d * sc)}" fill="none" stroke="${STROKE}" stroke-width="1"/>`);
+            [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function(q) {
+                p.push(`<circle cx="${f(wx(cx + q[0] * w / 4))}" cy="${f(wz(z0 + d / 2 + q[1] * d / 4))}" r="${f(Math.min(w, d) * 0.16 * sc)}" fill="none" stroke="${STROKE_THIN}" stroke-width="0.8"/>`);
+            });
+        }
+        const lbl = String(i + 1);
+        const ly = (isSink || col.kitCooktop) ? wz(6) : wz(cD / 2);
+        p.push(`<circle cx="${f(wx(cx))}" cy="${f(ly)}" r="8" fill="#fff" stroke="${STROKE}" stroke-width="1"/>`);
+        p.push(`<text x="${f(wx(cx))}" y="${f(ly + 4)}" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="700" fill="${STROKE}">${lbl}</text>`);
+        x += unitW;
+    });
+}
+
+/**
  * Kitchen carcass join: two separate boards (each thickness t) meeting at x,
  * plus a center seam so the blueprint shows 2×17mm walls — not one thick slab.
  * drawOneWall(x, y1, y2) draws one board of thickness t centered on x.
@@ -3291,6 +3339,7 @@ window._generateMultiViewBlueprintPages = function() {
 
         // Center cabinet / writing desk
         makeRect(p, wx(-cW/2), wz(0), cW*sc, cD*sc, FILL_CAB, STROKE, 2);
+        if (_bpIsKitchenPreset()) _bpKitchenTopViewOverlay(p, centerWing, cW, cD, wx, wz, sc, STROKE, STROKE_THIN, FONT);
         if (pid === 'writing-desk') {
             const _wdTV = _bpCenterWritingDesk(centerWing);
             if (_wdTV) {
