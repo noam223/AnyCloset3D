@@ -38,14 +38,14 @@
             '.cs-cat-btn:hover{border-color:#2563eb;color:#1d4ed8}' +
             '.cs-cat-btn.active{background:#1e3a5f;border-color:#1e3a5f;color:#fff}' +
             '.cs-cat-sep{width:1px;background:#e2e8f0;margin:2px 2px}' +
-            '.cs-modal-grid{flex:1 1 auto;overflow-y:auto;padding:14px 18px 18px;display:grid;' +
-            'grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:12px;align-content:start;background:#f8fafc}' +
-            '.cs-card{position:relative;display:flex;flex-direction:column;border-radius:12px;overflow:hidden;' +
+            '.cs-modal-grid{flex:1 1 auto;min-height:0;overflow-y:auto;padding:14px 18px 18px;display:grid;' +
+            'grid-template-columns:repeat(auto-fill,minmax(148px,1fr));grid-auto-rows:max-content;gap:12px;align-content:start;background:#f8fafc}' +
+            '.cs-card{position:relative;display:flex;flex-direction:column;align-self:start;border-radius:12px;overflow:hidden;' +
             'border:2px solid #e2e8f0;background:#fff;cursor:pointer;padding:0;text-align:right;font-family:inherit;' +
             'transition:transform .12s,border-color .15s,box-shadow .15s}' +
             '.cs-card:hover{transform:translateY(-2px);border-color:#2563eb;box-shadow:0 8px 20px rgba(37,99,235,.14)}' +
             '.cs-card.active{border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,.22)}' +
-            '.cs-card-thumb{width:100%;aspect-ratio:2/1;background:#e2e8f0;overflow:hidden;position:relative}' +
+            '.cs-card-thumb{width:100%;height:84px;flex:0 0 84px;background:#e2e8f0;overflow:hidden;position:relative}' +
             '.cs-card-thumb img{width:100%;height:100%;object-fit:cover;display:block}' +
             '.cs-card-check{position:absolute;top:6px;left:6px;width:22px;height:22px;border-radius:50%;' +
             'background:#2563eb;color:#fff;display:none;align-items:center;justify-content:center;font-size:.7rem;' +
