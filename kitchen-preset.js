@@ -1372,7 +1372,7 @@ function _kitStoneEnvMap() {
                 if (window._kitCtMatCache) {
                     Object.keys(window._kitCtMatCache).forEach(function(k) {
                         const m = window._kitCtMatCache[k];
-                        if (m && m.userData && m.userData.kitStone) {
+                        if (m && m.userData && m.userData.kitStone && m.userData.kitPolished) {
                             m.envMap = env;
                             m.needsUpdate = true;
                         }
@@ -1395,32 +1395,33 @@ window._kitchenCountertopMaterial = function(fallbackMat) {
     if (!brand || typeof THREE === 'undefined') return fallbackMat;
     if (!window._kitCtMatCache) window._kitCtMatCache = {};
     const map = window._kitchenBrandTexture(brand);
-    const key = brand.id + '-' + brand.colorHex + (map ? '-tex' : '-solid');
+    const isPolished = brand.kind !== 'אקריל' && brand.finish !== 'matte';
+    const key = brand.id + '-' + brand.colorHex + (isPolished ? '-p' : '-m') + (map ? '-tex' : '-solid');
     if (!window._kitCtMatCache[key]) {
-        const env = _kitStoneEnvMap();
-        const isPolished = brand.kind !== 'אקריל' && brand.finish !== 'matte';
+        const env = isPolished ? _kitStoneEnvMap() : null;
         const mat = new THREE.MeshPhysicalMaterial({
-            color: map ? 0xd4d8de : brand.colorHex,
+            color: map ? (isPolished ? 0xd4d8de : 0xebebeb) : brand.colorHex,
             map: map || null,
-            roughness: isPolished ? 0.14 : 0.42,
-            metalness: isPolished ? 0.06 : 0.02,
-            clearcoat: isPolished ? 1.0 : 0.15,
-            clearcoatRoughness: isPolished ? 0.05 : 0.35,
-            reflectivity: isPolished ? 1.0 : 0.35,
-            envMap: env,
-            envMapIntensity: isPolished ? 0.65 : 0.25
+            roughness: isPolished ? 0.14 : 0.82,
+            metalness: isPolished ? 0.06 : 0.0,
+            clearcoat: isPolished ? 1.0 : 0.0,
+            clearcoatRoughness: isPolished ? 0.05 : 1.0,
+            reflectivity: isPolished ? 1.0 : 0.0,
+            envMap: isPolished ? env : null,
+            envMapIntensity: isPolished ? 0.65 : 0.0
         });
         mat.userData.kitStone = true;
+        mat.userData.kitPolished = isPolished;
         if (brand.slab) mat.userData.kitSlab = brand.slab;
         window._kitCtMatCache[key] = mat;
     } else {
         const mat = window._kitCtMatCache[key];
-        const env = _kitStoneEnvMap();
+        const env = isPolished ? _kitStoneEnvMap() : null;
         if (map && mat.map !== map) {
             mat.map = map;
             mat.needsUpdate = true;
         }
-        if (env && mat.envMap !== env) {
+        if (isPolished && env && mat.envMap !== env) {
             mat.envMap = env;
             mat.needsUpdate = true;
         }
