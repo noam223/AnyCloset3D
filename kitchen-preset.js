@@ -21,7 +21,7 @@ window.KIT_PRICE_PER_METER = KIT_PRICE_PER_METER;
  * texture = seamless stone slab map; one image covers KIT_STONE_SLAB_CM of real worktop.
  */
 window.KITCHEN_COUNTERTOP_BRANDS = [
-    { id: 'caesarstone', label: 'אבן קיסר 5144 Rossa Nova', kind: 'קוורץ', colorHex: 0xe8e3d9, texture: 'textures/countertops/caesarstone_5144_rossa_nova.jpg', slab: { w: 305, d: 144 } },
+    { id: 'caesarstone', label: 'אבן קיסר', kind: 'מניפה (96)', colorHex: 0xe8e3d9, texture: 'textures/caesarstone/thumbs/5144.jpg', slab: { w: 305, d: 144 } },
     { id: 'silestone', label: 'Silestone', kind: 'קוורץ', colorHex: 0xf2efe8, texture: 'textures/countertops/warm_white_quartz.jpg' },
     { id: 'dekton', label: 'Dekton', kind: 'פורצלן', colorHex: 0xc8cbcf, texture: 'textures/countertops/grey_porcelain.jpg' },
     { id: 'neolith', label: 'Neolith', kind: 'פורצלן', colorHex: 0xf5f5f3, texture: 'textures/countertops/statuario_marble.jpg' },
@@ -1223,13 +1223,46 @@ function _renderKitchenBrandExamples() {
         host.dataset.ready = 'countertop-v3';
     }
     const current = _kitCountertopBrandId();
+    const isCsModel = typeof current === 'string' && current.indexOf('cs_') === 0;
+    const csEntry = isCsModel ? _findCaesarstoneBrand(current) : null;
     host.querySelectorAll('.kit-brand-chip').forEach(btn => {
-        const on = btn.dataset.brand === current;
+        const isCsBtn = btn.dataset.brand === 'caesarstone';
+        const on = btn.dataset.brand === current || (isCsBtn && isCsModel);
         btn.classList.toggle('active', on);
         btn.style.borderColor = on ? 'var(--accent)' : 'var(--border)';
         btn.style.background = on ? 'rgba(99,102,241,0.12)' : 'var(--bg-light)';
         btn.style.color = on ? 'var(--accent)' : 'var(--text-dark)';
+        if (isCsBtn) {
+            const img = btn.querySelector('img');
+            const sub = btn.querySelector('span');
+            if (csEntry) {
+                if (img) img.src = csEntry.thumb || csEntry.texture;
+                if (sub) sub.textContent = csEntry.code + ' ' + csEntry.name;
+            } else {
+                if (img) img.src = 'textures/caesarstone/thumbs/5144.jpg';
+                if (sub) sub.textContent = 'מניפה (' + ((window.CAESARSTONE_CATALOG || []).length || 96) + ')';
+            }
+        }
     });
+}
+
+function _findCaesarstoneBrand(brandId) {
+    if (!brandId || typeof brandId !== 'string' || brandId.indexOf('cs_') !== 0) return null;
+    const list = window.CAESARSTONE_CATALOG || [];
+    const hit = list.find(function(x) { return x.id === brandId; });
+    if (!hit) return null;
+    return {
+        id: hit.id,
+        code: hit.code,
+        name: hit.name,
+        label: 'אבן קיסר ' + hit.code + ' ' + hit.name,
+        kind: hit.material || 'קוורץ',
+        finish: hit.finish || 'polished',
+        slab: hit.slab || { w: 305, d: 144 },
+        texture: hit.texture,
+        thumb: hit.thumb,
+        colorHex: 0xe8e6e1
+    };
 }
 
 function _kitApplyBrandToAllArms(brandId, clear) {
@@ -1243,12 +1276,17 @@ function _kitApplyBrandToAllArms(brandId, clear) {
 
 window._setKitchenCountertopBrand = function(brandId) {
     if (!window._isKitchenPreset()) return;
+    // Clicking the main Caesarstone chip opens the categorized Caesarstone catalog modal
+    if (brandId === 'caesarstone' && typeof window.openCaesarstonePicker === 'function') {
+        window.openCaesarstonePicker();
+        return;
+    }
     const brands = window.KITCHEN_COUNTERTOP_BRANDS || [];
-    const hit = brands.find(b => b.id === brandId);
+    const hit = _findCaesarstoneBrand(brandId) || brands.find(b => b.id === brandId);
     if (!hit) return;
     const cw = _getKitWing();
     if (!cw) return;
-    if (cw.countertopBrand === brandId) {
+    if (cw.countertopBrand === brandId && brandId.indexOf('cs_') !== 0) {
         _kitApplyBrandToAllArms(brandId, true);
         if (state) delete state.countertopBrand;
     } else {
@@ -1275,11 +1313,14 @@ window._clearKitchenCountertopBrand = function() {
 
 window._kitchenCountertopBrand = function() {
     const id = _kitCountertopBrandId();
-    return (window.KITCHEN_COUNTERTOP_BRANDS || []).find(b => b.id === id) || null;
+    return _findCaesarstoneBrand(id)
+        || (window.KITCHEN_COUNTERTOP_BRANDS || []).find(b => b.id === id)
+        || null;
 };
 
 window._kitchenBrandLabel = function(brandId) {
-    const hit = (window.KITCHEN_COUNTERTOP_BRANDS || []).find(b => b.id === brandId);
+    const hit = _findCaesarstoneBrand(brandId)
+        || (window.KITCHEN_COUNTERTOP_BRANDS || []).find(b => b.id === brandId);
     return hit ? hit.label : '';
 };
 
