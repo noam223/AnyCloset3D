@@ -1316,32 +1316,31 @@ window._kitchenBrandTexture = function(brand) {
 function _kitStoneEnvMap() {
     if (window._kitStoneEnvCache) return window._kitStoneEnvCache;
     if (typeof THREE === 'undefined' || !window.renderer) return window._studioEnvMap || null;
-    if (!window._kitStoneEnvLoading && typeof THREE.RGBELoader === 'function') {
+    if (!window._kitStoneEnvLoading) {
         window._kitStoneEnvLoading = true;
         try {
             const pmrem = new THREE.PMREMGenerator(window.renderer);
             pmrem.compileEquirectangularShader();
-            new THREE.RGBELoader()
-                .setDataType(THREE.UnsignedByteType)
-                .load('images/hdri-room.hdr?v=20261204hdr1', function(hdrTex) {
-                    const env = pmrem.fromEquirectangular(hdrTex).texture;
-                    hdrTex.dispose();
-                    pmrem.dispose();
-                    window._kitStoneEnvCache = env;
-                    window._kitStoneEnvLoading = false;
-                    if (window._kitCtMatCache) {
-                        Object.keys(window._kitCtMatCache).forEach(function(k) {
-                            const m = window._kitCtMatCache[k];
-                            if (m && m.userData && m.userData.kitStone) {
-                                m.envMap = env;
-                                m.needsUpdate = true;
-                            }
-                        });
-                    }
-                }, undefined, function() {
-                    pmrem.dispose();
-                    window._kitStoneEnvLoading = false;
-                });
+            new THREE.TextureLoader().load('images/hdri-room.jpg?v=20261204hdr2', function(hdrTex) {
+                hdrTex.encoding = THREE.sRGBEncoding;
+                const env = pmrem.fromEquirectangular(hdrTex).texture;
+                hdrTex.dispose();
+                pmrem.dispose();
+                window._kitStoneEnvCache = env;
+                window._kitStoneEnvLoading = false;
+                if (window._kitCtMatCache) {
+                    Object.keys(window._kitCtMatCache).forEach(function(k) {
+                        const m = window._kitCtMatCache[k];
+                        if (m && m.userData && m.userData.kitStone) {
+                            m.envMap = env;
+                            m.needsUpdate = true;
+                        }
+                    });
+                }
+            }, undefined, function() {
+                pmrem.dispose();
+                window._kitStoneEnvLoading = false;
+            });
         } catch (e) {
             window._kitStoneEnvLoading = false;
         }
