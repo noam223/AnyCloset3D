@@ -1312,36 +1312,41 @@ window._kitchenBrandTexture = function(brand) {
     return null;
 };
 
-/** Neutral high-contrast studio HDRI for polished stone worktops (avoids warm indoor HDRI yellow tint). */
+/** Real daylight-balanced modern room HDRI (Poly Haven / HDRI Haven brown_photostudio_02, CC0) for glossy stone reflections. */
 function _kitStoneEnvMap() {
     if (window._kitStoneEnvCache) return window._kitStoneEnvCache;
     if (typeof THREE === 'undefined' || !window.renderer) return window._studioEnvMap || null;
-    try {
-        const envSc = new THREE.Scene();
-        envSc.add(new THREE.Mesh(
-            new THREE.BoxGeometry(100, 60, 100),
-            new THREE.MeshBasicMaterial({ color: 0x25282e, side: THREE.BackSide })
-        ));
-        const addPanel = (pw, ph, x, y, z, hex) => {
-            const pm = new THREE.Mesh(
-                new THREE.PlaneGeometry(pw, ph),
-                new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide })
-            );
-            pm.position.set(x, y, z);
-            pm.lookAt(0, 0, 0);
-            envSc.add(pm);
-        };
-        addPanel(46, 10, -18, 29, -15, 0xffffff);
-        addPanel(42, 10, 24, 29, 12, 0xffffff);
-        addPanel(22, 18, -48, 12, 0, 0xd8dde4);
-        addPanel(22, 18, 48, 12, 0, 0xd8dde4);
-        const pmrem = new THREE.PMREMGenerator(window.renderer);
-        window._kitStoneEnvCache = pmrem.fromScene(envSc, 0.02).texture;
-        pmrem.dispose();
-        return window._kitStoneEnvCache;
-    } catch (e) {
-        return window._studioEnvMap || null;
+    if (!window._kitStoneEnvLoading && typeof THREE.RGBELoader === 'function') {
+        window._kitStoneEnvLoading = true;
+        try {
+            const pmrem = new THREE.PMREMGenerator(window.renderer);
+            pmrem.compileEquirectangularShader();
+            new THREE.RGBELoader()
+                .setDataType(THREE.UnsignedByteType)
+                .load('images/hdri-room.hdr?v=20261204hdr1', function(hdrTex) {
+                    const env = pmrem.fromEquirectangular(hdrTex).texture;
+                    hdrTex.dispose();
+                    pmrem.dispose();
+                    window._kitStoneEnvCache = env;
+                    window._kitStoneEnvLoading = false;
+                    if (window._kitCtMatCache) {
+                        Object.keys(window._kitCtMatCache).forEach(function(k) {
+                            const m = window._kitCtMatCache[k];
+                            if (m && m.userData && m.userData.kitStone) {
+                                m.envMap = env;
+                                m.needsUpdate = true;
+                            }
+                        });
+                    }
+                }, undefined, function() {
+                    pmrem.dispose();
+                    window._kitStoneEnvLoading = false;
+                });
+        } catch (e) {
+            window._kitStoneEnvLoading = false;
+        }
     }
+    return window._studioEnvMap || null;
 }
 
 /** Preview material for kitchen worktop when a countertop brand example is selected. */
