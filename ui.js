@@ -4257,23 +4257,44 @@ window._kitRunPresetIcon = function(id) {
     return map[id] || 'fa-solid fa-kitchen-set';
 };
 
+window._kitRunPresetThumbHtml = function(p) {
+    const src = (typeof window._kitGetRunPresetThumb === 'function')
+        ? window._kitGetRunPresetThumb(p)
+        : (p && (p._thumbData || p.thumb));
+    if (src) {
+        return '<div class="col-tpl-thumb-wrap kit-run-preset-thumb kit-run-preset-thumb--photo">' +
+            '<img class="col-tpl-thumb" src="' + src + '" alt="" loading="lazy" ' +
+            'onerror="this.parentElement.classList.add(\'is-fallback\');this.remove();">' +
+            '<div class="kit-run-preset-fallback"><i class="' + window._kitRunPresetIcon(p.id) + '"></i></div>' +
+            '</div>';
+    }
+    return '<div class="col-tpl-thumb-wrap kit-run-preset-thumb is-fallback">' +
+        '<div class="kit-run-preset-fallback"><i class="' + window._kitRunPresetIcon(p.id) + '"></i></div>' +
+        '</div>';
+};
+
 window._renderKitchenRunPresetsSheet = function() {
     const grid = document.getElementById('cab-templates-grid');
     const emptyEl = document.getElementById('cab-templates-empty');
     if (!grid) return;
     const list = window.KITCHEN_RUN_PRESETS || [];
+    // Hydrate cached data-URL thumbs from localStorage before paint
+    if (typeof window._kitGetRunPresetThumb === 'function') {
+        list.forEach(function(p) { window._kitGetRunPresetThumb(p); });
+    }
     grid.innerHTML = '';
     if (emptyEl) emptyEl.style.display = list.length ? 'none' : '';
     list.forEach(function(p) {
         const card = document.createElement('div');
         card.className = 'col-tpl-card kit-run-preset-card';
+        card.dataset.kitRunId = p.id;
         card.title = 'החל פריסת מטבח';
         const safeName = String(p.name || p.id)
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         const safeBlurb = String(p.blurb || '')
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         card.innerHTML =
-            '<div class="col-tpl-thumb-wrap kit-run-preset-thumb"><i class="' + window._kitRunPresetIcon(p.id) + '"></i></div>' +
+            window._kitRunPresetThumbHtml(p) +
             '<div class="col-tpl-card-meta">' +
                 '<div class="col-tpl-card-name">' + safeName + '</div>' +
                 (safeBlurb ? '<div style="font-size:0.72rem;color:#94a3b8;margin-top:2px;line-height:1.35;">' + safeBlurb + '</div>' : '') +
@@ -4285,6 +4306,40 @@ window._renderKitchenRunPresetsSheet = function() {
         });
         grid.appendChild(card);
     });
+
+    // Capture real 3D front shots once (cached in localStorage) so cards show the kitchen itself
+    const needsCapture = list.some(function(p) {
+        return !(p && p._thumbData && String(p._thumbData).indexOf('data:') === 0);
+    });
+    if (needsCapture && !window._kitThumbsAttempted && typeof window._kitCaptureRunPresetThumbnails === 'function' && !window._kitThumbCaptureBusy) {
+        window._kitThumbsAttempted = true;
+        window._kitCaptureRunPresetThumbnails({
+            onProgress: function(p) {
+                const card = grid.querySelector('.kit-run-preset-card[data-kit-run-id="' + p.id + '"]');
+                if (!card) return;
+                const wrap = card.querySelector('.kit-run-preset-thumb');
+                if (!wrap) return;
+                const src = p._thumbData || (typeof window._kitGetRunPresetThumb === 'function' && window._kitGetRunPresetThumb(p));
+                if (!src || String(src).indexOf('data:') !== 0) return;
+                wrap.classList.remove('is-fallback');
+                wrap.classList.add('kit-run-preset-thumb--photo');
+                let img = wrap.querySelector('img.col-tpl-thumb');
+                if (!img) {
+                    img = document.createElement('img');
+                    img.className = 'col-tpl-thumb';
+                    img.alt = '';
+                    wrap.insertBefore(img, wrap.firstChild);
+                }
+                img.src = src;
+            }
+        }).then(function() {
+            if (window._isKitchenTemplatesMode && window._isKitchenTemplatesMode()) {
+                window._renderKitchenRunPresetsSheet();
+            }
+        }).catch(function(e) {
+            console.warn('[kit-thumbs]', e);
+        });
+    }
 };
 
 window._renderCabinetTemplatesSheet = function(skipRefresh) {
