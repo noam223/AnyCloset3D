@@ -1090,6 +1090,7 @@ window._syncKitchenDeleteSelectedUI = function() {
     const qeGroup = document.getElementById('qe-kitchen-delete-group');
     if (qeGroup) qeGroup.style.display = hasSel ? '' : 'none';
     if (hasSel) window._kitSyncQeWidthSelect();
+    if (typeof window._syncKitchenCutleryQE === 'function') window._syncKitchenCutleryQE();
     ['btn-kitchen-remove-selected', 'mobile-btn-kitchen-remove-selected'].forEach(function(id) {
         const btn = document.getElementById(id);
         if (!btn) return;
@@ -1100,6 +1101,61 @@ window._syncKitchenDeleteSelectedUI = function() {
             ? 'מחק את היחידה הנבחרת מהשורה'
             : 'בחרו יחידה בהדמיה כדי למחוק אותה';
     });
+};
+
+/** External-drawer compartments on a column that can take a cutlery-top layout (≥2 fronts). */
+function _kitColCutleryDrawerComps(col) {
+    if (!col || !Array.isArray(col.compartments)) return [];
+    return col.compartments.filter(function(c) {
+        return c && c.type === 'external_drawers' && (c.count | 0) >= 2;
+    });
+}
+
+/** Show/hide + active state for the quick-edit cutlery toggle. */
+window._syncKitchenCutleryQE = function() {
+    const group = document.getElementById('qe-cutlery-group');
+    const btn = document.getElementById('qe-btn-cutlery');
+    const label = document.getElementById('qe-cutlery-label');
+    if (!group || !btn) return;
+    const isKit = window._isKitchenPreset && window._isKitchenPreset();
+    const idx = (state.activeEditCol >= 0) ? state.activeEditCol
+        : (state.selection && state.selection.colIndex >= 0 ? state.selection.colIndex : -1);
+    const col = (idx >= 0 && state.columns) ? state.columns[idx] : null;
+    const comps = _kitColCutleryDrawerComps(col);
+    const show = !!(isKit && comps.length);
+    group.style.display = show ? '' : 'none';
+    if (!show) return;
+    const on = comps.some(function(c) { return !!c.cutleryTop; });
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.title = on
+        ? 'כבוי → מגירות שוות גובה'
+        : 'הפעלה → מגירה עליונה נמוכה למגש סכו״ם';
+    if (label) label.textContent = on ? 'ביטול מגירת סכו״ם' : 'מגירת סכו״ם';
+};
+
+/** Toggle cutlery-top on the selected kitchen column's external drawers. */
+window._kitToggleCutleryDrawer = function() {
+    if (!(window._isKitchenPreset && window._isKitchenPreset())) return;
+    const idx = (state.activeEditCol >= 0) ? state.activeEditCol
+        : (state.selection && state.selection.colIndex >= 0 ? state.selection.colIndex : -1);
+    if (idx < 0 || !state.columns || !state.columns[idx]) return;
+    const comps = _kitColCutleryDrawerComps(state.columns[idx]);
+    if (!comps.length) return;
+    const turnOn = !comps.some(function(c) { return !!c.cutleryTop; });
+    comps.forEach(function(c) {
+        if (turnOn) {
+            c.cutleryTop = true;
+            delete c.heights;
+        } else {
+            delete c.cutleryTop;
+            delete c.heights; // equal fronts
+        }
+    });
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof updateQuickEditPanelUI === 'function') updateQuickEditPanelUI();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
 };
 
 function _syncKitchenModeClass() {

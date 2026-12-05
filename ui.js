@@ -533,6 +533,9 @@ function updateQuickEditPanelUI() {
     if (typeof window._syncKitchenDeleteSelectedUI === 'function') {
         window._syncKitchenDeleteSelectedUI();
     }
+    if (typeof window._syncKitchenCutleryQE === 'function') {
+        window._syncKitchenCutleryQE();
+    }
 
     panel.classList.add('visible');
     // Re-place immediately so kitchen 3D doesn't leave the bar stuck under #top-bar
