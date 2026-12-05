@@ -1614,10 +1614,12 @@ function _kitShapeTallUnit(col, kind, unitW) {
     col.topPanel = false;
     col.kitTall = kind;
     if (kind === 'oven') {
-        // drawers · built-in oven at eye level · door cabinet on top
+        // Floor drawers · built-in oven niche (~60cm, eye level) · door cabinet above
+        const ovenH = (window.KITCHEN_RULES && window.KITCHEN_RULES.dims && window.KITCHEN_RULES.dims.oven
+            && window.KITCHEN_RULES.dims.oven.H) || 60;
         const drawerTop = Math.round((KIT_HEIGHT - 4) * 10) / 10;
-        const ovenTop = Math.round((drawerTop + t + 61) * 10) / 10;
-        col.shelvesY = [drawerTop, ovenTop];
+        const ovenTop = Math.round((drawerTop + t + ovenH + 1) * 10) / 10;
+        col.shelvesY = [drawerTop, Math.min(ovenTop, col.height - t - 35)];
         col.shelves = 2;
         col.compartments = [
             { type: 'external_drawers', count: 3 },

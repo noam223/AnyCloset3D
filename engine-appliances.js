@@ -1587,8 +1587,20 @@ function addKitchenAppliancesToCell(parent, opts) {
         y = 0;
         z = frontZ - T.D;
     } else if (type === 'oven') {
-        // Built-in, laundry-style centred depth + glass window on front
-        y = Math.max(opts.bottomY || 0, colTop - T.H);
+        // Built-in oven mesh origin = bottom of appliance.
+        // Under-counter (cell reaches carcass top): hang just under the worktop.
+        // Tall oven-tower niche (middle/upper cell): sit on that cell's floor (eye level).
+        const cellBot = opts.bottomY || 0;
+        const cellTop = cellBot + (opts.cellH || 0);
+        const underCounter = opts.colTopY != null && cellTop >= (opts.colTopY - 2);
+        if (underCounter) {
+            y = Math.max(cellBot, colTop - T.H);
+        } else {
+            y = cellBot;
+            if ((opts.cellH || 0) > 1 && T.H > opts.cellH + 0.5) {
+                m.scale.y = opts.cellH / T.H;
+            }
+        }
         z = frontZ - T.D / 2;
     }
     m.position.set(opts.x, y, z);
