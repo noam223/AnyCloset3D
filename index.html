@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20261203mobViewOnly1">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
-    <link rel="stylesheet" href="style.css?v=20261206kitCompact2">
+    <link rel="stylesheet" href="style.css?v=20261206kitRuns1">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -3477,7 +3477,7 @@
 <script src="bathroom-preset.js?v=20261008types"></script>
 <script src="caesarstone-catalog.js?v=20261204hd3"></script>
 <script src="caesarstone-picker.js?v=20261204cs2"></script>
-<script src="kitchen-preset.js?v=20261206kitCompact1"></script>
+<script src="kitchen-preset.js?v=20261206kitRuns1"></script>
 <script src="writing-desk-preset.js?v=20261203deskSpace1"></script>
 <script src="floating-shelf-preset.js?v=20261124fs1"></script>
 <script src="corner-unit-preset.js?v=20261124spaceApp1"></script>
@@ -3494,7 +3494,7 @@
 <script src="bluran-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="formex-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="room-finishes.js?v=20261110gloss"></script>
-<script src="ui.js?v=20261203openCellFix1"></script>
+<script src="ui.js?v=20261206kitRuns1"></script>
 <script src="mirror-cabinet.js?v=20261110doormirror"></script>
 <script src="mobile.js?v=20261203mobViewOnly1"></script>
 <script src="part-paint.js?v=20261104egger"></script>
@@ -3864,13 +3864,13 @@
         <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 20px 10px;">
             <h3 style="margin:0;font-size:1.08rem;font-weight:800;color:#1e293b;display:flex;align-items:center;gap:8px;">
                 <i class="fa-solid fa-wand-magic-sparkles" style="color:#7c3aed;font-size:1rem;"></i>
-                תבניות ארון
+                <span id="cab-templates-title-text">תבניות ארון</span>
             </h3>
             <button type="button" onclick="closeCabinetTemplatesSheet()" style="border:none;background:rgba(0,0,0,0.06);border-radius:50%;width:30px;height:30px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:0.85rem;">
                 <i class="fa-solid fa-xmark"></i>
             </button>
         </div>
-        <p style="margin:0 20px 12px;font-size:0.8rem;color:#64748b;line-height:1.45;">בחרו תבנית מוכנה להחלה על הארון הנוכחי, או שמרו את הארון שבמרחב כתבנית חדשה.</p>
+        <p id="cab-templates-desc" style="margin:0 20px 12px;font-size:0.8rem;color:#64748b;line-height:1.45;">בחרו תבנית מוכנה להחלה על הארון הנוכחי, או שמרו את הארון שבמרחב כתבנית חדשה.</p>
         <div style="padding:0 16px 12px;">
             <button type="button" id="cab-templates-add-btn" onclick="addCurrentCabinetAsTemplate()" style="width:100%;padding:12px 14px;border-radius:12px;border:1.5px dashed #7c3aed;background:rgba(124,58,237,0.06);color:#6d28d9;font-size:0.9rem;font-weight:700;cursor:pointer;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:8px;">
                 <i class="fa-solid fa-plus"></i> הוסף את הארון הנוכחי לתבניות

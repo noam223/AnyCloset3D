@@ -3797,6 +3797,17 @@ body.dragging-v { cursor: ns-resize !important; }
     transition: opacity 0.15s, background 0.15s;
 }
 .col-tpl-card:hover .col-tpl-del { opacity: 1; }
+.kit-run-preset-thumb {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(145deg, #0f766e, #115e59);
+    color: #ecfdf5;
+    font-size: 1.35rem;
+}
+.kit-run-preset-card:hover .kit-run-preset-thumb {
+    filter: brightness(1.06);
+}
 .col-tpl-del:hover { background: #ef4444; }
 
 .cell-select-btn,

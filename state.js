@@ -1413,7 +1413,11 @@ window._syncPresetTypeTrigger = function(presetId) {
         if (med) med.innerHTML = mediaHtml;
     });
     const wand = document.getElementById('preset-type-wand');
-    if (wand) wand.style.display = (presetId === 'linear' || presetId === 'kitchen') ? '' : 'none';
+    if (wand) {
+        const showWand = (presetId === 'linear' || presetId === 'kitchen');
+        wand.style.display = showWand ? '' : 'none';
+        wand.title = presetId === 'kitchen' ? 'פריסות מטבח' : 'תבניות ארון';
+    }
 };
 
 window._closePresetTypePopup = function() {

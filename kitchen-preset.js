@@ -1590,6 +1590,14 @@ function _kitMakeShowcaseCol(spec) {
         col.topPanel = true;
     }
 
+    if (spec.drawers && !spec.kitUnitType) {
+        const n = Math.max(2, Math.min(5, spec.drawers | 0));
+        col.compartments = [{ type: 'external_drawers', count: n }];
+        col.shelves = 0;
+        col.shelvesY = [];
+        col.doors = [];
+    }
+
     if (spec.kitPrepZone) col.kitPrepZone = true;
     if (spec.tall) _kitShapeTallUnit(col, spec.tall, unitW);
     if (spec.cooktop) col.kitCooktop = true;
@@ -2141,6 +2149,200 @@ window._buildKitchenShowcase4x4 = function() {
         const meters = (typeof window._kitchenLinearMeters === 'function')
             ? window._kitchenLinearMeters() : 0;
         _showToast('מטבח 4×4 נבנה — כיור, מדיח, תנור, מקרר, עליונים ושיש (' + meters + ' מ׳)', 5000);
+    }
+    return true;
+};
+
+/**
+ * Built-in straight ~3m kitchen run presets (no corners).
+ * Layouts follow Layer A rules: cooktop ≥30cm sides, prep ≥80cm between sink↔cooktop,
+ * DW next to sink, fridge landing ≥38cm, no tall between wet zone.
+ */
+window.KITCHEN_RUN_PRESETS = [
+    {
+        id: 'straight_dw',
+        name: 'קלאסי עם מדיח',
+        blurb: '3.0 מ׳ · כיריים · הכנה · כיור · מדיח',
+        meters: 3.0,
+        cooktopFuel: 'gas',
+        withUppers: true,
+        // 40 + 60 + 80 + 60 + 60 = 300
+        plan: [
+            { drawers: 3, width: 40 },
+            { drawers: 3, cooktop: true, width: 60 },
+            { drawers: 4, kitPrepZone: true, width: 80 },
+            { appliance: 'sink', door: 'right', width: 60 },
+            { appliance: 'dishwasher', width: 60 }
+        ]
+    },
+    {
+        id: 'straight_fridge',
+        name: 'מקרר מובנה',
+        blurb: '3.0 מ׳ · מקרר · כיריים · הכנה · כיור',
+        meters: 3.0,
+        cooktopFuel: 'gas',
+        withUppers: true,
+        // 60 + 40 + 60 + 80 + 60 = 300
+        plan: [
+            { appliance: 'fridge', width: 60 },
+            { drawers: 4, kitPrepZone: true, width: 40 },
+            { drawers: 3, cooktop: true, width: 60 },
+            { drawers: 4, kitPrepZone: true, width: 80 },
+            { appliance: 'sink', door: 'left', width: 60 }
+        ]
+    },
+    {
+        id: 'straight_oven_tower',
+        name: 'בית תנור גבוה',
+        blurb: '3.0 מ׳ · תנור גבוה · כיריים · הכנה · כיור',
+        meters: 3.0,
+        cooktopFuel: 'gas',
+        withUppers: true,
+        // 60 + 40 + 60 + 80 + 60 = 300
+        plan: [
+            { tall: 'oven', width: 60 },
+            { drawers: 3, width: 40 },
+            { drawers: 3, cooktop: true, width: 60 },
+            { drawers: 4, kitPrepZone: true, width: 80 },
+            { appliance: 'sink', door: 'right', width: 60 }
+        ]
+    },
+    {
+        id: 'straight_space_tower',
+        name: 'מזווה צר + הכנה',
+        blurb: '~2.8 מ׳ · Space Tower · כיריים · הכנה · כיור',
+        meters: 2.8,
+        cooktopFuel: 'gas',
+        withUppers: true,
+        // 40 + 40 + 60 + 80 + 60 = 280 — landing between tall and cooktop
+        plan: [
+            { tall: 'pantry', width: 40 },
+            { drawers: 3, width: 40 },
+            { drawers: 3, cooktop: true, width: 60 },
+            { drawers: 4, kitPrepZone: true, width: 80 },
+            { appliance: 'sink', door: 'right', width: 60 }
+        ]
+    },
+    {
+        id: 'straight_induction',
+        name: 'אינדוקציה + מקרר',
+        blurb: '3.0 מ׳ · מקרר · אינדוקציה · הכנה · כיור',
+        meters: 3.0,
+        cooktopFuel: 'induction',
+        withUppers: true,
+        // 60 + 40 + 60 + 80 + 60 = 300
+        plan: [
+            { appliance: 'fridge', width: 60 },
+            { drawers: 4, kitPrepZone: true, width: 40 },
+            { drawers: 3, cooktop: true, width: 60 },
+            { drawers: 4, kitPrepZone: true, width: 80 },
+            { appliance: 'sink', door: 'left', width: 60 }
+        ]
+    }
+];
+
+/** Clear L/G arms so a straight run preset starts clean. */
+function _kitClearCornerArms() {
+    if (!state || !state.wings) return;
+    ['left', 'right'].forEach(function(side) {
+        state.wings[side] = null;
+        if (typeof _hideWingTab === 'function') _hideWingTab(side);
+    });
+    Object.keys(state.wings).forEach(function(k) {
+        if (k.indexOf('gLeg_') === 0) delete state.wings[k];
+        if (k.indexOf('upperUnit_') === 0) delete state.wings[k];
+    });
+    const cw = state.wings.center;
+    if (cw) {
+        delete cw.kitchenCornerL;
+        delete cw.kitchenCornerSide;
+        delete cw.kitUpperCorner;
+        if (cw.kitchenRole === 'corner') cw.kitchenRole = 'base';
+    }
+}
+
+/**
+ * Apply a built-in straight kitchen layout (~3m, no corners).
+ * @returns {boolean}
+ */
+window._applyKitchenRunPreset = function(presetId) {
+    if (!window._kitchenAdminUnlocked) {
+        if (typeof _showToast === 'function') _showToast('Preset מטבח זמין רק למנהל מערכת', 3500);
+        return false;
+    }
+    const preset = (window.KITCHEN_RUN_PRESETS || []).find(function(p) { return p.id === presetId; });
+    if (!preset || !preset.plan || !preset.plan.length) return false;
+
+    if (typeof window._setKitchenPresetButtonsVisible === 'function') {
+        window._setKitchenPresetButtonsVisible(true);
+    }
+    if (!window._configureKitchenCarcass('base', { numCols: 1 })) {
+        if (typeof _showToast === 'function') _showToast('לא ניתן לבנות את פריסת המטבח', 3500);
+        return false;
+    }
+
+    _kitClearCornerArms();
+
+    const cw = state.wings.center;
+    if (!cw) return false;
+    _kitApplyShowcaseMaterials(cw);
+    cw.globalHeight = KIT_HEIGHT;
+    cw.depth = KIT_DEPTH;
+    cw.plinthHeight = KIT_PLINTH;
+    cw.kitchenRole = 'base';
+    cw.cabinetName = preset.name || 'מטבח';
+    state.cabinetName = cw.cabinetName;
+    state.presetId = 'kitchen';
+
+    const cols = preset.plan.map(function(spec) { return _kitMakeShowcaseCol(spec); });
+    cw.columns = cols;
+    state.columns = cols;
+    window._kitchenCommitRunWidth(cw);
+
+    const ks = _kitEnsureSettings();
+    if (ks && preset.cooktopFuel) ks.cooktopFuel = preset.cooktopFuel;
+
+    _kitApplyBrandToAllArms('sensa', false);
+    state.countertopBrand = 'sensa';
+    state.activeColorPart = 'materialTopPanel';
+
+    if (preset.withUppers !== false) {
+        Object.keys(state.wings || {}).forEach(function(k) {
+            if (k.indexOf('upperUnit_') === 0) delete state.wings[k];
+        });
+        _kitAttachShowcaseUpper('center');
+    }
+
+    state.activeWing = 'center';
+    state._activeUpperUnit = null;
+    state._activeUpperUnitParent = null;
+    state.viewMode = '3d';
+    state.selection = { colIndex: -1, rows: [] };
+    window._orbitFree = false;
+    window._forceCameraAnim = true;
+    window._corner3dCamPositioned = false;
+
+    document.querySelectorAll('.preset-btn').forEach(function(b) { b.classList.remove('active'); });
+    document.querySelectorAll('.preset-btn[data-preset="kitchen"]').forEach(function(b) {
+        b.classList.add('active');
+    });
+    if (typeof window._syncPresetTypeTrigger === 'function') window._syncPresetTypeTrigger('kitchen');
+
+    _applyKitchenRoomView();
+    if (typeof syncSidebarToWing === 'function') syncSidebarToWing();
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof updateCameraView === 'function') updateCameraView();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof updateLeftSidebar === 'function') updateLeftSidebar();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+    if (typeof window._updateKitchenSectionUI === 'function') window._updateKitchenSectionUI();
+    if (typeof window._syncKitchenApplianceToolbar === 'function') window._syncKitchenApplianceToolbar();
+    if (typeof window._kitSyncSettingsUI === 'function') window._kitSyncSettingsUI();
+    if (typeof window._closePresetTypePopup === 'function') window._closePresetTypePopup();
+    if (typeof closeCabinetTemplatesSheet === 'function') closeCabinetTemplatesSheet();
+
+    if (typeof _showToast === 'function') {
+        _showToast('הוחלה פריסת «' + preset.name + '» (~' + (preset.meters || 3) + ' מ׳)', 4000);
     }
     return true;
 };

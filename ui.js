@@ -4206,11 +4206,30 @@ window._applyCabinetTemplateRawState = function(rawState) {
     return true;
 };
 
+window._isKitchenTemplatesMode = function() {
+    return !!(typeof window._isKitchenPreset === 'function' && window._isKitchenPreset());
+};
+
+window._syncCabinetTemplatesSheetChrome = function() {
+    const isKit = window._isKitchenTemplatesMode();
+    const title = document.getElementById('cab-templates-title-text');
+    const desc = document.getElementById('cab-templates-desc');
+    const addBtn = document.getElementById('cab-templates-add-btn');
+    if (title) title.textContent = isKit ? 'פריסות מטבח' : 'תבניות ארון';
+    if (desc) {
+        desc.textContent = isKit
+            ? 'בחרו פריסת מטבח ישרה (~3 מ׳) לפי כללי תכנון — בלי פינות. מחליף את השורה הנוכחית.'
+            : 'בחרו תבנית מוכנה להחלה על הארון הנוכחי, או שמרו את הארון שבמרחב כתבנית חדשה.';
+    }
+    if (addBtn) addBtn.style.display = isKit ? 'none' : '';
+};
+
 window.openCabinetTemplatesSheet = function() {
     if (window._VIEWER_MODE) return;
     const overlay = document.getElementById('cab-templates-overlay');
     if (!overlay) return;
     overlay.style.display = 'flex';
+    window._syncCabinetTemplatesSheetChrome();
     requestAnimationFrame(function() {
         const sheet = document.getElementById('cab-templates-sheet');
         if (sheet) sheet.style.transform = 'translateY(0)';
@@ -4227,10 +4246,58 @@ window.closeCabinetTemplatesSheet = function() {
     }, 220);
 };
 
+window._kitRunPresetIcon = function(id) {
+    const map = {
+        straight_dw: 'fa-solid fa-plate-wheat',
+        straight_fridge: 'fa-solid fa-snowflake',
+        straight_oven_tower: 'fa-solid fa-temperature-high',
+        straight_space_tower: 'fa-solid fa-arrows-up-down',
+        straight_induction: 'fa-solid fa-fire-burner'
+    };
+    return map[id] || 'fa-solid fa-kitchen-set';
+};
+
+window._renderKitchenRunPresetsSheet = function() {
+    const grid = document.getElementById('cab-templates-grid');
+    const emptyEl = document.getElementById('cab-templates-empty');
+    if (!grid) return;
+    const list = window.KITCHEN_RUN_PRESETS || [];
+    grid.innerHTML = '';
+    if (emptyEl) emptyEl.style.display = list.length ? 'none' : '';
+    list.forEach(function(p) {
+        const card = document.createElement('div');
+        card.className = 'col-tpl-card kit-run-preset-card';
+        card.title = 'החל פריסת מטבח';
+        const safeName = String(p.name || p.id)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const safeBlurb = String(p.blurb || '')
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        card.innerHTML =
+            '<div class="col-tpl-thumb-wrap kit-run-preset-thumb"><i class="' + window._kitRunPresetIcon(p.id) + '"></i></div>' +
+            '<div class="col-tpl-card-meta">' +
+                '<div class="col-tpl-card-name">' + safeName + '</div>' +
+                (safeBlurb ? '<div style="font-size:0.72rem;color:#94a3b8;margin-top:2px;line-height:1.35;">' + safeBlurb + '</div>' : '') +
+            '</div>';
+        card.addEventListener('click', function() {
+            if (typeof window._applyKitchenRunPreset === 'function') {
+                window._applyKitchenRunPreset(p.id);
+            }
+        });
+        grid.appendChild(card);
+    });
+};
+
 window._renderCabinetTemplatesSheet = function(skipRefresh) {
     const grid = document.getElementById('cab-templates-grid');
     const emptyEl = document.getElementById('cab-templates-empty');
     if (!grid) return;
+    window._syncCabinetTemplatesSheetChrome();
+
+    if (window._isKitchenTemplatesMode()) {
+        window._renderKitchenRunPresetsSheet();
+        return;
+    }
+
     if (!skipRefresh) {
         window._refreshTemplates('cabinet').then(function() { window._renderCabinetTemplatesSheet(true); });
     }
