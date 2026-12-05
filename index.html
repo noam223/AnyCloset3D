@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20261203mobViewOnly1">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
-    <link rel="stylesheet" href="style.css?v=20261206kitCompact1">
+    <link rel="stylesheet" href="style.css?v=20261206kitCompact2">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -150,15 +150,6 @@
             </div>
         </div>
         <div id="kitchen-unit-tabs" style="display:none;margin:0 0 10px;">
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" id="btn-kitchen-add-unit" class="space-cab-add-btn" style="flex:1;display:inline-flex;" onclick="window._kitchenAddUnit('right')">
-                    <i class="fa-solid fa-plus"></i> הוסף יחידה (60)
-                </button>
-                <select id="kitchen-unit-width-sel" class="kit-unit-width-sel" title="רוחב היחידה הבאה" onchange="window._kitOnUnitWidthSelect(this)"></select>
-                <button type="button" id="btn-kitchen-remove-selected" class="space-cab-leave-btn" style="flex:1;display:none;" onclick="window._kitchenRemoveSelectedUnit()" title="בחרו יחידה בהדמיה כדי למחוק אותה">
-                    <i class="fa-solid fa-trash"></i> מחק נבחרת
-                </button>
-            </div>
             <div class="kit-endpanel-row">
                 <span>פאנל צד:</span>
                 <button type="button" id="btn-kitchen-endpanel-left" class="kit-endpanel-btn" onclick="window._kitToggleEndPanel('left')" title="פאנל סיום בצבע החזית בקצה השמאלי של השורה הפעילה">שמאל</button>
@@ -190,7 +181,7 @@
                 </div>
             </div>
             <div style="font-size:0.72rem;color:var(--text-light);margin-top:6px;">יחידות: <strong id="kitchen-unit-count-header">3</strong> · פינה / שורה נוספת ← הוספת יחידה למרחב</div>
-            <div id="kitchen-l-hint" style="display:none;font-size:0.72rem;color:var(--accent);margin-top:6px;line-height:1.35;">פינת ר: בחרו זרוע בהדמיה ואז <strong>הוסף יחידה</strong>.</div>
+            <div id="kitchen-l-hint" style="display:none;font-size:0.72rem;color:var(--accent);margin-top:6px;line-height:1.35;">פינת ר: בחרו זרוע בהדמיה ואז הוסיפו יחידה מהתצוגה.</div>
         </div>
         <div id="space-cab-tabs" style="display:none;">
             <div class="space-cab-action-row">
@@ -2542,15 +2533,6 @@
             <button class="preset-btn" id="mobile-preset-btn-writing-desk" data-preset="writing-desk" onclick="applyPreset('writing-desk')" title="שולחן כתיבה"><span>שולחן</span></button>
         </div>
         <div id="mobile-kitchen-unit-tabs" style="display:none;margin:0 0 14px;">
-            <div style="display:flex;gap:6px;">
-                <button type="button" id="mobile-btn-kitchen-add-unit" class="space-cab-add-btn" style="flex:1;" onclick="window._kitchenAddUnit('right')">
-                    <i class="fa-solid fa-plus"></i> הוסף יחידה (60)
-                </button>
-                <select id="mobile-kitchen-unit-width-sel" class="kit-unit-width-sel" title="רוחב היחידה הבאה" onchange="window._kitOnUnitWidthSelect(this)"></select>
-                <button type="button" id="mobile-btn-kitchen-remove-selected" class="space-cab-leave-btn" style="flex:1;display:none;" onclick="window._kitchenRemoveSelectedUnit()">
-                    <i class="fa-solid fa-trash"></i> מחק נבחרת
-                </button>
-            </div>
             <div class="kit-endpanel-row">
                 <span>פאנל צד:</span>
                 <button type="button" id="mobile-btn-kitchen-endpanel-left" class="kit-endpanel-btn" onclick="window._kitToggleEndPanel('left')">שמאל</button>
