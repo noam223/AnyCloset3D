@@ -150,14 +150,23 @@
                 <button type="button" id="btn-kitchen-upper-realign" class="kit-endpanel-btn" style="display:none;" onclick="window._kitRealignUppers()" title="החזר את העליונים להתאמה מלאה ליחידות התחתונות">יישר לתחתונים</button>
             </div>
             <div class="kit-settings-grid">
-                <label>עובי משטח<select data-kit-set="worktopT" onchange="window._kitSetSetting('worktopT', this.value)"><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option><option value="4">4 ס"מ</option></select></label>
-                <label>בליטת משטח<select data-kit-set="worktopOverhang" onchange="window._kitSetSetting('worktopOverhang', this.value)"><option value="0">צמוד לדלת</option><option value="1">1 ס"מ</option><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option></select></label>
-                <label>חיפוי קיר<select data-kit-set="backsplash" onchange="window._kitSetSetting('backsplash', this.value)"><option value="0">ללא</option><option value="10">פס 10 ס"מ</option><option value="full">עד העליונים</option></select></label>
-                <label>גובה צוקל<select data-kit-set="plinthH" onchange="window._kitSetSetting('plinthH', this.value)"><option value="10">10 ס"מ</option><option value="12">12 ס"מ</option><option value="15">15 ס"מ</option></select></label>
-                <label>נסיגת צוקל<select data-kit-set="plinthSetback" onchange="window._kitSetSetting('plinthSetback', this.value)"><option value="0">ללא</option><option value="3">3 ס"מ</option><option value="5">5 ס"מ</option><option value="7">7 ס"מ</option></select></label>
-                <label>גובה עליונים<select data-kit-set="upperH" onchange="window._kitSetUpperHeight(this.value)"><option value="60">60 ס"מ</option><option value="70">70 ס"מ</option><option value="80">80 ס"מ</option><option value="90">90 ס"מ</option></select></label>
-                <label>מצב עליונים<select data-kit-set="upperMode" onchange="window._kitSetSetting('upperMode', this.value)"><option value="standard">רגיל</option><option value="ceiling">עד התקרה</option><option value="crown">כתר סוגר</option></select></label>
-                <label>סוג כיריים<select data-kit-set="cooktopFuel" onchange="window._kitSetSetting('cooktopFuel', this.value)"><option value="gas">גז</option><option value="induction">אינדוקציה</option></select></label>
+                <div class="kit-set-card">
+                    <h3 class="kit-set-card-title">משטח</h3>
+                    <label class="kit-set-row"><span class="kit-set-lab">עובי משטח</span><select data-kit-set="worktopT" onchange="window._kitSetSetting('worktopT', this.value)"><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option><option value="4">4 ס"מ</option></select></label>
+                    <label class="kit-set-row"><span class="kit-set-lab">בליטת משטח</span><select data-kit-set="worktopOverhang" onchange="window._kitSetSetting('worktopOverhang', this.value)"><option value="0">צמוד לדלת</option><option value="1">1 ס"מ</option><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option></select></label>
+                    <label class="kit-set-row"><span class="kit-set-lab">חיפוי קיר</span><select data-kit-set="backsplash" onchange="window._kitSetSetting('backsplash', this.value)"><option value="0">ללא</option><option value="10">פס 10 ס"מ</option><option value="full">עד העליונים</option></select></label>
+                </div>
+                <div class="kit-set-card">
+                    <h3 class="kit-set-card-title">צוקל</h3>
+                    <label class="kit-set-row"><span class="kit-set-lab">גובה צוקל</span><select data-kit-set="plinthH" onchange="window._kitSetSetting('plinthH', this.value)"><option value="10">10 ס"מ</option><option value="12">12 ס"מ</option><option value="15">15 ס"מ</option></select></label>
+                    <label class="kit-set-row"><span class="kit-set-lab">נסיגת צוקל</span><select data-kit-set="plinthSetback" onchange="window._kitSetSetting('plinthSetback', this.value)"><option value="0">ללא</option><option value="3">3 ס"מ</option><option value="5">5 ס"מ</option><option value="7">7 ס"מ</option></select></label>
+                </div>
+                <div class="kit-set-card">
+                    <h3 class="kit-set-card-title">עליונים וכיריים</h3>
+                    <label class="kit-set-row"><span class="kit-set-lab">גובה עליונים</span><select data-kit-set="upperH" onchange="window._kitSetUpperHeight(this.value)"><option value="60">60 ס"מ</option><option value="70">70 ס"מ</option><option value="80">80 ס"מ</option><option value="90">90 ס"מ</option></select></label>
+                    <label class="kit-set-row"><span class="kit-set-lab">מצב עליונים</span><select data-kit-set="upperMode" onchange="window._kitSetSetting('upperMode', this.value)"><option value="standard">רגיל</option><option value="ceiling">עד התקרה</option><option value="crown">כתר סוגר</option></select></label>
+                    <label class="kit-set-row"><span class="kit-set-lab">סוג כיריים</span><select data-kit-set="cooktopFuel" onchange="window._kitSetSetting('cooktopFuel', this.value)"><option value="gas">גז</option><option value="induction">אינדוקציה</option></select></label>
+                </div>
             </div>
             <div style="font-size:0.72rem;color:var(--text-light);margin-top:6px;">יחידות: <strong id="kitchen-unit-count-header">3</strong> · פינה / שורה נוספת ← הוספת יחידה למרחב</div>
             <div id="kitchen-l-hint" style="display:none;font-size:0.72rem;color:var(--accent);margin-top:6px;line-height:1.35;">פינת ר: בחרו זרוע בהדמיה ואז <strong>הוסף יחידה</strong>.</div>
@@ -2544,14 +2553,23 @@
                 <button type="button" id="mobile-btn-kitchen-upper-realign" class="kit-endpanel-btn" style="display:none;" onclick="window._kitRealignUppers()">יישר לתחתונים</button>
             </div>
             <div class="kit-settings-grid">
-                <label>עובי משטח<select data-kit-set="worktopT" onchange="window._kitSetSetting('worktopT', this.value)"><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option><option value="4">4 ס"מ</option></select></label>
-                <label>בליטת משטח<select data-kit-set="worktopOverhang" onchange="window._kitSetSetting('worktopOverhang', this.value)"><option value="0">צמוד לדלת</option><option value="1">1 ס"מ</option><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option></select></label>
-                <label>חיפוי קיר<select data-kit-set="backsplash" onchange="window._kitSetSetting('backsplash', this.value)"><option value="0">ללא</option><option value="10">פס 10 ס"מ</option><option value="full">עד העליונים</option></select></label>
-                <label>גובה צוקל<select data-kit-set="plinthH" onchange="window._kitSetSetting('plinthH', this.value)"><option value="10">10 ס"מ</option><option value="12">12 ס"מ</option><option value="15">15 ס"מ</option></select></label>
-                <label>נסיגת צוקל<select data-kit-set="plinthSetback" onchange="window._kitSetSetting('plinthSetback', this.value)"><option value="0">ללא</option><option value="3">3 ס"מ</option><option value="5">5 ס"מ</option><option value="7">7 ס"מ</option></select></label>
-                <label>גובה עליונים<select data-kit-set="upperH" onchange="window._kitSetUpperHeight(this.value)"><option value="60">60 ס"מ</option><option value="70">70 ס"מ</option><option value="80">80 ס"מ</option><option value="90">90 ס"מ</option></select></label>
-                <label>מצב עליונים<select data-kit-set="upperMode" onchange="window._kitSetSetting('upperMode', this.value)"><option value="standard">רגיל</option><option value="ceiling">עד התקרה</option><option value="crown">כתר סוגר</option></select></label>
-                <label>סוג כיריים<select data-kit-set="cooktopFuel" onchange="window._kitSetSetting('cooktopFuel', this.value)"><option value="gas">גז</option><option value="induction">אינדוקציה</option></select></label>
+                <div class="kit-set-card">
+                    <h3 class="kit-set-card-title">משטח</h3>
+                    <label class="kit-set-row"><span class="kit-set-lab">עובי משטח</span><select data-kit-set="worktopT" onchange="window._kitSetSetting('worktopT', this.value)"><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option><option value="4">4 ס"מ</option></select></label>
+                    <label class="kit-set-row"><span class="kit-set-lab">בליטת משטח</span><select data-kit-set="worktopOverhang" onchange="window._kitSetSetting('worktopOverhang', this.value)"><option value="0">צמוד לדלת</option><option value="1">1 ס"מ</option><option value="2">2 ס"מ</option><option value="3">3 ס"מ</option></select></label>
+                    <label class="kit-set-row"><span class="kit-set-lab">חיפוי קיר</span><select data-kit-set="backsplash" onchange="window._kitSetSetting('backsplash', this.value)"><option value="0">ללא</option><option value="10">פס 10 ס"מ</option><option value="full">עד העליונים</option></select></label>
+                </div>
+                <div class="kit-set-card">
+                    <h3 class="kit-set-card-title">צוקל</h3>
+                    <label class="kit-set-row"><span class="kit-set-lab">גובה צוקל</span><select data-kit-set="plinthH" onchange="window._kitSetSetting('plinthH', this.value)"><option value="10">10 ס"מ</option><option value="12">12 ס"מ</option><option value="15">15 ס"מ</option></select></label>
+                    <label class="kit-set-row"><span class="kit-set-lab">נסיגת צוקל</span><select data-kit-set="plinthSetback" onchange="window._kitSetSetting('plinthSetback', this.value)"><option value="0">ללא</option><option value="3">3 ס"מ</option><option value="5">5 ס"מ</option><option value="7">7 ס"מ</option></select></label>
+                </div>
+                <div class="kit-set-card">
+                    <h3 class="kit-set-card-title">עליונים וכיריים</h3>
+                    <label class="kit-set-row"><span class="kit-set-lab">גובה עליונים</span><select data-kit-set="upperH" onchange="window._kitSetUpperHeight(this.value)"><option value="60">60 ס"מ</option><option value="70">70 ס"מ</option><option value="80">80 ס"מ</option><option value="90">90 ס"מ</option></select></label>
+                    <label class="kit-set-row"><span class="kit-set-lab">מצב עליונים</span><select data-kit-set="upperMode" onchange="window._kitSetSetting('upperMode', this.value)"><option value="standard">רגיל</option><option value="ceiling">עד התקרה</option><option value="crown">כתר סוגר</option></select></label>
+                    <label class="kit-set-row"><span class="kit-set-lab">סוג כיריים</span><select data-kit-set="cooktopFuel" onchange="window._kitSetSetting('cooktopFuel', this.value)"><option value="gas">גז</option><option value="induction">אינדוקציה</option></select></label>
+                </div>
             </div>
         </div>
         <div id="mobile-space-cab-tabs" style="display:none;margin:0 0 14px;">

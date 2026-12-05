@@ -3460,24 +3460,72 @@ body.dragging-v { cursor: ns-resize !important; }
     color: #fff;
 }
 .kit-settings-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px 8px;
-    margin-top: 8px;
-}
-.kit-settings-grid label {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    font-size: 0.72rem;
-    color: var(--text-light);
+    gap: 8px;
+    margin-top: 10px;
 }
-.kit-settings-grid select {
-    padding: 4px 6px;
-    border: 1px solid var(--border, #d1d5db);
-    border-radius: 6px;
+.kit-set-card {
+    background: #122a45;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    padding: 10px;
+    color: #f8fafc;
+}
+.kit-set-card-title {
+    margin: 0 0 8px;
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: #fff;
+}
+.kit-set-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid transparent;
+    margin-bottom: 6px;
+    cursor: pointer;
+}
+.kit-set-row:last-child {
+    margin-bottom: 0;
+}
+.kit-set-row:hover,
+.kit-set-row:focus-within {
+    border-color: rgba(34, 211, 238, 0.45);
+    box-shadow: inset 3px 0 0 #22d3ee;
+}
+.kit-set-lab {
     font-size: 0.8rem;
-    background: #fff;
+    font-weight: 600;
+    color: #f8fafc;
+    flex-shrink: 0;
+}
+.kit-set-row select {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0;
+    background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='%94a3b8' d='M6.2 5 2.5 1.3l1-1L8.2 5 3.5 9.7l-1-1z'/%3E%3C/svg%3E") no-repeat left center;
+    color: #94a3b8;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 2px 4px 2px 16px;
+    max-width: 55%;
+    text-align: left;
+    cursor: pointer;
+    direction: rtl;
+}
+.kit-set-row select:focus {
+    outline: none;
+    color: #e2e8f0;
+}
+.kit-set-row select option {
+    background: #122a45;
+    color: #f8fafc;
 }
 .kit-end-width-label {
     font-size: 0.72rem;
