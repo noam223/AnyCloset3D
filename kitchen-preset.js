@@ -1592,7 +1592,13 @@ function _kitMakeShowcaseCol(spec) {
 
     if (spec.drawers && !spec.kitUnitType) {
         const n = Math.max(2, Math.min(5, spec.drawers | 0));
-        col.compartments = [{ type: 'external_drawers', count: n }];
+        const drawerComp = { type: 'external_drawers', count: n };
+        // Only when explicitly requested — do not apply cutlery top to every drawer bay
+        if (spec.cutleryTop) drawerComp.cutleryTop = true;
+        if (Array.isArray(spec.drawerHeights) && spec.drawerHeights.length === n) {
+            drawerComp.heights = spec.drawerHeights.slice();
+        }
+        col.compartments = [drawerComp];
         col.shelves = 0;
         col.shelvesY = [];
         col.doors = [];
@@ -2171,17 +2177,17 @@ window._buildKitchenShowcase4x4 = function() {
 window.KITCHEN_RUN_PRESETS = [
     {
         id: 'straight_dw',
-        name: 'קלאסי עם מדיח',
-        blurb: '3.0 מ׳ · כיריים · הכנה 90 · כיור · מדיח',
+        name: 'מגירות סכו״ם + מדיח',
+        blurb: '3.0 מ׳ · הכנה 90 עם מגירת סכו״ם עליונה · כיור · מדיח',
         meters: 3.0,
         cooktopFuel: 'gas',
         withUppers: true,
         thumb: 'images/kitchen-presets/straight_dw.jpg',
-        // 30 + 60 + 90 + 60 + 60 = 300
+        // 30 + 60 + 90 + 60 + 60 = 300 — cutlery top only on the main prep bank
         plan: [
             { drawers: 3, width: 30 },
             { drawers: 3, cooktop: true, width: 60 },
-            { drawers: 4, kitPrepZone: true, width: 90 },
+            { drawers: 4, kitPrepZone: true, cutleryTop: true, width: 90 },
             { appliance: 'sink', door: 'right', width: 60 },
             { appliance: 'dishwasher', width: 60 }
         ]
@@ -2375,7 +2381,7 @@ window._applyKitchenRunPreset = function(presetId) {
     return true;
 };
 
-var _KIT_RUN_THUMB_LS = 'kit_run_preset_thumbs_v4';
+var _KIT_RUN_THUMB_LS = 'kit_run_preset_thumbs_v5';
 
 window._kitGetRunPresetThumb = function(preset) {
     if (!preset) return null;

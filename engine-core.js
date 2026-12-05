@@ -7863,6 +7863,35 @@ function _renderMergedDeskDrawerBand(opts) {
     }
 }
 
+/**
+ * External drawer front heights (cm), bottom → top.
+ * Supports equal split, explicit heights[], or cutleryTop (shallow uppermost for cutlery tray).
+ */
+window._resolveExternalDrawerHeights = function(count, totalExtH, doorGap, compData) {
+    const n = Math.max(1, count | 0);
+    const gap = (doorGap != null) ? doorGap : 0.3;
+    const usable = Math.max(n, (totalExtH || 0) - gap * (n - 1));
+    const raw = (compData && Array.isArray(compData.heights)) ? compData.heights : null;
+    if (raw && raw.length === n) {
+        let sum = 0;
+        for (let i = 0; i < n; i++) sum += Math.max(1, Number(raw[i]) || 1);
+        return raw.map(function(h) { return usable * (Math.max(1, Number(h) || 1) / sum); });
+    }
+    if (compData && compData.cutleryTop && n >= 2) {
+        // ~10cm top front for cutlery tray; remaining bank split equally below
+        const topH = Math.min(12, Math.max(9, Math.min(usable * 0.16, usable - 14 * (n - 1))));
+        const rest = (usable - topH) / (n - 1);
+        const out = [];
+        for (let i = 0; i < n - 1; i++) out.push(rest);
+        out.push(topH);
+        return out;
+    }
+    const eq = usable / n;
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(eq);
+    return out;
+};
+
 function _renderInternalDrawerBoxCell(opts) {
     const {
         createBoard, matInternal,
@@ -10375,11 +10404,20 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                     }
                     
                     const totalExtH = compTopY - compBottomY;
-                    const extDrawerH = (totalExtH - doorGap * (count - 1)) / count;
+                    // heights[] bottom→top; cutleryTop = shallow uppermost front for cutlery tray
+                    const extHeights = (typeof window._resolveExternalDrawerHeights === 'function')
+                        ? window._resolveExternalDrawerHeights(count, totalExtH, doorGap, compData)
+                        : (function() {
+                            const eq = (totalExtH - doorGap * (count - 1)) / count;
+                            return Array(Math.max(1, count | 0)).fill(eq);
+                        })();
                     const fZ = isInset ? (bodyD/2 - t/2) : (bodyD/2 + t/2 + 0.1); 
                     _handleCtx = compData;
+                    let _extY = compBottomY;
                     for(let d=0; d<count; d++) {
-                        const dY = compBottomY + extDrawerH/2 + d * (extDrawerH + doorGap);
+                        const extDrawerH = extHeights[d] || ((totalExtH - doorGap * (count - 1)) / count);
+                        const dY = _extY + extDrawerH / 2;
+                        _extY += extDrawerH + doorGap;
                         _ppPartId = `drawer_ext_c${c}_r${r}_d${d}`;
                         const mesh = createBoard(overlayW, extDrawerH, t, overlayCenterX, dY, fZ, matExternal);
                         _ppPartId = '';
