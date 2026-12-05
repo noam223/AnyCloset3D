@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20261203mobViewOnly1">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
-    <link rel="stylesheet" href="style.css?v=20261206kitAB1">
+    <link rel="stylesheet" href="style.css?v=20261206kitCompact1">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -85,47 +85,68 @@
             </a>
             <button id="btn-start-tour" onclick="window._openTourSheet()" title="מדריך שימוש אינטראקטיבי"><i class="fa-solid fa-circle-question"></i> הדרכה</button>
         </div>
-        <p class="sidebar-preset-prompt">אנא בחר סוג ארון:</p>
-        <!-- Cabinet preset buttons -->
-        <div id="cabinet-presets-row" style="margin-top:10px;">
-            <div class="presets-grid presets-grid--4">
-                <button class="preset-btn preset-btn--with-wand" id="preset-btn-linear" onclick="applyPreset('linear')" title="ארון רגיל">
-                    <span class="preset-btn-wand" role="button" tabindex="0" title="תבניות ארון" onclick="event.preventDefault();event.stopPropagation();if(typeof openCabinetTemplatesSheet==='function')openCabinetTemplatesSheet();">
-                        <i class="fa-solid fa-wand-magic-sparkles"></i>
-                    </span>
-                    <img src="images/linear_closet.png" alt="ארון רגיל" style="width:36px;height:36px;object-fit:contain;opacity:0.9;">
-                    <span>ארון רגיל</span>
-                </button>
-                <button class="preset-btn" onclick="applyPreset('corner-right')" title="ארון פינה ימין">
-                    <img src="images/right_corner.png" alt="פינה ימין" style="width:36px;height:36px;object-fit:contain;opacity:0.9;">
-                    <span>פינה ימין</span>
-                </button>
-                <button class="preset-btn" onclick="applyPreset('corner-left')" title="ארון פינה שמאל">
-                    <img src="images/left_corner.png" alt="פינה שמאל" style="width:36px;height:36px;object-fit:contain;opacity:0.9;">
-                    <span>פינה שמאל</span>
-                </button>
-                <button class="preset-btn" onclick="applyPreset('walkin')" title="חדר ארונות">
-                    <img src="images/U_closet.png" alt="חדר ארונות" style="width:36px;height:36px;object-fit:contain;opacity:0.9;">
-                    <span>חדר ארונות</span>
-                </button>
-            </div>
-            <div class="presets-grid presets-grid--4">
-                <button class="preset-btn" id="preset-btn-writing-desk" onclick="applyPreset('writing-desk')" title="שולחן כתיבה">
-                    <i class="fa-solid fa-desktop" style="font-size:1.4rem;opacity:0.9;"></i>
-                    <span>שולחן כתיבה</span>
-                </button>
-                <button class="preset-btn" id="preset-btn-sliding" onclick="applyPreset('sliding')" title="ארון הזזה">
-                    <i class="fa-solid fa-arrows-left-right" style="font-size:1.4rem;opacity:0.9;"></i>
-                    <span>ארון הזזה</span>
-                </button>
-                <button class="preset-btn" id="preset-btn-bathroom" onclick="applyPreset('bathroom')" title="ארון אמבטיה">
-                    <i class="fa-solid fa-sink" style="font-size:1.4rem;opacity:0.9;"></i>
-                    <span>אמבטיה</span>
-                </button>
-                <button class="preset-btn" id="preset-btn-kitchen" onclick="applyPreset('kitchen')" title="ארון מטבח" style="display:none;">
-                    <i class="fa-solid fa-kitchen-set" style="font-size:1.4rem;opacity:0.9;"></i>
-                    <span>מטבח</span>
-                </button>
+        <p class="sidebar-preset-prompt">סוג ארון</p>
+        <!-- Compact cabinet type trigger — full grid opens in popup -->
+        <div id="cabinet-presets-row" class="cabinet-presets-compact">
+            <button type="button" id="preset-type-trigger" class="preset-type-trigger" onclick="window._openPresetTypePopup && window._openPresetTypePopup()" title="בחירת סוג ארון" aria-haspopup="dialog" aria-expanded="false">
+                <span class="preset-type-trigger-media" id="preset-type-trigger-media">
+                    <img src="images/linear_closet.png" alt="">
+                </span>
+                <span class="preset-type-trigger-text">
+                    <span class="preset-type-trigger-label" id="preset-type-trigger-label">ארון רגיל</span>
+                    <span class="preset-type-trigger-hint">שינוי סוג</span>
+                </span>
+                <i class="fa-solid fa-chevron-down preset-type-trigger-chevron"></i>
+            </button>
+            <button type="button" id="preset-type-wand" class="preset-type-wand" title="תבניות ארון" onclick="if(typeof openCabinetTemplatesSheet==='function')openCabinetTemplatesSheet();">
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
+            </button>
+        </div>
+        <div id="cabinet-presets-popup" class="cabinet-presets-popup" hidden role="dialog" aria-label="בחירת סוג ארון">
+            <div class="cabinet-presets-popup-card">
+                <div class="cabinet-presets-popup-head">
+                    <strong>בחרו סוג ארון</strong>
+                    <button type="button" class="cabinet-presets-popup-close" onclick="window._closePresetTypePopup && window._closePresetTypePopup()" aria-label="סגור">&times;</button>
+                </div>
+                <div class="presets-grid presets-grid--4">
+                    <button class="preset-btn preset-btn--with-wand" id="preset-btn-linear" data-preset="linear" onclick="applyPreset('linear')" title="ארון רגיל">
+                        <span class="preset-btn-wand" role="button" tabindex="0" title="תבניות ארון" onclick="event.preventDefault();event.stopPropagation();if(typeof openCabinetTemplatesSheet==='function')openCabinetTemplatesSheet();">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i>
+                        </span>
+                        <img src="images/linear_closet.png" alt="ארון רגיל" style="width:36px;height:36px;object-fit:contain;opacity:0.9;">
+                        <span>ארון רגיל</span>
+                    </button>
+                    <button class="preset-btn" data-preset="corner-right" onclick="applyPreset('corner-right')" title="ארון פינה ימין">
+                        <img src="images/right_corner.png" alt="פינה ימין" style="width:36px;height:36px;object-fit:contain;opacity:0.9;">
+                        <span>פינה ימין</span>
+                    </button>
+                    <button class="preset-btn" data-preset="corner-left" onclick="applyPreset('corner-left')" title="ארון פינה שמאל">
+                        <img src="images/left_corner.png" alt="פינה שמאל" style="width:36px;height:36px;object-fit:contain;opacity:0.9;">
+                        <span>פינה שמאל</span>
+                    </button>
+                    <button class="preset-btn" data-preset="walkin" onclick="applyPreset('walkin')" title="חדר ארונות">
+                        <img src="images/U_closet.png" alt="חדר ארונות" style="width:36px;height:36px;object-fit:contain;opacity:0.9;">
+                        <span>חדר ארונות</span>
+                    </button>
+                </div>
+                <div class="presets-grid presets-grid--4" style="margin-top:8px;">
+                    <button class="preset-btn" id="preset-btn-writing-desk" data-preset="writing-desk" onclick="applyPreset('writing-desk')" title="שולחן כתיבה">
+                        <i class="fa-solid fa-desktop" style="font-size:1.4rem;opacity:0.9;"></i>
+                        <span>שולחן כתיבה</span>
+                    </button>
+                    <button class="preset-btn" id="preset-btn-sliding" data-preset="sliding" onclick="applyPreset('sliding')" title="ארון הזזה">
+                        <i class="fa-solid fa-arrows-left-right" style="font-size:1.4rem;opacity:0.9;"></i>
+                        <span>ארון הזזה</span>
+                    </button>
+                    <button class="preset-btn" id="preset-btn-bathroom" data-preset="bathroom" onclick="applyPreset('bathroom')" title="ארון אמבטיה">
+                        <i class="fa-solid fa-sink" style="font-size:1.4rem;opacity:0.9;"></i>
+                        <span>אמבטיה</span>
+                    </button>
+                    <button class="preset-btn" id="preset-btn-kitchen" data-preset="kitchen" onclick="applyPreset('kitchen')" title="ארון מטבח" style="display:none;">
+                        <i class="fa-solid fa-kitchen-set" style="font-size:1.4rem;opacity:0.9;"></i>
+                        <span>מטבח</span>
+                    </button>
+                </div>
             </div>
         </div>
         <div id="kitchen-unit-tabs" style="display:none;margin:0 0 10px;">
@@ -2497,39 +2518,28 @@
         <textarea id="mobile-inp-cabinet-notes" class="editor-select cabinet-notes-input" rows="3" placeholder="הערות לייצור, התקנה או לקוח — יופיעו בהדפסות" style="margin:0 0 15px;"
             oninput="document.getElementById('inp-cabinet-notes').value=this.value; state.cabinetNotes=this.value; saveHistoryState();"></textarea>
         <div class="mobile-section-title">סוג ארון</div>
-        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px;">
-            <button class="preset-btn" onclick="applyPreset('linear')" title="ארון רגיל"
-                style="flex:1;min-width:48px;padding:6px 4px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.72rem;font-weight:600;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;">
-                <i class="fa-solid fa-rectangle-vertical" style="font-size:1rem;"></i><span>רגיל</span>
+        <div class="cabinet-presets-compact mobile-presets-compact" style="margin-bottom:12px;">
+            <button type="button" id="mobile-preset-type-trigger" class="preset-type-trigger preset-type-trigger--light" onclick="window._openPresetTypePopup && window._openPresetTypePopup()" title="בחירת סוג ארון">
+                <span class="preset-type-trigger-media" id="mobile-preset-type-trigger-media">
+                    <i class="fa-solid fa-rectangle-vertical"></i>
+                </span>
+                <span class="preset-type-trigger-text">
+                    <span class="preset-type-trigger-label" id="mobile-preset-type-trigger-label">ארון רגיל</span>
+                    <span class="preset-type-trigger-hint">שינוי סוג</span>
+                </span>
+                <i class="fa-solid fa-chevron-down preset-type-trigger-chevron"></i>
             </button>
-            <button class="preset-btn" onclick="applyPreset('corner-right')" title="פינה ימין"
-                style="flex:1;min-width:48px;padding:6px 4px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.72rem;font-weight:600;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;">
-                <i class="fa-solid fa-turn-right" style="font-size:1rem;"></i><span>פינה י'</span>
-            </button>
-            <button class="preset-btn" onclick="applyPreset('corner-left')" title="פינה שמאל"
-                style="flex:1;min-width:48px;padding:6px 4px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.72rem;font-weight:600;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;">
-                <i class="fa-solid fa-turn-left" style="font-size:1rem;"></i><span>פינה ש'</span>
-            </button>
-            <button class="preset-btn" onclick="applyPreset('walkin')" title="חדר ארונות"
-                style="flex:1;min-width:48px;padding:6px 4px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.72rem;font-weight:600;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;">
-                <i class="fa-solid fa-u" style="font-size:1rem;"></i><span>חדר</span>
-            </button>
-            <button class="preset-btn" id="mobile-preset-btn-sliding" onclick="applyPreset('sliding')" title="ארון הזזה"
-                style="flex:1;min-width:48px;padding:6px 4px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.72rem;font-weight:600;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;">
-                <i class="fa-solid fa-arrows-left-right" style="font-size:1rem;"></i><span>הזזה</span>
-            </button>
-            <button class="preset-btn" id="mobile-preset-btn-bathroom" onclick="applyPreset('bathroom')" title="ארון אמבטיה"
-                style="flex:1;min-width:48px;padding:6px 4px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.72rem;font-weight:600;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;">
-                <i class="fa-solid fa-sink" style="font-size:1rem;"></i><span>אמבטיה</span>
-            </button>
-            <button class="preset-btn" id="mobile-preset-btn-kitchen" onclick="applyPreset('kitchen')" title="ארון מטבח"
-                style="display:none;flex:1;min-width:48px;padding:6px 4px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.72rem;font-weight:600;cursor:pointer;flex-direction:column;align-items:center;gap:2px;">
-                <i class="fa-solid fa-kitchen-set" style="font-size:1rem;"></i><span>מטבח</span>
-            </button>
-            <button class="preset-btn" id="mobile-preset-btn-writing-desk" onclick="applyPreset('writing-desk')" title="שולחן כתיבה"
-                style="flex:1;min-width:48px;padding:6px 4px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg-light);color:var(--text-dark);font-size:0.72rem;font-weight:600;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;">
-                <i class="fa-solid fa-desktop" style="font-size:1rem;"></i><span>שולחן</span>
-            </button>
+        </div>
+        <!-- Mobile keeps hidden preset buttons for plan-lock / kitchen visibility sync -->
+        <div id="mobile-cabinet-presets-hidden" hidden aria-hidden="true">
+            <button class="preset-btn" data-preset="linear" onclick="applyPreset('linear')" title="ארון רגיל"><span>רגיל</span></button>
+            <button class="preset-btn" data-preset="corner-right" onclick="applyPreset('corner-right')" title="פינה ימין"><span>פינה י'</span></button>
+            <button class="preset-btn" data-preset="corner-left" onclick="applyPreset('corner-left')" title="פינה שמאל"><span>פינה ש'</span></button>
+            <button class="preset-btn" data-preset="walkin" onclick="applyPreset('walkin')" title="חדר ארונות"><span>חדר</span></button>
+            <button class="preset-btn" id="mobile-preset-btn-sliding" data-preset="sliding" onclick="applyPreset('sliding')" title="ארון הזזה"><span>הזזה</span></button>
+            <button class="preset-btn" id="mobile-preset-btn-bathroom" data-preset="bathroom" onclick="applyPreset('bathroom')" title="ארון אמבטיה"><span>אמבטיה</span></button>
+            <button class="preset-btn" id="mobile-preset-btn-kitchen" data-preset="kitchen" onclick="applyPreset('kitchen')" title="ארון מטבח" style="display:none;"><span>מטבח</span></button>
+            <button class="preset-btn" id="mobile-preset-btn-writing-desk" data-preset="writing-desk" onclick="applyPreset('writing-desk')" title="שולחן כתיבה"><span>שולחן</span></button>
         </div>
         <div id="mobile-kitchen-unit-tabs" style="display:none;margin:0 0 14px;">
             <div style="display:flex;gap:6px;">
@@ -3479,13 +3489,13 @@
 <script src="trial-watermark.js?v=20261008trial"></script>
 <script src="egger-colors.js?v=20261116eggerKeep1"></script>
 <script src="pricing-core.js?v=20261202slk1"></script>
-<script src="state.js?v=20261206kitAB1"></script>
+<script src="state.js?v=20261206kitCompact1"></script>
 <script src="stock-materials.js?v=20261202slk1"></script>
 <script src="quick-calc.js?v=20261124hideCost1"></script>
 <script src="bathroom-preset.js?v=20261008types"></script>
 <script src="caesarstone-catalog.js?v=20261204hd3"></script>
 <script src="caesarstone-picker.js?v=20261204cs2"></script>
-<script src="kitchen-preset.js?v=20261206kitAB1"></script>
+<script src="kitchen-preset.js?v=20261206kitCompact1"></script>
 <script src="writing-desk-preset.js?v=20261203deskSpace1"></script>
 <script src="floating-shelf-preset.js?v=20261124fs1"></script>
 <script src="corner-unit-preset.js?v=20261124spaceApp1"></script>

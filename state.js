@@ -1345,11 +1345,13 @@ function _applyPresetCore(presetId, rightPos, leftPos) {
 
     // Highlight active preset button
     document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.remove('active'));
-    const activeBtn = document.querySelector(`.preset-btn[onclick="applyPreset('${presetId}')"]`);
-    if (activeBtn) activeBtn.classList.add('active');
-    // Also highlight the sliding button (it has id, not just onclick selector)
+    document.querySelectorAll('.preset-btn[data-preset="' + presetId + '"]').forEach(function(btn) {
+        btn.classList.add('active');
+    });
     const slidingBtn = document.getElementById('preset-btn-sliding');
     if (slidingBtn) slidingBtn.classList.toggle('active', presetId === 'sliding');
+    if (typeof window._syncPresetTypeTrigger === 'function') window._syncPresetTypeTrigger(presetId);
+    if (typeof window._closePresetTypePopup === 'function') window._closePresetTypePopup();
 
     // Always show multi-view blueprint button for all presets
     const mvBtn = document.getElementById('btn-multiview-blueprint');
@@ -1380,6 +1382,74 @@ function _applyPresetCore(presetId, rightPos, leftPos) {
     buildCabinet(); updateCameraView(); calculatePrice(); saveHistoryState();
 }
 
+/** Compact sidebar: one trigger shows the active cabinet type; popup lists all presets. */
+window._PRESET_TYPE_META = {
+    linear: { label: 'ארון רגיל', img: 'images/linear_closet.png' },
+    'corner-right': { label: 'פינה ימין', img: 'images/right_corner.png' },
+    'corner-left': { label: 'פינה שמאל', img: 'images/left_corner.png' },
+    walkin: { label: 'חדר ארונות', img: 'images/U_closet.png' },
+    'writing-desk': { label: 'שולחן כתיבה', icon: 'fa-solid fa-desktop' },
+    sliding: { label: 'ארון הזזה', icon: 'fa-solid fa-arrows-left-right' },
+    bathroom: { label: 'אמבטיה', icon: 'fa-solid fa-sink' },
+    kitchen: { label: 'מטבח', icon: 'fa-solid fa-kitchen-set' },
+    'corner-unit': { label: 'יחידת פינה', icon: 'fa-solid fa-border-all' },
+    'floating-shelf': { label: 'מדף צף', icon: 'fa-solid fa-minus' },
+    'space-appliance': { label: 'מכשיר במרחב', icon: 'fa-solid fa-plug' }
+};
+
+window._syncPresetTypeTrigger = function(presetId) {
+    presetId = presetId || (state && state.presetId) || 'linear';
+    const meta = window._PRESET_TYPE_META[presetId] || window._PRESET_TYPE_META.linear;
+    const mediaHtml = meta.img
+        ? '<img src="' + meta.img + '" alt="">'
+        : '<i class="' + (meta.icon || 'fa-solid fa-cube') + '"></i>';
+    [
+        { label: 'preset-type-trigger-label', media: 'preset-type-trigger-media' },
+        { label: 'mobile-preset-type-trigger-label', media: 'mobile-preset-type-trigger-media' }
+    ].forEach(function(ids) {
+        const lab = document.getElementById(ids.label);
+        const med = document.getElementById(ids.media);
+        if (lab) lab.textContent = meta.label;
+        if (med) med.innerHTML = mediaHtml;
+    });
+    const wand = document.getElementById('preset-type-wand');
+    if (wand) wand.style.display = (presetId === 'linear' || presetId === 'kitchen') ? '' : 'none';
+};
+
+window._closePresetTypePopup = function() {
+    const pop = document.getElementById('cabinet-presets-popup');
+    if (pop) pop.hidden = true;
+    ['preset-type-trigger', 'mobile-preset-type-trigger'].forEach(function(id) {
+        const t = document.getElementById(id);
+        if (t) t.setAttribute('aria-expanded', 'false');
+    });
+    document.removeEventListener('keydown', window._presetTypePopupEsc, true);
+};
+
+window._presetTypePopupEsc = function(e) {
+    if (e.key === 'Escape') window._closePresetTypePopup();
+};
+
+window._openPresetTypePopup = function() {
+    const pop = document.getElementById('cabinet-presets-popup');
+    if (!pop) return;
+    if (typeof window._syncPresetTypeTrigger === 'function') {
+        window._syncPresetTypeTrigger((state && state.presetId) || 'linear');
+    }
+    pop.hidden = false;
+    ['preset-type-trigger', 'mobile-preset-type-trigger'].forEach(function(id) {
+        const t = document.getElementById(id);
+        if (t) t.setAttribute('aria-expanded', 'true');
+    });
+    document.addEventListener('keydown', window._presetTypePopupEsc, true);
+    if (!pop._outsideBound) {
+        pop._outsideBound = true;
+        pop.addEventListener('click', function(e) {
+            if (e.target === pop) window._closePresetTypePopup();
+        });
+    }
+};
+
 // Restore preset UI state after loading a project (without resetting wing data)
 window._restorePresetUI = function() {
     const presetId = state.presetId || 'linear';
@@ -1401,10 +1471,12 @@ window._restorePresetUI = function() {
 
     // Highlight active preset button
     document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.remove('active'));
-    const activeBtn = document.querySelector(`.preset-btn[onclick="applyPreset('${presetId}')"]`);
-    if (activeBtn) activeBtn.classList.add('active');
+    document.querySelectorAll('.preset-btn[data-preset="' + presetId + '"]').forEach(function(btn) {
+        btn.classList.add('active');
+    });
     const slidingBtn = document.getElementById('preset-btn-sliding');
     if (slidingBtn) slidingBtn.classList.toggle('active', presetId === 'sliding');
+    if (typeof window._syncPresetTypeTrigger === 'function') window._syncPresetTypeTrigger(presetId);
 
     // Show/hide sidebar sections
     const sdSection = document.getElementById('sliding-door-section');
@@ -1572,11 +1644,12 @@ window._resetEditorToDefaultLinearCabinet = function() {
 
     // Highlight linear preset + sync sidebar sections like applyPreset('linear')
     document.querySelectorAll('.preset-btn').forEach(function(btn) { btn.classList.remove('active'); });
-    const linearBtn = document.getElementById('preset-btn-linear')
-        || document.querySelector('.preset-btn[onclick="applyPreset(\'linear\')"]');
-    if (linearBtn) linearBtn.classList.add('active');
+    document.querySelectorAll('.preset-btn[data-preset="linear"]').forEach(function(btn) {
+        btn.classList.add('active');
+    });
     const slidingBtn = document.getElementById('preset-btn-sliding');
     if (slidingBtn) slidingBtn.classList.remove('active');
+    if (typeof window._syncPresetTypeTrigger === 'function') window._syncPresetTypeTrigger('linear');
     const ppm = document.getElementById('preset-position-menu');
     if (ppm) ppm.style.display = 'none';
     const sdSection = document.getElementById('sliding-door-section');

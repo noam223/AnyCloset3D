@@ -1651,9 +1651,28 @@ function _kitIsTallBase(pc, parent) {
     });
 }
 
-function _kitUpperColSig(pc, parent) {
+/** True when this bay sits next to an L corner block (door-swing filler zone). */
+function _kitIsCornerAdjacentCol(parentId, idx, colCount) {
+    if (!state || !state.wings || !(colCount > 0) || idx < 0 || idx >= colCount) return false;
+    const left = state.wings.left;
+    const right = state.wings.right;
+    const leftL = !!(left && left.kitchenCornerL && left.wingPosition === 'full_corner');
+    const rightL = !!(right && right.kitchenCornerL && right.wingPosition === 'full_corner');
+    if (parentId === 'left' && leftL) return idx === colCount - 1;
+    if (parentId === 'right' && rightL) return idx === 0;
+    if (parentId === 'center') {
+        if (leftL && idx === 0) return true;
+        if (rightL && idx === colCount - 1) return true;
+    }
+    return false;
+}
+
+function _kitUpperColSig(pc, parent, parentId, idx) {
+    const n = (parent && parent.columns && parent.columns.length) || 0;
+    const cornerFiller = !!(pc && pc.kitUnitType === 'filler' &&
+        _kitIsCornerAdjacentCol(parentId || '', idx == null ? -1 : idx, n));
     return Math.round(((pc && pc.width) || KIT_UNIT_W) * 10) + (_kitIsTallBase(pc, parent) ? 'T' : '') +
-        (pc && pc.kitUnitType === 'filler' ? 'F' : '');
+        (pc && pc.kitUnitType === 'filler' ? (cornerFiller ? 'Fgap' : 'F') : '');
 }
 
 function _kitUpperShelfCount(h) {
@@ -1754,13 +1773,20 @@ window._kitSyncUpperRow = function(parentId, opts) {
         const kind = _kitIsTallBase(pc, parent) ? 'gap'
             : (pc && (pc.kitUnitType === 'filler' || pc.kitUnitType === 'blindCorner') ? 'filler' : 'unit');
         // Blind corner / tall: open gap above; fillers stay as filler strips
-        const upperKind = (pc && pc.kitUnitType === 'blindCorner') ? 'gap'
+        let upperKind = (pc && pc.kitUnitType === 'blindCorner') ? 'gap'
             : (pc && pc.kitUnitType === 'filler' ? 'filler' : kind);
+        // Corner-adjacent base סוגרים must not leave orphan filler strips on the wall row
+        // (especially after turning off פינה עליונה — empty corner + leftover סוגר).
+        if (upperKind === 'filler' && _kitIsCornerAdjacentCol(parentId, i, parent.columns.length)) {
+            upperKind = 'gap';
+        }
         return _kitMakeUpperCol(uu, (pc && pc.width) || KIT_UNIT_W, H, upperKind, i, prevCols[i]);
     });
     uu.width = window._kitchenWidthFromColumns(uu.columns, uu.thickness);
     const mode = (window._kitSettings && window._kitSettings().upperMode) || 'standard';
-    uu._kitFollowSig = parent.columns.map(function(pc) { return _kitUpperColSig(pc, parent); }).join('|') + '@' + H + '@' + mode;
+    uu._kitFollowSig = parent.columns.map(function(pc, i) {
+        return _kitUpperColSig(pc, parent, parentId, i);
+    }).join('|') + '@' + H + '@' + mode;
     return uu;
 };
 
@@ -1791,7 +1817,9 @@ window._kitSyncFollowingUppers = function() {
         }
         const H = _kitEffectiveUpperH(parent);
         const mode = (window._kitSettings && window._kitSettings().upperMode) || 'standard';
-        const sig = parent.columns.map(function(pc) { return _kitUpperColSig(pc, parent); }).join('|') + '@' + H + '@' + mode;
+        const sig = parent.columns.map(function(pc, i) {
+            return _kitUpperColSig(pc, parent, parentId, i);
+        }).join('|') + '@' + H + '@' + mode;
         if (uu._kitFollowSig !== sig) {
             window._kitSyncUpperRow(parentId);
             return;
@@ -1862,6 +1890,13 @@ window._kitToggleUpperCorner = function() {
         if (shown) fw.kitUpperCorner = false;
         else if (window._kitHasAnyUpper()) delete fw.kitUpperCorner;
         else fw.kitUpperCorner = true;
+    });
+    // Re-fit wall rows so corner-adjacent סוגר strips clear when the L upper is off
+    Object.keys(state.wings || {}).forEach(function(k) {
+        const uu = state.wings[k];
+        if (k.indexOf('upperUnit_') === 0 && uu && uu._isUpperUnit && uu.kitFollow !== false) {
+            uu._kitFollowSig = null;
+        }
     });
     _kitSyncUpperUI();
     if (typeof buildCabinet === 'function') buildCabinet();
@@ -2088,11 +2123,11 @@ window._buildKitchenShowcase4x4 = function() {
     window._corner3dCamPositioned = false;
 
     // Keep preset chips in sync (kitchen active, not linear)
-    const kitBtn = document.getElementById('preset-btn-kitchen');
-    const mobileKit = document.getElementById('mobile-preset-btn-kitchen');
     document.querySelectorAll('.preset-btn').forEach(function(b) { b.classList.remove('active'); });
-    if (kitBtn) kitBtn.classList.add('active');
-    if (mobileKit) mobileKit.classList.add('active');
+    document.querySelectorAll('.preset-btn[data-preset="kitchen"]').forEach(function(b) {
+        b.classList.add('active');
+    });
+    if (typeof window._syncPresetTypeTrigger === 'function') window._syncPresetTypeTrigger('kitchen');
 
     if (typeof syncSidebarToWing === 'function') syncSidebarToWing();
     if (typeof buildCabinet === 'function') buildCabinet();
@@ -2138,10 +2173,12 @@ window._initKitchenAdminGate = async function() {
         const wasKitchen = !!(state && state.presetId === 'kitchen');
         if (typeof _origApplyPreset === 'function') _origApplyPreset(presetId);
         if (wasKitchen && presetId !== 'kitchen') _leaveKitchenRoomView();
-        const kitBtn = document.getElementById('preset-btn-kitchen');
-        const mobileKit = document.getElementById('mobile-preset-btn-kitchen');
-        if (kitBtn) kitBtn.classList.toggle('active', presetId === 'kitchen');
-        if (mobileKit) mobileKit.classList.toggle('active', presetId === 'kitchen');
+        document.querySelectorAll('.preset-btn[data-preset="kitchen"]').forEach(function(b) {
+            b.classList.toggle('active', presetId === 'kitchen');
+        });
+        if (typeof window._syncPresetTypeTrigger === 'function') {
+            window._syncPresetTypeTrigger(presetId || (state && state.presetId) || 'linear');
+        }
         _updateKitchenSectionUI();
     };
 })();
