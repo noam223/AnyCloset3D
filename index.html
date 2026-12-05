@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20261203mobViewOnly1">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
-    <link rel="stylesheet" href="style.css?v=20261203kitPresetPop1">
+    <link rel="stylesheet" href="style.css?v=20261206kitVal1">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -1806,6 +1806,16 @@
         </div>
     </div>
 
+    <!-- Kitchen live planning validations (red/yellow) -->
+    <div id="kit-validate-panel" class="kit-validate-panel" dir="rtl" style="display:none;">
+        <button type="button" class="kit-validate-chip" id="kit-validate-chip" aria-expanded="false">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            <span id="kit-validate-chip-text">0 התראות</span>
+            <i class="fa-solid fa-chevron-down kit-validate-chevron"></i>
+        </button>
+        <div class="kit-validate-list" id="kit-validate-list" hidden></div>
+    </div>
+
     <!-- Wing edit / space isolate exit banner — near top of the 3D viewport -->
     <div id="wing-edit-banner" style="display:none;position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:50;background:rgba(30,30,40,0.92);border-radius:14px;padding:12px 22px;align-items:center;gap:16px;box-shadow:0 4px 24px rgba(0,0,0,0.25);backdrop-filter:blur(6px);">
         <span style="color:#fff;font-size:0.95rem;font-weight:600;"><i class="fa-solid fa-pen-to-square" style="margin-left:6px;color:#7eb8f7;"></i>מצב עריכת כנף</span>
@@ -3453,14 +3463,15 @@
 <script src="bathroom-preset.js?v=20261008types"></script>
 <script src="caesarstone-catalog.js?v=20261204hd3"></script>
 <script src="caesarstone-picker.js?v=20261204cs2"></script>
-<script src="kitchen-preset.js?v=20261204hd3"></script>
+<script src="kitchen-preset.js?v=20261206kitVal1"></script>
 <script src="writing-desk-preset.js?v=20261203deskSpace1"></script>
 <script src="floating-shelf-preset.js?v=20261124fs1"></script>
 <script src="corner-unit-preset.js?v=20261124spaceApp1"></script>
 <script src="engine-appliances.js?v=20261203sink3"></script>
+<script src="kitchen-validate.js?v=20261206kitVal1"></script>
 <script src="space-appliance-preset.js?v=20261124spaceProp1"></script>
 <script src="front-design.js?v=20261202caps2"></script>
-<script src="engine-core.js?v=20261204stone1"></script>
+<script src="engine-core.js?v=20261206kitVal1"></script>
 <script src="engine-corners.js?v=20261130edgeBevel2"></script>
 <script src="kitchen-corner.js?v=20261204stone1"></script>
 <script src="engine-blueprint.js?v=20261203kitB1"></script>

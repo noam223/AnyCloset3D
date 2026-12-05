@@ -1151,17 +1151,7 @@ function _updateKitchenSectionUI() {
         const isL = window._isKitchenCornerL && window._isKitchenCornerL();
         kitHint.style.display = isL ? '' : 'none';
     }
-    // Base height outside the usual range: warn once per value, never rewrite the user's height
-    const role = (cw && cw.kitchenRole) || 'base';
-    if (isKit && cw && (role === 'base' || role === 'corner')) {
-        const h = cw.globalHeight || state.height;
-        if (h != null && (h < 80 || h > 95) && window._kitHeightWarned !== h) {
-            window._kitHeightWarned = h;
-            if (typeof _showToast === 'function') {
-                _showToast('גובה ' + Math.round(h) + ' ס"מ חריג לארון בסיס (מקובל 80-95)', 3500);
-            }
-        }
-    }
+    // Base-height band warnings are handled by the live kit-validate panel
 
     if (typeof window._syncKitchenApplianceToolbar === 'function') {
         window._syncKitchenApplianceToolbar();
@@ -1181,6 +1171,7 @@ function _updateKitchenSectionUI() {
         _syncKitchenRoomFurnitureUI();
         const brandPanel = document.getElementById('kitchen-countertop-brands-panel');
         if (brandPanel) brandPanel.style.display = 'none';
+        if (typeof window._kitValidateAndShow === 'function') window._kitValidateAndShow();
     }
 }
 

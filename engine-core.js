@@ -6706,6 +6706,10 @@ function buildCabinet() {
         try { window._dnRefreshClientPins(); } catch (e) { /* ignore */ }
     }
 
+    if (typeof window._kitValidateAndShow === 'function') {
+        try { window._kitValidateAndShow(); } catch (e) { console.warn('[kit-validate]', e); }
+    }
+
 }
 
 // Build a single linear cabinet snapshot into an arbitrary THREE.Group (layout / compare mode).
