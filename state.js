@@ -8,8 +8,8 @@ window.MIN_WARDROBE_WIDTH = MIN_WARDROBE_WIDTH;
 // Kitchen-wide worktop/plinth settings live on state.wings.center.kitchenSettings.
 // Missing keys fall back to the legacy look so older kitchen projects render unchanged.
 // worktopOverhang is measured past the door face; null = legacy worktop flush with the carcass.
-window.KIT_SETTINGS_LEGACY = { worktopT: 2.8, worktopOverhang: null, plinthSetback: 0, backsplash: 0, upperH: 70 };
-window.KIT_SETTINGS_NEW = { worktopT: 2, worktopOverhang: 2, plinthSetback: 5, backsplash: 0, upperH: 70 };
+window.KIT_SETTINGS_LEGACY = { worktopT: 2.8, worktopOverhang: null, plinthSetback: 0, backsplash: 0, upperH: 70, upperMode: 'standard', cooktopFuel: 'gas' };
+window.KIT_SETTINGS_NEW = { worktopT: 2, worktopOverhang: 2, plinthSetback: 5, backsplash: 0, upperH: 70, upperMode: 'standard', cooktopFuel: 'gas' };
 window._kitSettings = function() {
     const c = (typeof state !== 'undefined' && state.wings) ? state.wings.center : null;
     const s = (c && c.kitchenSettings) || {};

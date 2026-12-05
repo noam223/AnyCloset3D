@@ -236,6 +236,17 @@ window._kitSetSetting = function(key, value) {
         if (aw && aw.plinthHeight != null) state.plinthHeight = aw.plinthHeight;
     } else if (key === 'backsplash') {
         ks.backsplash = (value === 'full') ? 'full' : (num > 0 ? num : 0);
+    } else if (key === 'upperMode' || key === 'cooktopFuel') {
+        ks[key] = String(value || '');
+        if (key === 'upperMode') {
+            // Re-fit wall rows to ceiling/crown/standard
+            Object.keys(state.wings || {}).forEach(function(k) {
+                const uu = state.wings[k];
+                if (k.indexOf('upperUnit_') === 0 && uu && uu._isUpperUnit && uu.kitFollow !== false) {
+                    uu._kitFollowSig = null;
+                }
+            });
+        }
     } else {
         if (!isFinite(num)) return;
         ks[key] = num;
@@ -255,7 +266,9 @@ function _kitSyncSettingsUI() {
         backsplash: ks.backsplash || 0,
         plinthSetback: ks.plinthSetback,
         plinthH: base.length ? base[0].plinthHeight : KIT_PLINTH,
-        upperH: ks.upperH || KIT_UPPER_H
+        upperH: ks.upperH || KIT_UPPER_H,
+        upperMode: ks.upperMode || 'standard',
+        cooktopFuel: ks.cooktopFuel || 'gas'
     };
     document.querySelectorAll('select[data-kit-set]').forEach(function(sel) {
         const v = String(vals[sel.getAttribute('data-kit-set')]);
@@ -267,6 +280,34 @@ function _kitSyncSettingsUI() {
         }
         sel.value = v;
     });
+}
+
+/** Room height used for ceiling / crown upper modes (cm). */
+function _kitRoomH() {
+    const h = Number(window._roomHeight);
+    return (h > 200 && h < 400) ? h : 260;
+}
+
+/** Effective wall-cabinet carcass height for current upperMode. */
+function _kitEffectiveUpperH(parent) {
+    const ks = window._kitSettings ? window._kitSettings() : null;
+    const mode = (ks && ks.upperMode) || 'standard';
+    const baseH = (parent && parent.globalHeight) || KIT_HEIGHT;
+    const gap = Math.max(20, KIT_UPPER_Y - baseH);
+    if (mode === 'ceiling') {
+        return Math.max(60, Math.min(140, Math.round(_kitRoomH() - baseH - gap - 1)));
+    }
+    return (ks && ks.upperH) || KIT_UPPER_H;
+}
+
+/** Crown fascia height above wall cabinets (0 when not in crown mode). */
+function _kitCrownH(parent, upperH) {
+    const ks = window._kitSettings ? window._kitSettings() : null;
+    if (!ks || ks.upperMode !== 'crown') return 0;
+    const baseH = (parent && parent.globalHeight) || KIT_HEIGHT;
+    const gap = Math.max(20, KIT_UPPER_Y - baseH);
+    const H = upperH != null ? upperH : ((ks && ks.upperH) || KIT_UPPER_H);
+    return Math.max(0, Math.round(_kitRoomH() - baseH - gap - H));
 }
 
 /** Sidebar width <select> handler ("custom" prompts for a free width). */
@@ -1538,6 +1579,18 @@ function _kitMakeShowcaseCol(spec) {
         }
     }
 
+    if (spec.kitUnitType === 'blindCorner' || spec.blindCorner) {
+        // Space-corner style: deep drawer stack in a wide corner bay
+        col.kitUnitType = 'blindCorner';
+        col.kitBlindCorner = true;
+        col.compartments = [{ type: 'external_drawers', count: Math.max(2, Math.min(4, (spec.drawers | 0) || 3)) }];
+        col.shelves = 0;
+        col.shelvesY = [];
+        col.doors = [];
+        col.topPanel = true;
+    }
+
+    if (spec.kitPrepZone) col.kitPrepZone = true;
     if (spec.tall) _kitShapeTallUnit(col, spec.tall, unitW);
     if (spec.cooktop) col.kitCooktop = true;
     return col;
@@ -1547,7 +1600,9 @@ function _kitMakeShowcaseCol(spec) {
 function _kitShapeTallUnit(col, kind, unitW) {
     const t = _kitThickness();
     const doorType = unitW >= 80 ? 'double' : 'left';
-    col.height = KIT_UPPER_Y + _kitUpperH();
+    const parent = (typeof getWing === 'function') ? getWing() : (state.wings && state.wings.center);
+    const uH = _kitEffectiveUpperH(parent);
+    col.height = KIT_UPPER_Y + uH;
     col.topPanel = false;
     col.kitTall = kind;
     if (kind === 'oven') {
@@ -1689,17 +1744,23 @@ window._kitSyncUpperRow = function(parentId, opts) {
         uu = _kitNewUpperWing(parent, parentId);
         state.wings[key] = uu;
     }
-    const H = opts.height || _kitUpperH();
+    const H = opts.height || _kitEffectiveUpperH(parent);
     const prevCols = uu.columns || [];
     uu.globalHeight = H;
     uu.thickness = parent.thickness || uu.thickness || _kitThickness();
     uu._upperGap = Math.max(20, KIT_UPPER_Y - (parent.globalHeight || KIT_HEIGHT));
+    uu._kitCrownH = _kitCrownH(parent, H);
     uu.columns = parent.columns.map(function(pc, i) {
-        const kind = _kitIsTallBase(pc, parent) ? 'gap' : (pc && pc.kitUnitType === 'filler' ? 'filler' : 'unit');
-        return _kitMakeUpperCol(uu, (pc && pc.width) || KIT_UNIT_W, H, kind, i, prevCols[i]);
+        const kind = _kitIsTallBase(pc, parent) ? 'gap'
+            : (pc && (pc.kitUnitType === 'filler' || pc.kitUnitType === 'blindCorner') ? 'filler' : 'unit');
+        // Blind corner / tall: open gap above; fillers stay as filler strips
+        const upperKind = (pc && pc.kitUnitType === 'blindCorner') ? 'gap'
+            : (pc && pc.kitUnitType === 'filler' ? 'filler' : kind);
+        return _kitMakeUpperCol(uu, (pc && pc.width) || KIT_UNIT_W, H, upperKind, i, prevCols[i]);
     });
     uu.width = window._kitchenWidthFromColumns(uu.columns, uu.thickness);
-    uu._kitFollowSig = parent.columns.map(function(pc) { return _kitUpperColSig(pc, parent); }).join('|') + '@' + H;
+    const mode = (window._kitSettings && window._kitSettings().upperMode) || 'standard';
+    uu._kitFollowSig = parent.columns.map(function(pc) { return _kitUpperColSig(pc, parent); }).join('|') + '@' + H + '@' + mode;
     return uu;
 };
 
@@ -1728,8 +1789,9 @@ window._kitSyncFollowingUppers = function() {
             delete state.wings[k];
             return;
         }
-        const H = _kitUpperH();
-        const sig = parent.columns.map(function(pc) { return _kitUpperColSig(pc, parent); }).join('|') + '@' + H;
+        const H = _kitEffectiveUpperH(parent);
+        const mode = (window._kitSettings && window._kitSettings().upperMode) || 'standard';
+        const sig = parent.columns.map(function(pc) { return _kitUpperColSig(pc, parent); }).join('|') + '@' + H + '@' + mode;
         if (uu._kitFollowSig !== sig) {
             window._kitSyncUpperRow(parentId);
             return;
@@ -2118,6 +2180,7 @@ window.KITCHEN_UNIT_PRESETS = [
     { id: 'drawers2', label: '2 מגירות', icon: 'fa-solid fa-grip-lines', spec: { drawers: 2 } },
     { id: 'drawers', label: '3 מגירות', icon: 'fa-solid fa-bars', spec: { drawers: 3 } },
     { id: 'drawers4', label: '4 מגירות', icon: 'fa-solid fa-align-justify', spec: { drawers: 4 } },
+    { id: 'prepZone', label: 'אזור הכנה (4 מגירות)', icon: 'fa-solid fa-utensils', spec: { drawers: 4, kitPrepZone: true, width: 60 } },
     { id: 'cooktop', label: 'מגירות + כיריים', icon: 'fa-solid fa-fire-burner', spec: { drawers: 3, cooktop: true } },
     { id: 'sink', label: 'כיור', icon: 'fa-solid fa-sink', spec: { appliance: 'sink', door: 'right' } },
     { id: 'dishwasher', label: 'מדיח בגוף', icon: 'fa-solid fa-plate-wheat', spec: { appliance: 'dishwasher' } },
@@ -2125,10 +2188,53 @@ window.KITCHEN_UNIT_PRESETS = [
     { id: 'oven', label: 'תנור מתחת למשטח', icon: 'fa-solid fa-temperature-high', spec: { appliance: 'oven' } },
     { id: 'ovenTower', label: 'בית תנור גבוה', icon: 'fa-solid fa-temperature-high', spec: { tall: 'oven', width: 60 } },
     { id: 'pantry', label: 'מזווה גבוה', icon: 'fa-solid fa-door-closed', spec: { tall: 'pantry' } },
+    { id: 'spaceTower', label: 'מזווה צר Space Tower', icon: 'fa-solid fa-arrows-up-down', spec: { tall: 'pantry', width: 40 } },
+    { id: 'blindCorner', label: 'פינה עיוורת / Magic Corner', icon: 'fa-solid fa-border-all', spec: { kitUnitType: 'blindCorner', drawers: 3, width: 90 } },
     { id: 'fridge', label: 'מקרר', icon: 'fa-solid fa-snowflake', spec: { appliance: 'fridge' } },
     { id: 'filler5', label: 'סוגר 5 ס"מ', icon: 'fa-solid fa-grip-lines-vertical', spec: { kitUnitType: 'filler', width: 5 } },
     { id: 'filler10', label: 'סוגר 10 ס"מ', icon: 'fa-solid fa-grip-lines-vertical', spec: { kitUnitType: 'filler', width: 10 } }
 ];
+
+/** Insert a filler strip next to a bay (validation one-click fix). */
+window._kitInsertFillerAt = function(wingId, colIndex, faceW, where) {
+    if (!window._isKitchenPreset || !window._isKitchenPreset()) return false;
+    const wing = state.wings && state.wings[wingId];
+    if (!wing || !Array.isArray(wing.columns)) return false;
+    faceW = faceW > 0 ? faceW : 10;
+    where = where === 'after' ? 'after' : 'before';
+    const spec = { kitUnitType: 'filler', width: faceW };
+    const col = typeof _kitMakeShowcaseCol === 'function' ? _kitMakeShowcaseCol(spec) : null;
+    if (!col) return false;
+    let idx = Math.max(0, Math.min(wing.columns.length, colIndex == null ? wing.columns.length : (colIndex | 0)));
+    if (where === 'after') idx = Math.min(wing.columns.length, idx + 1);
+    wing.columns.splice(idx, 0, col);
+    if (typeof window._kitchenCommitRunWidth === 'function') window._kitchenCommitRunWidth(wing);
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+    if (typeof window._updateKitchenSectionUI === 'function') window._updateKitchenSectionUI();
+    return true;
+};
+
+/** Insert a prep-zone drawer bay at/near the given index (validation one-click fix). */
+window._kitInsertPrepZoneNear = function(wingId, colIndex) {
+    if (!window._isKitchenPreset || !window._isKitchenPreset()) return false;
+    const wing = state.wings && state.wings[wingId];
+    if (!wing || !Array.isArray(wing.columns)) return false;
+    const spec = { drawers: 4, kitPrepZone: true, width: 60 };
+    const col = typeof _kitMakeShowcaseCol === 'function' ? _kitMakeShowcaseCol(spec) : null;
+    if (!col) return false;
+    // Prefer inserting between sink and cooktop when both exist
+    let idx = colIndex != null ? (colIndex | 0) : wing.columns.length;
+    idx = Math.max(0, Math.min(wing.columns.length, idx));
+    wing.columns.splice(idx, 0, col);
+    if (typeof window._kitchenCommitRunWidth === 'function') window._kitchenCommitRunWidth(wing);
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+    if (typeof window._updateKitchenSectionUI === 'function') window._updateKitchenSectionUI();
+    return true;
+};
 
 function _kitMidHeight(wing) {
     if (!wing) return KIT_HEIGHT / 2;
@@ -2648,6 +2754,7 @@ function _kitPresetThumbSvg(id) {
                 '<line x1="34" y1="60.5" x2="46" y2="60.5" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
                 '</svg>';
         case 'drawers4':
+        case 'prepZone':
             return '<svg viewBox="0 0 80 84">' + base +
                 '<rect x="17" y="27" width="46" height="8.5" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
                 '<rect x="17" y="37.2" width="46" height="8.5" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
@@ -2657,6 +2764,7 @@ function _kitPresetThumbSvg(id) {
                 '<line x1="35" y1="41.4" x2="45" y2="41.4" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
                 '<line x1="35" y1="51.6" x2="45" y2="51.6" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
                 '<line x1="35" y1="62.2" x2="45" y2="62.2" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
+                (id === 'prepZone' ? '<text x="40" y="18" text-anchor="middle" font-size="8" font-weight="700" fill="#2563eb">הכנה</text>' : '') +
                 '</svg>';
         case 'cooktop':
             return '<svg viewBox="0 0 80 84">' + base +
@@ -2715,6 +2823,25 @@ function _kitPresetThumbSvg(id) {
                 '<rect x="21" y="39" width="38" height="30" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
                 '<line x1="25" y1="26" x2="25" y2="34" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
                 '<line x1="25" y1="43" x2="25" y2="51" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '</svg>';
+        case 'spaceTower':
+            return '<svg viewBox="0 0 80 84">' +
+                '<rect x="28" y="6" width="24" height="66" rx="2" fill="#f8fafc" stroke="#1e3a5f" stroke-width="1.8"/>' +
+                '<rect x="30" y="72" width="20" height="6" fill="#475569"/>' +
+                '<rect x="31" y="10" width="18" height="12" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<rect x="31" y="24" width="18" height="12" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<rect x="31" y="38" width="18" height="12" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<rect x="31" y="52" width="18" height="16" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<text x="40" y="82" text-anchor="middle" font-size="7" font-weight="700" fill="#2563eb">40</text>' +
+                '</svg>';
+        case 'blindCorner':
+            return '<svg viewBox="0 0 80 84">' +
+                '<path d="M14 24 H50 V70 H14 Z" fill="#f8fafc" stroke="#1e3a5f" stroke-width="1.8"/>' +
+                '<path d="M50 24 H66 V70 H50 Z" fill="#e2e8f0" stroke="#1e3a5f" stroke-width="1.5"/>' +
+                '<rect x="18" y="30" width="28" height="10" rx="1" fill="#fff" stroke="#64748b"/>' +
+                '<rect x="18" y="43" width="28" height="10" rx="1" fill="#fff" stroke="#64748b"/>' +
+                '<rect x="18" y="56" width="28" height="10" rx="1" fill="#fff" stroke="#64748b"/>' +
+                '<path d="M52 34 L62 38 L52 42 Z" fill="#2563eb"/>' +
                 '</svg>';
         case 'fridge':
             return '<svg viewBox="0 0 80 84">' +

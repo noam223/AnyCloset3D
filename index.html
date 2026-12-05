@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20261203mobViewOnly1">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
-    <link rel="stylesheet" href="style.css?v=20261206kitVal1">
+    <link rel="stylesheet" href="style.css?v=20261206kitAB1">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -156,6 +156,8 @@
                 <label>גובה צוקל<select data-kit-set="plinthH" onchange="window._kitSetSetting('plinthH', this.value)"><option value="10">10 ס"מ</option><option value="12">12 ס"מ</option><option value="15">15 ס"מ</option></select></label>
                 <label>נסיגת צוקל<select data-kit-set="plinthSetback" onchange="window._kitSetSetting('plinthSetback', this.value)"><option value="0">ללא</option><option value="3">3 ס"מ</option><option value="5">5 ס"מ</option><option value="7">7 ס"מ</option></select></label>
                 <label>גובה עליונים<select data-kit-set="upperH" onchange="window._kitSetUpperHeight(this.value)"><option value="60">60 ס"מ</option><option value="70">70 ס"מ</option><option value="80">80 ס"מ</option><option value="90">90 ס"מ</option></select></label>
+                <label>מצב עליונים<select data-kit-set="upperMode" onchange="window._kitSetSetting('upperMode', this.value)"><option value="standard">רגיל</option><option value="ceiling">עד התקרה</option><option value="crown">כתר סוגר</option></select></label>
+                <label>סוג כיריים<select data-kit-set="cooktopFuel" onchange="window._kitSetSetting('cooktopFuel', this.value)"><option value="gas">גז</option><option value="induction">אינדוקציה</option></select></label>
             </div>
             <div style="font-size:0.72rem;color:var(--text-light);margin-top:6px;">יחידות: <strong id="kitchen-unit-count-header">3</strong> · פינה / שורה נוספת ← הוספת יחידה למרחב</div>
             <div id="kitchen-l-hint" style="display:none;font-size:0.72rem;color:var(--accent);margin-top:6px;line-height:1.35;">פינת ר: בחרו זרוע בהדמיה ואז <strong>הוסף יחידה</strong>.</div>
@@ -2548,6 +2550,8 @@
                 <label>גובה צוקל<select data-kit-set="plinthH" onchange="window._kitSetSetting('plinthH', this.value)"><option value="10">10 ס"מ</option><option value="12">12 ס"מ</option><option value="15">15 ס"מ</option></select></label>
                 <label>נסיגת צוקל<select data-kit-set="plinthSetback" onchange="window._kitSetSetting('plinthSetback', this.value)"><option value="0">ללא</option><option value="3">3 ס"מ</option><option value="5">5 ס"מ</option><option value="7">7 ס"מ</option></select></label>
                 <label>גובה עליונים<select data-kit-set="upperH" onchange="window._kitSetUpperHeight(this.value)"><option value="60">60 ס"מ</option><option value="70">70 ס"מ</option><option value="80">80 ס"מ</option><option value="90">90 ס"מ</option></select></label>
+                <label>מצב עליונים<select data-kit-set="upperMode" onchange="window._kitSetSetting('upperMode', this.value)"><option value="standard">רגיל</option><option value="ceiling">עד התקרה</option><option value="crown">כתר סוגר</option></select></label>
+                <label>סוג כיריים<select data-kit-set="cooktopFuel" onchange="window._kitSetSetting('cooktopFuel', this.value)"><option value="gas">גז</option><option value="induction">אינדוקציה</option></select></label>
             </div>
         </div>
         <div id="mobile-space-cab-tabs" style="display:none;margin:0 0 14px;">
@@ -3457,21 +3461,21 @@
 <script src="trial-watermark.js?v=20261008trial"></script>
 <script src="egger-colors.js?v=20261116eggerKeep1"></script>
 <script src="pricing-core.js?v=20261202slk1"></script>
-<script src="state.js?v=20261203kitU1"></script>
+<script src="state.js?v=20261206kitAB1"></script>
 <script src="stock-materials.js?v=20261202slk1"></script>
 <script src="quick-calc.js?v=20261124hideCost1"></script>
 <script src="bathroom-preset.js?v=20261008types"></script>
 <script src="caesarstone-catalog.js?v=20261204hd3"></script>
 <script src="caesarstone-picker.js?v=20261204cs2"></script>
-<script src="kitchen-preset.js?v=20261206kitVal1"></script>
+<script src="kitchen-preset.js?v=20261206kitAB1"></script>
 <script src="writing-desk-preset.js?v=20261203deskSpace1"></script>
 <script src="floating-shelf-preset.js?v=20261124fs1"></script>
 <script src="corner-unit-preset.js?v=20261124spaceApp1"></script>
 <script src="engine-appliances.js?v=20261203sink3"></script>
-<script src="kitchen-validate.js?v=20261206kitVal1"></script>
+<script src="kitchen-validate.js?v=20261206kitAB1"></script>
 <script src="space-appliance-preset.js?v=20261124spaceProp1"></script>
 <script src="front-design.js?v=20261202caps2"></script>
-<script src="engine-core.js?v=20261206kitVal1"></script>
+<script src="engine-core.js?v=20261206kitAB1"></script>
 <script src="engine-corners.js?v=20261130edgeBevel2"></script>
 <script src="kitchen-corner.js?v=20261204stone1"></script>
 <script src="engine-blueprint.js?v=20261203kitB1"></script>

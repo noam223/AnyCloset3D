@@ -8858,3 +8858,26 @@ body.sl-tambour-only .egger-palette-wrap { display: none !important; }
     border: 1px solid rgba(251, 191, 36, 0.55);
 }
 .kit-val-item.yellow i { color: #d97706; }
+
+.kit-val-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+}
+.kit-val-fix {
+    border: none;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+    background: #1e3a5f;
+    color: #fff;
+}
+.kit-val-item.yellow .kit-val-fix { background: #b45309; }
+.kit-val-item.red .kit-val-fix { background: #b91c1c; }
+.kit-val-fix:hover { filter: brightness(1.08); }

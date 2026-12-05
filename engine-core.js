@@ -5836,6 +5836,22 @@ function buildCabinet() {
         const upperGroup = new THREE.Group();
         upperGroup.position.y = mainH + (uuWing._upperGap || 60);
 
+        // Optional crown fascia from wall-cabinet top to room ceiling (kitchen upperMode=crown)
+        if (state.presetId === 'kitchen' && uuWing._kitCrownH > 2) {
+            try {
+                const crownH = uuWing._kitCrownH;
+                const crownW = uuWing.width || parentWing.width || 60;
+                const crownD = Math.min(uuWing.depth || 35, 35);
+                const crownMat = new THREE.MeshStandardMaterial({
+                    color: 0xe8eef5, roughness: 0.78, metalness: 0.02
+                });
+                const crown = new THREE.Mesh(new THREE.BoxGeometry(crownW, crownH, crownD), crownMat);
+                crown.position.set(0, (uuWing.globalHeight || 70) + crownH / 2, -(parentWing.depth || 56) / 2 + crownD / 2 + 1);
+                crown.userData = { noSelect: true, kitCrown: true };
+                upperGroup.add(crown);
+            } catch (eCrown) { /* ignore */ }
+        }
+
         // For left/right wings, the upper unit must be offset to match the parent wing's X/Z position
         if (parentId === 'left') {
             const leftEdgeX = centerWing ? -centerWing.width / 2 : -80;
