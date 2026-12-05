@@ -9188,7 +9188,8 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         
         const fo = col.floorOffset || 0;
         const _hasRobotVacCol = typeof window._colHasRobotVac === 'function' && window._colHasRobotVac(col);
-        if (!isDesk) {
+        // openGap / filler: no floor, roof, sides or back — a lone bottom board looked like a collapsed upper
+        if (!isDesk && !_kitNoCarcass) {
             if (fo > 0 && !_hasRobotVacCol) {
                 // יחידה תלויה: דופן תחתונה בגובה floorOffset
                 // (skipped when robot-vac needs an open path from the floor up into the cell)
@@ -9709,7 +9710,8 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
 
         if(isBP) state.bpData.push({ type: 'width', val: Math.round(col.width), x: colCenterX, y: -20, halfW: col.width / 2 });
         // Column width label above the top board (shown in front view, live update during drag)
-        if (!isBP && _isActiveWingBuild) {
+        // Skip floating width tags on upper openGap (hood bay) — looked like a collapsed unit remnant
+        if (!isBP && _isActiveWingBuild && !(_kitNoCarcass && _isUpperUnitBuild && col.kitUnitType === 'openGap')) {
             state.dimData.push({ isColWidth: true, colIndex: c, x: colCenterX, y: col.height + 8, h: Math.round(col.width) });
         }
 
