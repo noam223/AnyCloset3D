@@ -2516,10 +2516,10 @@ window._initKitchenAdminGate = async function() {
 /** Built-in bay presets for the end "+" → פריסט menu. */
 window.KITCHEN_UNIT_PRESETS = [
     { id: 'cabinet', label: 'ארון מדפים', icon: 'fa-solid fa-table-columns', spec: { door: 'left' } },
-    { id: 'drawers2', label: '2 מגירות', icon: 'fa-solid fa-grip-lines', spec: { drawers: 2 } },
-    { id: 'drawers', label: '3 מגירות', icon: 'fa-solid fa-bars', spec: { drawers: 3 } },
-    { id: 'drawers4', label: '4 מגירות', icon: 'fa-solid fa-align-justify', spec: { drawers: 4 } },
-    { id: 'prepZone', label: 'אזור הכנה (4 מגירות)', icon: 'fa-solid fa-utensils', spec: { drawers: 4, kitPrepZone: true, width: 60 } },
+    { id: 'drawers2', label: '2 מגירות (סכו״ם)', icon: 'fa-solid fa-grip-lines', spec: { drawers: 2, cutleryTop: true } },
+    { id: 'drawers', label: '3 מגירות (סכו״ם)', icon: 'fa-solid fa-bars', spec: { drawers: 3, cutleryTop: true } },
+    { id: 'drawers4', label: '4 מגירות (סכו״ם)', icon: 'fa-solid fa-align-justify', spec: { drawers: 4, cutleryTop: true } },
+    { id: 'prepZone', label: 'אזור הכנה · סכו״ם', icon: 'fa-solid fa-utensils', spec: { drawers: 4, kitPrepZone: true, cutleryTop: true, width: 60 } },
     { id: 'cooktop', label: 'מגירות + כיריים', icon: 'fa-solid fa-fire-burner', spec: { drawers: 3, cooktop: true } },
     { id: 'sink', label: 'כיור', icon: 'fa-solid fa-sink', spec: { appliance: 'sink', door: 'right' } },
     { id: 'dishwasher', label: 'מדיח בגוף', icon: 'fa-solid fa-plate-wheat', spec: { appliance: 'dishwasher' } },
@@ -2560,7 +2560,7 @@ window._kitInsertPrepZoneNear = function(wingId, colIndex) {
     if (!window._isKitchenPreset || !window._isKitchenPreset()) return false;
     const wing = state.wings && state.wings[wingId];
     if (!wing || !Array.isArray(wing.columns)) return false;
-    const spec = { drawers: 4, kitPrepZone: true, width: 60 };
+    const spec = { drawers: 4, kitPrepZone: true, cutleryTop: true, width: 60 };
     const col = typeof _kitMakeShowcaseCol === 'function' ? _kitMakeShowcaseCol(spec) : null;
     if (!col) return false;
     // Prefer inserting between sink and cooktop when both exist
@@ -2867,10 +2867,19 @@ window._kitchenAddUnitOnWing = function(wingId, end, presetSpec, width) {
         const spec = Object.assign({}, presetSpec);
         if (!(spec.width > 0)) spec.width = spec.appliance ? KIT_UNIT_W : unitW;
         newCol = _kitMakeShowcaseCol(spec);
-        // Drawer preset: one external_drawers bay
+        // Drawer preset: keep cutleryTop / heights from _kitMakeShowcaseCol (do not wipe them)
         if (presetSpec.drawers) {
             const n = Math.max(2, Math.min(5, presetSpec.drawers | 0));
-            newCol.compartments = [{ type: 'external_drawers', count: n }];
+            const drawerComp = { type: 'external_drawers', count: n };
+            if (presetSpec.cutleryTop || (newCol.compartments && newCol.compartments[0] && newCol.compartments[0].cutleryTop)) {
+                drawerComp.cutleryTop = true;
+            }
+            if (Array.isArray(presetSpec.drawerHeights) && presetSpec.drawerHeights.length === n) {
+                drawerComp.heights = presetSpec.drawerHeights.slice();
+            } else if (newCol.compartments && newCol.compartments[0] && Array.isArray(newCol.compartments[0].heights)) {
+                drawerComp.heights = newCol.compartments[0].heights.slice();
+            }
+            newCol.compartments = [drawerComp];
             newCol.shelves = 0;
             newCol.shelvesY = [];
             newCol.doors = [];
@@ -3077,32 +3086,33 @@ function _kitPresetThumbSvg(id) {
                 '<line x1="22" y1="42" x2="22" y2="52" stroke="#1e3a5f" stroke-width="2.4" stroke-linecap="round"/>' +
                 '</svg>';
         case 'drawers2':
+            // Shallow top = cutlery tray
             return '<svg viewBox="0 0 80 84">' + base +
-                '<rect x="17" y="27" width="46" height="19" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>' +
-                '<rect x="17" y="48" width="46" height="19" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>' +
-                '<line x1="33" y1="36.5" x2="47" y2="36.5" stroke="#1e3a5f" stroke-width="2.2" stroke-linecap="round"/>' +
-                '<line x1="33" y1="57.5" x2="47" y2="57.5" stroke="#1e3a5f" stroke-width="2.2" stroke-linecap="round"/>' +
+                '<rect x="17" y="27" width="46" height="12" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>' +
+                '<rect x="17" y="41" width="46" height="26" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>' +
+                '<line x1="33" y1="33" x2="47" y2="33" stroke="#1e3a5f" stroke-width="2.2" stroke-linecap="round"/>' +
+                '<line x1="33" y1="54" x2="47" y2="54" stroke="#1e3a5f" stroke-width="2.2" stroke-linecap="round"/>' +
                 '</svg>';
         case 'drawers':
             return '<svg viewBox="0 0 80 84">' + base +
-                '<rect x="17" y="27" width="46" height="10" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
-                '<rect x="17" y="39" width="46" height="13" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
-                '<rect x="17" y="54" width="46" height="13" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
-                '<line x1="34" y1="32" x2="46" y2="32" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
-                '<line x1="34" y1="45.5" x2="46" y2="45.5" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
-                '<line x1="34" y1="60.5" x2="46" y2="60.5" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '<rect x="17" y="27" width="46" height="9" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<rect x="17" y="38" width="46" height="14" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<rect x="17" y="54" width="46" height="14" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1.1"/>' +
+                '<line x1="34" y1="31.5" x2="46" y2="31.5" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '<line x1="34" y1="45" x2="46" y2="45" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
+                '<line x1="34" y1="61" x2="46" y2="61" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round"/>' +
                 '</svg>';
         case 'drawers4':
         case 'prepZone':
             return '<svg viewBox="0 0 80 84">' + base +
-                '<rect x="17" y="27" width="46" height="8.5" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
-                '<rect x="17" y="37.2" width="46" height="8.5" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
-                '<rect x="17" y="47.4" width="46" height="8.5" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
-                '<rect x="17" y="57.6" width="46" height="9.4" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
-                '<line x1="35" y1="31.2" x2="45" y2="31.2" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
-                '<line x1="35" y1="41.4" x2="45" y2="41.4" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
-                '<line x1="35" y1="51.6" x2="45" y2="51.6" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
-                '<line x1="35" y1="62.2" x2="45" y2="62.2" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
+                '<rect x="17" y="27" width="46" height="7" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<rect x="17" y="35.5" width="46" height="10" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<rect x="17" y="47" width="46" height="10" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<rect x="17" y="58.5" width="46" height="10.5" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"/>' +
+                '<line x1="35" y1="30.5" x2="45" y2="30.5" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
+                '<line x1="35" y1="40.5" x2="45" y2="40.5" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
+                '<line x1="35" y1="52" x2="45" y2="52" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
+                '<line x1="35" y1="63.7" x2="45" y2="63.7" stroke="#1e3a5f" stroke-width="1.8" stroke-linecap="round"/>' +
                 (id === 'prepZone' ? '<text x="40" y="18" text-anchor="middle" font-size="8" font-weight="700" fill="#2563eb">הכנה</text>' : '') +
                 '</svg>';
         case 'cooktop':
