@@ -1679,8 +1679,10 @@ function _kitUpperColSig(pc, parent, parentId, idx) {
     const n = (parent && parent.columns && parent.columns.length) || 0;
     const cornerFiller = !!(pc && pc.kitUnitType === 'filler' &&
         _kitIsCornerAdjacentCol(parentId || '', idx == null ? -1 : idx, n));
+    const cookGap = !!(pc && pc.kitCooktop);
     return Math.round(((pc && pc.width) || KIT_UNIT_W) * 10) + (_kitIsTallBase(pc, parent) ? 'T' : '') +
-        (pc && pc.kitUnitType === 'filler' ? (cornerFiller ? 'Fgap' : 'F') : '');
+        (pc && pc.kitUnitType === 'filler' ? (cornerFiller ? 'Fgap' : 'F') : '') +
+        (cookGap ? 'CookGap' : '');
 }
 
 function _kitUpperShelfCount(h) {
@@ -1788,6 +1790,8 @@ window._kitSyncUpperRow = function(parentId, opts) {
         if (upperKind === 'filler' && _kitIsCornerAdjacentCol(parentId, i, parent.columns.length)) {
             upperKind = 'gap';
         }
+        // Hood clearance: never put a wall cabinet directly above cooktop
+        if (pc && pc.kitCooktop) upperKind = 'gap';
         return _kitMakeUpperCol(uu, (pc && pc.width) || KIT_UNIT_W, H, upperKind, i, prevCols[i]);
     });
     uu.width = window._kitchenWidthFromColumns(uu.columns, uu.thickness);
@@ -2183,15 +2187,15 @@ window.KITCHEN_RUN_PRESETS = [
     {
         id: 'straight_fridge',
         name: 'מקרר מובנה',
-        blurb: '3.1 מ׳ · מקרר · נחיתה · כיריים · הכנה 90 · כיור',
-        meters: 3.1,
+        blurb: '3.15 מ׳ · מקרר · נחיתה 45 · כיריים · הכנה 90 · כיור',
+        meters: 3.15,
         cooktopFuel: 'gas',
         withUppers: true,
         thumb: 'images/kitchen-presets/straight_fridge.jpg',
-        // 60 + 40 + 60 + 90 + 60 = 310
+        // 60 + 45 + 60 + 90 + 60 = 315 — landing ≥38 (face ~48) + cooktop left ≥30
         plan: [
             { appliance: 'fridge', width: 60 },
-            { drawers: 4, kitPrepZone: true, width: 40 },
+            { drawers: 4, kitPrepZone: true, width: 45 },
             { drawers: 3, cooktop: true, width: 60 },
             { drawers: 4, kitPrepZone: true, width: 90 },
             { appliance: 'sink', door: 'left', width: 60 }
@@ -2332,6 +2336,9 @@ window._kitBuildStraightRun = function(preset, opts) {
     if (typeof window._updateKitchenSectionUI === 'function') window._updateKitchenSectionUI();
     if (typeof window._syncKitchenApplianceToolbar === 'function') window._syncKitchenApplianceToolbar();
     if (typeof window._kitSyncSettingsUI === 'function') window._kitSyncSettingsUI();
+    if (typeof window._kitValidateAndShow === 'function') {
+        try { window._kitValidateAndShow(); } catch (eVal) { /* ignore */ }
+    }
     return true;
 };
 
@@ -2366,7 +2373,7 @@ window._applyKitchenRunPreset = function(presetId) {
     return true;
 };
 
-var _KIT_RUN_THUMB_LS = 'kit_run_preset_thumbs_v3';
+var _KIT_RUN_THUMB_LS = 'kit_run_preset_thumbs_v4';
 
 window._kitGetRunPresetThumb = function(preset) {
     if (!preset) return null;

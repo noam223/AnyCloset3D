@@ -403,6 +403,22 @@
     }
 
     function _checkWorkTriangle(issues) {
+        // Classic work-triangle guidance applies to L/U multi-wall kitchens.
+        // On a single straight run the three points are colinear; 1.2–2.7m legs
+        // cannot all be satisfied together with a ≥90cm prep bay on ~3m.
+        var left = state.wings && state.wings.left;
+        var right = state.wings && state.wings.right;
+        var hasL = !!(left && left.kitchenCornerL && left.wingPosition === 'full_corner' && left.columns && left.columns.length);
+        var hasR = !!(right && right.kitchenCornerL && right.wingPosition === 'full_corner' && right.columns && right.columns.length);
+        if (!hasL && !hasR) return;
+
+        // Extra guard: only one populated base arm → treat as straight run
+        var populated = _baseWingIds().filter(function(id) {
+            var w = state.wings[id];
+            return w && w.columns && w.columns.length;
+        });
+        if (populated.length <= 1) return;
+
         var p = _workCenterPositions();
         if (p.sink == null || p.cooktop == null || p.fridge == null) return;
         var legs = [
