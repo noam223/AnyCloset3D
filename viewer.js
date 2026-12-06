@@ -225,7 +225,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (cam && ren && cont) {
             cam.aspect = cont.clientWidth / cont.clientHeight;
             cam.updateProjectionMatrix();
-            var dprCap = _isIOSViewer ? 1 : (_isMobileViewer ? 1.25 : 2);
+            var dprCap = _isIOSViewer ? 2 : (_isMobileViewer ? 1.75 : 2);
             if (typeof ren.setPixelRatio === 'function') {
                 ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
             }

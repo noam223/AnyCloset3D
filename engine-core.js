@@ -19,14 +19,16 @@ const _isMobileGPU = _isIOS || _isCoarsePointer || /Android/i.test(_ua);
 window._isViewerPage = _isViewerPage;
 window._isIOSDevice = _isIOS;
 window._isMobileGPU = _isMobileGPU;
+// Stability (no crash): no preserveDrawingBuffer, no shadows on mobile viewer, no poll storm.
+// Quality: keep antialias + Retina-ish DPR (2×) — full 3× was a major OOM contributor on iPhone.
 const renderer = new THREE.WebGLRenderer({
-    antialias: !_isMobileGPU,
+    antialias: true,
     // Same-frame toDataURL still works after render(); keeping this true on iOS balloons GPU memory.
     preserveDrawingBuffer: !_isViewerPage && !_isIOS,
-    powerPreference: (_isViewerPage || _isMobileGPU) ? 'low-power' : 'high-performance',
+    powerPreference: _isViewerPage ? 'default' : (_isMobileGPU ? 'low-power' : 'high-performance'),
     alpha: false
 });
-const _dprCap = _isViewerPage ? (_isIOS ? 1 : 1.25) : (_isMobileGPU ? 1.5 : 2);
+const _dprCap = _isViewerPage ? (_isIOS ? 2 : 1.75) : (_isMobileGPU ? 1.75 : 2);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, _dprCap));
 renderer.setSize(container.clientWidth, container.clientHeight);
 renderer.shadowMap.enabled = !(_isViewerPage && _isMobileGPU);
