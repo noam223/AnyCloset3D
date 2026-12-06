@@ -2241,6 +2241,7 @@ body.touch-door-dragging, body.touch-door-dragging * { cursor: grabbing !importa
     gap: 6px;
     margin-top: 6px;
 }
+.cart-mini-btn.cart-space-group-hold,
 .cart-mini-btn.cart-space-group-dup,
 .cart-mini-btn.cart-space-group-del {
     flex: 1 1 auto;
@@ -2254,6 +2255,23 @@ body.touch-door-dragging, body.touch-door-dragging * { cursor: grabbing !importa
     font-size: 0.74rem;
     border-radius: 999px;
     justify-content: center;
+}
+.cart-mini-btn.cart-space-group-hold {
+    color: #64748b;
+    background: #fff;
+    border: 1.5px solid #cbd5e1;
+}
+.cart-space-group.on-hold .cart-mini-btn.cart-space-group-hold {
+    color: #059669;
+    border-color: rgba(5,150,105,0.5);
+    background: #ecfdf5;
+}
+.cart-mini-btn.cart-space-group-hold:hover {
+    border-color: #94a3b8;
+    background: #f8fafc;
+}
+.cart-space-group.on-hold .cart-mini-btn.cart-space-group-hold:hover {
+    background: #d1fae5;
 }
 .cart-mini-btn.cart-space-group-dup {
     color: var(--secondary);
@@ -2275,11 +2293,24 @@ body.touch-door-dragging, body.touch-door-dragging * { cursor: grabbing !importa
     color: #fff;
     border-color: transparent;
 }
+.cart-space-group.on-hold {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+}
+.cart-space-group.on-hold .cart-space-group-thumb,
+.cart-space-group.on-hold .cart-space-group-info {
+    filter: grayscale(1);
+    opacity: 0.78;
+}
 .cart-space-group-price {
     margin-top: 4px;
     font-weight: 800;
     color: var(--secondary);
     font-size: 0.95rem;
+}
+.cart-space-group-price.is-held {
+    color: #94a3b8;
+    text-decoration: line-through;
 }
 .cart-space-group-install {
     font-size: 0.78rem;

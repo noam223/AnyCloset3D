@@ -17915,6 +17915,39 @@ window.toggleCartItemHold = function(index) {
     if (typeof saveHistoryState === 'function') saveHistoryState();
 };
 
+/** True when every cabinet in a shared-space group is on hold. */
+window._spaceGroupAllOnHold = function(pairId) {
+    if (!pairId || !state.orderCart) return false;
+    let n = 0;
+    let held = 0;
+    state.orderCart.forEach(function(it) {
+        if (window._spacePairIdOf(it) !== pairId) return;
+        n++;
+        if (window._cartItemOnHold(it)) held++;
+    });
+    return n > 0 && held === n;
+};
+
+/** Pause / resume every cabinet in a shared-space group together. */
+window.toggleSpaceGroupHold = function(pairId) {
+    if (!pairId || !state.orderCart) return;
+    const members = state.orderCart.filter(function(it) {
+        return window._spacePairIdOf(it) === pairId;
+    });
+    if (!members.length) return;
+    const holdAll = !window._spaceGroupAllOnHold(pairId);
+    members.forEach(function(it) {
+        window._setCartItemHold(it, holdAll);
+    });
+    if (typeof updateLeftSidebar === 'function') updateLeftSidebar();
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+    if (typeof _showToast === 'function') {
+        _showToast(holdAll
+            ? (members.length + ' הארונות במרחב הושהו — לא ייכללו בסיכום')
+            : (members.length + ' הארונות במרחב הופעלו מחדש'), 2800);
+    }
+};
+
 window._selectCartCabinet = function(index, opts) {
     if (index < 0 || !state.orderCart[index]) return;
     window.editCartItem(index, opts || { force: true });
@@ -19262,9 +19295,15 @@ window.updateLeftSidebar = function(opts) {
         group.className = 'cart-space-group';
         const anyEditing = entry.members.some(function(m) { return state.editingCartIndex === m.index; });
         if (anyEditing) group.classList.add('has-editing');
+        const groupHeld = typeof window._spaceGroupAllOnHold === 'function'
+            && window._spaceGroupAllOnHold(entry.pairId);
+        if (groupHeld) group.classList.add('on-hold');
         const baseName = window._spacePairBaseNameFromItem(entry.members[0].it) ||
             _cartItemTitle(entry.members[0].it, entry.members[0].index);
         const groupTitle = window._stripSpacePartSuffix(baseName) || baseName;
+        const groupHoldBadge = groupHeld
+            ? '<span class="cart-hold-badge"><i class="fa-solid fa-pause"></i> מושהה</span>'
+            : '';
         let groupPrice = 0;
         let groupInstall = 0;
         entry.members.forEach(function(m) {
@@ -19304,15 +19343,16 @@ window.updateLeftSidebar = function(opts) {
                 <div class="cart-space-group-top">
                     ${groupThumbHtml}
                     <div class="cart-space-group-info">
-                        <div class="cart-space-group-title"><i class="fa-solid fa-layer-group"></i> ${groupTitle}</div>
+                        <div class="cart-space-group-title">${groupHoldBadge}<i class="fa-solid fa-layer-group"></i> ${groupTitle}</div>
                         <div class="cart-space-group-meta">${entry.members.length} חלקים במרחב</div>
                     </div>
                 </div>
                 <div class="cart-space-group-actions">
+                    <button type="button" class="cart-mini-btn cart-space-group-hold btn-hold-mini" onclick="event.stopPropagation(); toggleSpaceGroupHold('${pairIdEsc}');" title="${groupHeld ? 'הפעל את כל הארונות במרחב' : 'השהה את כל הארונות במרחב — לא ייכללו בסיכום'}"><i class="fa-solid fa-${groupHeld ? 'play' : 'pause'}"></i> ${groupHeld ? 'הפעל' : 'השהה'}</button>
                     <button type="button" class="cart-mini-btn cart-space-group-dup" onclick="event.stopPropagation(); duplicateSpaceGroup('${pairIdEsc}');" title="שכפל את כל הארונות שבמרחב כקבוצה חדשה — עם אותו סידור ומיקומים"><i class="fa-solid fa-clone"></i> שכפל</button>
                     <button type="button" class="cart-mini-btn cart-space-group-del" onclick="event.stopPropagation(); deleteSpaceGroup('${pairIdEsc}');" title="מחק את כל הארונות שבמרחב — יעברו לפח, ניתן לבטל עם Ctrl+Z"><i class="fa-solid fa-trash"></i> מחק</button>
                 </div>
-                ${window._showPricing !== false ? `<div class="cart-space-group-price"><span dir="ltr">₪${groupPrice.toLocaleString()}</span> <span class="cart-space-group-install">+ <span dir="ltr">₪${groupInstall.toLocaleString()}</span> התקנה</span></div>` : ''}
+                ${window._showPricing !== false ? `<div class="cart-space-group-price${groupHeld ? ' is-held' : ''}"><span dir="ltr">₪${groupPrice.toLocaleString()}</span> <span class="cart-space-group-install">+ <span dir="ltr">₪${groupInstall.toLocaleString()}</span> התקנה</span></div>` : ''}
             </div>
             <div class="cart-space-group-body"></div>
         `;
