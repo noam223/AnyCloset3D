@@ -95,7 +95,58 @@
 
     function _cartName(i) {
         const item = state.orderCart && state.orderCart[i];
-        return (item && item.customName) || ('ארון ' + (i + 1));
+        const fromSpec = item && item.spec && (item.spec.customName || item.spec.name);
+        return fromSpec || (item && item.customName) ||
+            (item && item.rawState && item.rawState.cabinetName) ||
+            ('ארון ' + (i + 1));
+    }
+
+    /**
+     * Host + every space-companion cabinet in one shared frame (parent of cabinetGroup).
+     * Used by CNC to cut a shared-space group as a single assembly with join holes.
+     */
+    function _collectSpaceGroupParts() {
+        const host = window.cabinetGroup;
+        if (!host) return [];
+        host.updateMatrixWorld(true);
+        (window._spaceCompanionGroups || []).forEach(function(g) {
+            if (g) g.updateMatrixWorld(true);
+        });
+        const parent = host.parent;
+        const refInv = parent
+            ? new THREE.Matrix4().copy(parent.matrixWorld).invert()
+            : new THREE.Matrix4();
+        const parts = [];
+        const done = {};
+        let n = 0;
+        const nextGroup = function(name, cartIndex) {
+            n++;
+            return {
+                key: 'Unit_' + n,
+                name: name || ('יחידה ' + n),
+                cartIndex: (typeof cartIndex === 'number') ? cartIndex : null
+            };
+        };
+        const hostIdx = (typeof state !== 'undefined' && typeof state.editingCartIndex === 'number')
+            ? state.editingCartIndex : null;
+        if (typeof hostIdx === 'number') done[hostIdx] = true;
+        _collectCabinet(host, refInv, nextGroup(
+            (typeof hostIdx === 'number') ? _cartName(hostIdx) : _fileBaseName(),
+            hostIdx
+        ), false, parts);
+        (window._spaceCompanionGroups || []).forEach(function(g) {
+            if (!g || !g.parent || g.visible === false) return;
+            const ci = g.userData && g.userData.cartIndex;
+            if (typeof ci === 'number') {
+                if (done[ci]) return;
+                done[ci] = true;
+            }
+            _collectCabinet(g, refInv, nextGroup(
+                typeof ci === 'number' ? _cartName(ci) : 'יחידה',
+                typeof ci === 'number' ? ci : null
+            ), false, parts);
+        });
+        return parts;
     }
 
     /** Every cabinet + the room shell, in room coordinates (floor at y = 0, back wall at z = 0). */
@@ -635,7 +686,7 @@
             (typeof window._openCncExport === 'function' && (typeof window._canExportCnc === 'function' ? window._canExportCnc() : !!window._isAppAdmin)
                 ? '<div style="height:1px;background:#e2e8f0;margin:6px 4px;"></div>' +
                   item('cnc', 'fa-solid fa-gears', 'CNC — DXF ורשימת חיתוך',
-                      'קובץ DXF שכבתי לכל לוח (קידוחים, חריץ גב) + רשימת חיתוך CSV · תמיד לארון שבעריכה',
+                      'DXF לכל לוח · קינון · מדבקות · אפשר גם קבוצת מרחב כיחידה אחת עם חיבורים',
                       'window._openCncExport()')
                 : '');
         document.body.appendChild(m);
@@ -644,7 +695,11 @@
     };
 
     window._export3DDebug = {
-        collect: _collectParts, collectRoom: _collectRoomParts, withRoom: _withRoomBuilt, dxf: _buildDXF, dae: _buildDAE, obj: _buildOBJ,
+        collect: _collectParts,
+        collectSpaceGroup: _collectSpaceGroupParts,
+        collectRoom: _collectRoomParts,
+        withRoom: _withRoomBuilt,
+        dxf: _buildDXF, dae: _buildDAE, obj: _buildOBJ,
         // Shared with export-cnc.js
         loadJSZip: _loadJSZip, download: _download, fileBaseName: _fileBaseName, closeMenu: _closeMenu, toast: _toast
     };

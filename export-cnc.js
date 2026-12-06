@@ -70,7 +70,8 @@
         pdfLabels: true,        // printable HTML label sheet in the ZIP
         labelW: 70,
         labelH: 30,
-        exportScope: 'cabinet'  // cabinet | order
+        exportScope: 'cabinet', // cabinet | spaceGroup | order
+        spaceJoinGapMm: 25      // max face-to-face gap to treat space units as adjacent for join holes
     };
     // Hooks filled by export-cnc-extras.js
     window._cncExtrasHooks = window._cncExtrasHooks || { afterOps: [], augmentZip: [], buildOrder: null };
@@ -380,13 +381,65 @@
         return { code: 'PANEL_V', name: 'לוח אנכי', order: 41 };
     }
 
+    /** Ensure host + companions are in the scene for space-group CNC (undo isolate afterwards). */
+    function _withSpaceGroupScene(fn) {
+        const info = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
+        if (!info || info.count < 2) return fn(false);
+        const wasIso = !!window._spaceIsolateMode;
+        try {
+            if (wasIso) {
+                window._spaceIsolateMode = false;
+                if (typeof window._rebuildSpaceCompanion === 'function') window._rebuildSpaceCompanion();
+                else if (typeof buildCabinet === 'function') buildCabinet();
+            } else if (!(window._spaceCompanionGroups || []).length) {
+                if (typeof window._rebuildSpaceCompanion === 'function') window._rebuildSpaceCompanion();
+            }
+            return fn(true);
+        } finally {
+            if (wasIso) {
+                window._spaceIsolateMode = true;
+                if (typeof window._rebuildSpaceCompanion === 'function') window._rebuildSpaceCompanion();
+                else if (typeof buildCabinet === 'function') buildCabinet();
+            }
+        }
+    }
+
     function _collect(cfg) {
         cfg = cfg || {};
         if (typeof window._clearAllDoorHover === 'function') window._clearAllDoorHover();
-        const parts = (X3().collect ? X3().collect() : []);
+        const wantGroup = cfg.exportScope === 'spaceGroup';
+        const collectParts = function() {
+            if (wantGroup && X3().collectSpaceGroup) return X3().collectSpaceGroup();
+            return X3().collect ? X3().collect() : [];
+        };
+        const parts = wantGroup
+            ? _withSpaceGroupScene(function(ok) {
+                if (!ok && wantGroup) {
+                    /* fall through — still collect host only; warning added below */
+                }
+                return collectParts();
+            })
+            : collectParts();
         const lib = _materialIndex();
         const UP = V3(0, 1, 0);
-        const model = { panels: [], warnings: [], skipped: [], sceneBoards: 0 };
+        const model = {
+            panels: [], warnings: [], skipped: [], sceneBoards: 0,
+            spaceGroup: !!(wantGroup && parts && parts.length)
+        };
+        if (wantGroup) {
+            const units = {};
+            (parts || []).forEach(function(part) {
+                const k = (part.group && part.group.key) || 'Unit';
+                units[k] = (part.group && part.group.name) || k;
+            });
+            const nUnits = Object.keys(units).length;
+            if (nUnits < 2) {
+                model.warnings.push('קבוצת מרחב: לא נמצאו יחידות נלוות בהדמיה — יוצא רק הארון שבעריכה. ודאו שהקבוצה פעילה ושמצב בידוד כבוי.');
+            } else {
+                model.warnings.push('ייצוא קבוצת מרחב כיחידה אחת (' + nUnits + ' יחידות): ' +
+                    Object.keys(units).map(function(k) { return units[k]; }).join(' · '));
+            }
+        }
         const groups = new Map();       // door group → its wood boards
         const leafGroups = new Set();   // every hinged-door leaf group seen
         const skipKinds = {};           // boards the engine marks as not part of this export
@@ -396,9 +449,11 @@
             // 3D preview of routed front designs — the routing itself comes from the front's board
             if (ud.cncSkip === 'frontDesign' || ud.frontDesignPreview) return;
             let doorRoot = null, noFront = false;
-            for (let o = mesh; o && o !== window.cabinetGroup; o = o.parent) {
+            for (let o = mesh; o; o = o.parent) {
                 if (!doorRoot && o.userData && o.userData.isCabinetDoor) doorRoot = o;
                 if (o.userData && o.userData.cncNoFront) noFront = true;
+                if (o === window.cabinetGroup) break;
+                if (o.name && /^spaceCompanion_/.test(o.name)) break;
             }
             if (doorRoot && doorRoot.isGroup && doorRoot.userData.doorLeaf) leafGroups.add(doorRoot);
             if (g.type !== 'BoxGeometry' && g.type !== 'ExtrudeGeometry') return;
@@ -426,6 +481,8 @@
             p.mesh = mesh;
             p.layer = part.layer;
             p.wing = ids.wing || (noFront ? 'corner' : '');
+            p.unitKey = (part.group && part.group.key) || 'Cabinet';
+            p.unitName = (part.group && part.group.name) || '';
             p.corner = noFront;
             p.suffix = ids.suffix;
             p.matKey = wood.key;
@@ -1061,6 +1118,106 @@
             });
         }
 
+        // --- joins between adjacent units in a shared-space group (face-to-face side panels) ---
+        if (cfg.exportScope === 'spaceGroup' && cfg.carcassConnectors) {
+            const joinType = String(cfg.connectorType || 'confirmat');
+            const joinConf = (joinType === 'confirmat' || joinType === 'confirmat+dowels');
+            const joinMini = (joinType === 'minifix');
+            const joinDowel = (joinType === 'dowels' || joinType === 'confirmat+dowels' || joinType === 'minifix');
+            const JOIN_VERT = { SIDE_L: 1, SIDE_R: 1, DIVIDER: 1, UNIT_SIDE: 1, PARTITION: 1, PANEL_V: 1 };
+            const sides = body.filter(function(p) {
+                return JOIN_VERT[p.role.code] && !p.horizontal && !p.poly && !p.corner && !p.synthetic
+                    && _thick(p) >= 12 && p.unitKey;
+            });
+            const maxGap = Math.max(5, Number(cfg.spaceJoinGapMm) || 25);
+            const joinPairs = [];
+            const seenPair = {};
+            for (let i = 0; i < sides.length; i++) {
+                for (let j = i + 1; j < sides.length; j++) {
+                    const A = sides[i], B = sides[j];
+                    if (!A.unitKey || !B.unitKey || A.unitKey === B.unitKey) continue;
+                    const nA = _normal(A), nB = _normal(B);
+                    if (nA.dot(nB) > -0.92) continue; // must face opposite ways
+                    const midA = A.c.clone().addScaledVector(nA, A.half[A.ti]);
+                    const midB = B.c.clone().addScaledVector(nB, B.half[B.ti]);
+                    const sep = midA.distanceTo(midB);
+                    if (sep > maxGap) continue;
+                    const upOv = _overlap(_iv(A, UP), _iv(B, UP));
+                    if (upOv < 80) continue;
+                    const depthDir = V3(0, 0, 0).crossVectors(nA, UP).normalize();
+                    if (depthDir.lengthSq() < 0.5) continue;
+                    const depthOv = _overlap(_iv(A, depthDir), _iv(B, depthDir));
+                    if (depthOv < 60) continue;
+                    const pk = [A.unitKey, B.unitKey].sort().join('|') + ':' +
+                        Math.round(midA.x) + ',' + Math.round(midA.z);
+                    if (seenPair[pk]) continue;
+                    seenPair[pk] = true;
+                    joinPairs.push({ A: A, B: B, nA: nA, nB: nB, depthDir: depthDir });
+                }
+            }
+            let joinDrills = 0;
+            joinPairs.forEach(function(jp) {
+                const A = jp.A, B = jp.B;
+                const upA = _iv(A, UP), upB = _iv(B, UP);
+                const y0 = Math.max(upA[0], upB[0]) + 40;
+                const y1 = Math.min(upA[1], upB[1]) - 40;
+                if (y1 - y0 < 60) return;
+                const dA = _iv(A, jp.depthDir), dB = _iv(B, jp.depthDir);
+                const inset = Math.max(cfg.confEdgeInset || 50, 30);
+                const d0 = Math.max(dA[0], dB[0]) + inset;
+                const d1 = Math.min(dA[1], dB[1]) - inset;
+                if (d1 - d0 < 40) return;
+                const nH = Math.max(2, Math.min(4, Math.round((y1 - y0) / 350) + 2));
+                const nD = (cfg.confCount > 0) ? Math.max(1, Math.round(cfg.confCount))
+                    : ((d1 - d0) > 500 ? 3 : 2);
+                const ys = _spread(y0, y1, nH, 0);
+                const ds = [];
+                for (let di = 0; di < nD; di++) {
+                    ds.push(d0 + (nD === 1 ? 0 : (d1 - d0) * di / (nD - 1)));
+                }
+                const drillFace = function(P, nOut, y, dPos) {
+                    const pFace = _sgn(nOut.dot(_normal(P)));
+                    const faceCoord = _iv(P, nOut)[pFace > 0 ? 1 : 0];
+                    const pt = _pt(nOut, faceCoord, jp.depthDir, dPos, UP, y);
+                    const dia = joinMini ? cfg.minifixPinDia : (joinConf ? cfg.confFaceDia : cfg.dowelDia);
+                    const depthMm = joinMini ? cfg.minifixPinDepth : (joinConf ? cfg.confFaceDepth : cfg.dowelDepth);
+                    const tag = joinMini ? 'minifix_pin' : (joinConf ? 'confirmat' : 'dowel');
+                    const depthFit = _r1(Math.min(depthMm, _thick(P) - 2));
+                    if (depthFit < 5) return;
+                    const clash = P.ops.some(function(o) {
+                        return o.type === 'drill' && o.face === pFace && o.p.distanceTo(pt) < (o.d + dia) / 2 + 2;
+                    });
+                    if (clash) return;
+                    P.ops.push({
+                        type: 'drill', d: dia, depth: depthFit, face: pFace, tag: tag,
+                        p: pt.clone ? pt.clone() : pt
+                    });
+                    joinDrills++;
+                };
+                ys.forEach(function(y) {
+                    ds.forEach(function(dPos) {
+                        drillFace(A, jp.nA, y, dPos);
+                        drillFace(B, jp.nB, y, dPos);
+                    });
+                });
+                const note = 'חיבור בין יחידות צמודות' +
+                    (A.unitName || B.unitName
+                        ? (' (' + (A.unitName || A.unitKey) + ' ↔ ' + (B.unitName || B.unitKey) + ')')
+                        : '');
+                if (A.notes.indexOf(note) < 0) A.notes.push(note);
+                if (B.notes.indexOf(note) < 0) B.notes.push(note);
+            });
+            if (joinPairs.length) {
+                model.warnings.push(
+                    'חיבורי קבוצת מרחב: ' + joinPairs.length + ' ממשקים צמודים · ' +
+                    joinDrills + ' קידוחי חיבור בין יחידות'
+                );
+            } else if (model.spaceGroup && sides.length >= 2) {
+                model.warnings.push('בקבוצת המרחב לא זוהו דפנות צמודות (מרווח > ' + maxGap +
+                    ' מ״מ) — לא נוספו קידוחי חיבור בין יחידות');
+            }
+        }
+
         // --- runner holes beside drawer fronts (manufacturer profile from cnc-runner-systems.js) ---
         if (cfg.runnerHoles) {
             const baseSys = (typeof window._cncGetRunnerSystem === 'function')
@@ -1414,7 +1571,11 @@
                 return l.map(function(q) { return [_r1(q[0]), _r1(q[1])]; });
             };
             const rec = {
-                code: p.role.code, name: p.role.name, order: p.role.order,
+                code: p.role.code,
+                name: (p.unitName ? (p.unitName + ' — ') : '') + p.role.name,
+                order: p.role.order,
+                unitKey: p.unitKey || null,
+                unitName: p.unitName || null,
                 wings: p.wing ? [p.wing] : [], qty: 1,
                 L: _r1(L), W: _r1(W), T: _r1(_thick(p)),
                 matKey: p.matKey, matLabel: _matLabel(p.matKey) + (sheetType ? ' · ' + _sheetTypeLabel(sheetType) : ''), grain: !isBack,
@@ -1831,7 +1992,13 @@
     }
     function _readme(result, name) {
         const c = result.cfg, L = [];
-        L.push('AnyCloset 3D — ייצוא CNC', 'ארון: ' + name, 'תאריך: ' + new Date().toLocaleString('he-IL'), '');
+        L.push('AnyCloset 3D — ייצוא CNC',
+            (c.exportScope === 'spaceGroup' ? 'קבוצת מרחב: ' : 'ארון: ') + name,
+            'תאריך: ' + new Date().toLocaleString('he-IL'), '');
+        if (c.exportScope === 'spaceGroup') {
+            L.push('היקף: קבוצת מרחב כיחידה אחת — כל היחידות באותו ZIP, עם קידוחי חיבור בדפנות צמודות (מרווח עד ' +
+                (c.spaceJoinGapMm != null ? c.spaceJoinGapMm : 25) + ' מ״מ).', '');
+        }
         L.push('תוכן החבילה', '------------');
         L.push('panels/           קובץ DXF לכל לוח ייחודי. לוח עם עיבוד משני הצדדים מקבל קובץ נוסף בסיומת _B.');
         L.push('all_*.dxf         כל הלוחות של אותו חומר ועובי (כולל כפילויות לפי כמות), פרוסים בשורות — לייבוא אחד ל-CAM. פנים A בלבד.');
@@ -2064,7 +2231,12 @@
         { k: 'labelW', label: 'רוחב מדבקה (מ"מ)' },
         { k: 'labelH', label: 'גובה מדבקה (מ"מ)' },
         { sec: 'היקף ייצוא' },
-        { k: 'exportScope', label: 'מה מייצאים', opts: [['cabinet', 'הארון שבעריכה'], ['order', 'כל ההזמנה (עגלה)']] },
+        { k: 'exportScope', label: 'מה מייצאים', opts: [
+            ['cabinet', 'הארון שבעריכה'],
+            ['spaceGroup', 'קבוצת המרחב כיחידה אחת (עם חיבורים)'],
+            ['order', 'כל ההזמנה (עגלה)']
+        ] },
+        { k: 'spaceJoinGapMm', label: 'מרווח מקסימלי לחיבור בין יחידות צמודות (מ״מ)' },
         { sec: 'כללי' },
         { k: 'plinthStrips', label: 'לוחות צוקל לכל בלוק', opts: [[0, 'ללא'], [1, 'פס קדמי'], [2, 'פס קדמי + אחורי']] },
         { k: 'edgeBandThickness', label: 'הפחתת עובי קנט ממידת החיתוך', step: 0.1 }
@@ -2548,7 +2720,9 @@
                 r.faces.A.pockets.length + r.faces.B.pockets.length);
         }, 0);
         const nestN = (res.nests && res.nests.length) ? (' · ' + res.nests.length + ' פלטות קינון') : '';
-        const scopeHint = (UI.cfg && UI.cfg.exportScope === 'order') ? ' · ייצוא: כל ההזמנה' : '';
+        const scopeHint = (UI.cfg && UI.cfg.exportScope === 'order')
+            ? ' · ייצוא: כל ההזמנה'
+            : ((UI.cfg && UI.cfg.exportScope === 'spaceGroup') ? ' · ייצוא: קבוצת מרחב כיחידה אחת' : '');
         m.querySelector('#cnc-summary').textContent = res.total + ' לוחות · ' + res.panels.length + ' ייחודיים · ' + ops + ' פעולות עיבוד' + nestN + scopeHint + ' · ' +
             res.stock.map(function(s) { return s.matLabel + ' ' + s.T + ' מ"מ: ' + s.area.toFixed(2) + ' מ"ר'; }).join(' · ');
         m.querySelector('#cnc-download').disabled = !res.panels.length;
@@ -2980,6 +3154,11 @@
         if (!UI.cfg.runnerSystem) {
             UI.cfg.runnerSystem = CNC_DEFAULTS.runnerSystem;
             _applyRunnerSystemToCfg(UI.cfg);
+        }
+        // Prefer space-group export when the edited cabinet belongs to a shared space
+        const _pairInfo = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
+        if (_pairInfo && _pairInfo.count >= 2 && UI.cfg.exportScope === 'cabinet') {
+            UI.cfg.exportScope = 'spaceGroup';
         }
         UI.sel = 0;
         UI.hover = -1;

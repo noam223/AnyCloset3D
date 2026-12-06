@@ -334,33 +334,69 @@
         const summary = [];
         try {
             let n = 0;
+            const donePairs = {};
             for (let i = 0; i < cart.length; i++) {
                 const item = cart[i];
                 if (!item || !item.rawState) continue;
                 if (typeof window._cartItemOnHold === 'function' && window._cartItemOnHold(item)) continue;
+                const pairId = (typeof window._spacePairIdOf === 'function') ? window._spacePairIdOf(item) : null;
+                if (pairId) {
+                    if (donePairs[pairId]) continue;
+                    donePairs[pairId] = true;
+                }
                 n++;
+                // For a space group: load the host (lowest slot) so companions rebuild correctly
+                let applyItem = item;
+                let groupMembers = 1;
+                if (pairId && typeof window._getSpacePairInfoAt === 'function') {
+                    const info = window._getSpacePairInfoAt(i);
+                    if (info && info.members && info.members.length >= 2) {
+                        groupMembers = info.members.length;
+                        const host = info.members.reduce(function(a, b) {
+                            return (a.slot <= b.slot) ? a : b;
+                        });
+                        applyItem = cart[host.index] || item;
+                    }
+                }
                 if (typeof window._applyRawStateForCapture === 'function') {
-                    window._applyRawStateForCapture(item.rawState);
+                    window._applyRawStateForCapture(applyItem.rawState);
+                }
+                if (typeof state !== 'undefined') {
+                    state.editingCartIndex = cart.indexOf(applyItem);
                 }
                 if (typeof buildCabinet === 'function') buildCabinet();
+                if (pairId && typeof window._rebuildSpaceCompanion === 'function') {
+                    window._spaceIsolateMode = false;
+                    window._rebuildSpaceCompanion();
+                }
                 // Let the engine settle
                 await new Promise(function(r) { setTimeout(r, 30); });
-                const cabName = (item.customName || item.cabinetName || ('ארון_' + n)).replace(/[\\/:*?"<>|]+/g, '_');
-                const folder = String(n).padStart(2, '0') + '_' + cabName;
-                const localCfg = Object.assign({}, cfg, { exportScope: 'cabinet' });
+                const baseName = (applyItem.spec && (applyItem.spec.customName || applyItem.spec.name))
+                    || applyItem.customName
+                    || (applyItem.rawState && applyItem.rawState.cabinetName)
+                    || ('ארון_' + n);
+                const cabName = String(baseName).replace(/[\\/:*?"<>|]+/g, '_');
+                const folder = String(n).padStart(2, '0') + '_' + cabName +
+                    (groupMembers > 1 ? ('_קבוצה' + groupMembers) : '');
+                const localCfg = Object.assign({}, cfg, {
+                    exportScope: (groupMembers > 1) ? 'spaceGroup' : 'cabinet'
+                });
                 const result = buildFn(localCfg);
                 // Prefix panel ids in cutlist notes with cabinet folder for clarity
                 result.panels.forEach(function(p) {
-                    p.notes = (p.notes || []).concat(['ארון: ' + cabName]);
+                    p.notes = (p.notes || []).concat([
+                        (groupMembers > 1 ? 'קבוצת מרחב: ' : 'ארון: ') + cabName
+                    ]);
                 });
                 await downloadFn(result, { zip: zip, folder: folder, fileName: cabName });
-                summary.push(folder + ' — ' + result.total + ' לוחות');
+                summary.push(folder + ' — ' + result.total + ' לוחות' +
+                    (groupMembers > 1 ? (' · ' + groupMembers + ' יחידות') : ''));
             }
             if (!n) throw new Error('לא נמצאו ארונות פעילים בעגלה');
             zip.file('ORDER_README.txt',
                 '\uFEFFAnyCloset 3D — ייצוא CNC להזמנה שלמה\r\n' +
                 'תאריך: ' + new Date().toLocaleString('he-IL') + '\r\n\r\n' +
-                'כל תיקייה = ארון אחד מהעגלה.\r\n' +
+                'כל תיקייה = ארון אחד, או קבוצת מרחב כיחידה אחת (עם חיבורים בין יחידות צמודות).\r\n' +
                 summary.map(function(s) { return '- ' + s; }).join('\r\n') + '\r\n\r\n' +
                 'G-code אינו כלול.\r\n'
             );
