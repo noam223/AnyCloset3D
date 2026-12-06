@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20261203mobViewOnly1">
     <link rel="stylesheet" href="style-extras.css?v=20261110doormirror">
-    <link rel="stylesheet" href="style.css?v=20261206spaceHold1">
+    <link rel="stylesheet" href="style.css?v=20261206priceHist1">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -1406,20 +1406,32 @@
         <div class="price-section sticky-price" id="price-section-wrap" style="flex-direction:column; gap:8px; align-items:stretch;">
             <div id="price-boxes-row" class="price-row" style="display:none;">
                 <div class="price-box">
-                    <label class="price-label">מחיר</label>
+                    <div class="price-label-row">
+                        <label class="price-label" for="price-display">מחיר ארון</label>
+                        <button type="button" class="price-hist-btn" id="btn-price-history" title="היסטוריית מחירי ארון" aria-haspopup="true" aria-expanded="false">
+                            <i class="fa-solid fa-clock-rotate-left"></i>
+                        </button>
+                    </div>
                     <div class="price-val-row">
                         <span class="price-currency">₪</span>
                         <input type="number" id="price-display" class="price-amount" value="0">
                         <button id="btn-reset-price" style="display:none; background:none; border:none; color:var(--secondary); cursor:pointer; font-size:0.78rem; padding:2px 4px; border-radius:4px; font-weight:bold;" title="מחיר אוטומטי"><i class="fa-solid fa-rotate-right"></i></button>
                     </div>
+                    <div id="price-history-menu" class="price-hist-menu" hidden></div>
                 </div>
                 <div class="price-box">
-                    <label class="price-label">התקנה</label>
+                    <div class="price-label-row">
+                        <label class="price-label" for="install-price-display">מחיר התקנה</label>
+                        <button type="button" class="price-hist-btn" id="btn-install-price-history" title="היסטוריית מחירי התקנה" aria-haspopup="true" aria-expanded="false">
+                            <i class="fa-solid fa-clock-rotate-left"></i>
+                        </button>
+                    </div>
                     <div class="price-val-row">
                         <span class="price-currency">₪</span>
                         <input type="number" id="install-price-display" class="price-amount" value="0">
                         <button id="btn-reset-install-price" style="display:none; background:none; border:none; color:var(--secondary); cursor:pointer; font-size:0.78rem; padding:2px 4px; border-radius:4px; font-weight:bold;" title="עלות התקנה אוטומטית"><i class="fa-solid fa-rotate-right"></i></button>
                     </div>
+                    <div id="install-price-history-menu" class="price-hist-menu" hidden></div>
                 </div>
             </div>
             <button id="btn-add-to-cart" class="btn-add-cart" style="width:100%;"><i class="fa-solid fa-save"></i> שמור שינויים לארון</button>
@@ -3501,7 +3513,7 @@
 <script src="bluran-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="formex-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="room-finishes.js?v=20261110gloss"></script>
-<script src="ui.js?v=20261206spaceHold1"></script>
+<script src="ui.js?v=20261206priceHist1"></script>
 <script src="mirror-cabinet.js?v=20261110doormirror"></script>
 <script src="mobile.js?v=20261203mobViewOnly1"></script>
 <script src="part-paint.js?v=20261104egger"></script>
