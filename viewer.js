@@ -20,7 +20,19 @@
 // ── Constants ────────────────────────────────────────────────────────────────
 var SUPABASE_URL  = 'https://meqxnsjycvfgfhdepguo.supabase.co';
 var SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1lcXhuc2p5Y3ZmZ2ZoZGVwZ3VvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3MDA5NDAsImV4cCI6MjA5MjI3Njk0MH0.w63bl0-1-Rgt9Nx6sVW5ueEGMojiMaxoehlPXlPH2N0';
-var POLL_INTERVAL = 1500;
+var POLL_INTERVAL = 2500;
+var _realtimeSubscribed = false;
+var _uaEarly = navigator.userAgent || '';
+var _isIOSViewer = /iPad|iPhone|iPod/.test(_uaEarly)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+var _isMobileViewer = _isIOSViewer
+    || /Android/i.test(_uaEarly)
+    || !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+var _debugParam = new URLSearchParams(window.location.search).get('debug');
+// Full debug panel: ?debug=1. On iOS, still catch errors and reveal the panel only if something fails.
+var _viewerDebugForced = _debugParam === '1' || _debugParam === 'true';
+var _viewerDebugOn = _viewerDebugForced || (_isIOSViewer && _debugParam !== '0');
+var _viewerDebugVisible = _viewerDebugForced;
 
 // ── Material catalog — solid colors first, then textures ─────────────────────
 var MATERIAL_LIST = [
@@ -97,8 +109,98 @@ var _viewerColorOverrides = {};
 var _colorPickerField     = null;  // which field is being edited: 'body'|'doors'|'internal'
 var _colorPickerCabIdx    = null;
 
+// ── On-screen debug (iOS auto / ?debug=1) — catches crashes that never reach a desktop console
+function _ensureViewerDebugPanel() {
+    if (!_viewerDebugOn) return null;
+    var el = document.getElementById('viewer-debug-panel');
+    if (el) {
+        el.style.display = _viewerDebugVisible ? 'block' : 'none';
+        return el;
+    }
+    el = document.createElement('div');
+    el.id = 'viewer-debug-panel';
+    el.setAttribute('dir', 'ltr');
+    el.style.cssText = [
+        'position:fixed', 'z-index:2147483646', 'left:6px', 'right:6px', 'bottom:6px',
+        'max-height:38vh', 'overflow:auto', 'webkit-overflow-scrolling:touch',
+        'background:rgba(15,23,42,0.92)', 'color:#e2e8f0', 'font:11px/1.35 ui-monospace,Menlo,monospace',
+        'padding:8px 10px', 'border-radius:10px', 'box-shadow:0 8px 24px rgba(0,0,0,0.35)',
+        'pointer-events:auto', 'white-space:pre-wrap', 'word-break:break-word',
+        'display:' + (_viewerDebugVisible ? 'block' : 'none')
+    ].join(';');
+    var head = document.createElement('div');
+    head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;font-weight:700;color:#93c5fd;';
+    head.innerHTML = '<span>Viewer debug</span>';
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '×';
+    close.style.cssText = 'border:0;background:#334155;color:#fff;border-radius:6px;width:28px;height:28px;font-size:16px;';
+    close.onclick = function() { el.style.display = 'none'; _viewerDebugVisible = false; };
+    head.appendChild(close);
+    var body = document.createElement('div');
+    body.id = 'viewer-debug-log';
+    el.appendChild(head);
+    el.appendChild(body);
+    (document.body || document.documentElement).appendChild(el);
+    return el;
+}
+window._viewerDebugLog = function(msg, extra) {
+    try {
+        if (!_viewerDebugOn) return;
+        var critical = /^(ERROR|PROMISE|WebGL)/i.test(String(msg || ''));
+        if (critical) _viewerDebugVisible = true;
+        _ensureViewerDebugPanel();
+        var body = document.getElementById('viewer-debug-log');
+        if (!body) return;
+        var t = new Date();
+        var stamp = [t.getHours(), t.getMinutes(), t.getSeconds()].map(function(n) {
+            return String(n).padStart(2, '0');
+        }).join(':');
+        var line = document.createElement('div');
+        line.style.marginBottom = '4px';
+        if (critical) line.style.color = '#fca5a5';
+        var text = '[' + stamp + '] ' + String(msg || '');
+        if (extra != null) {
+            try { text += ' ' + (typeof extra === 'string' ? extra : JSON.stringify(extra)); }
+            catch (e) { text += ' ' + String(extra); }
+        }
+        line.textContent = text;
+        body.appendChild(line);
+        while (body.childNodes.length > 80) body.removeChild(body.firstChild);
+        if (_viewerDebugVisible && body.parentElement) {
+            body.parentElement.style.display = 'block';
+            body.parentElement.scrollTop = body.parentElement.scrollHeight;
+        }
+        console.log('[ViewerDebug]', msg, extra != null ? extra : '');
+    } catch (e) { /* ignore */ }
+};
+function _installViewerDebugHooks() {
+    if (!_viewerDebugOn || window._viewerDebugHooksBound) return;
+    window._viewerDebugHooksBound = true;
+    _ensureViewerDebugPanel();
+    window._viewerDebugLog('boot', {
+        ios: _isIOSViewer,
+        mobile: _isMobileViewer,
+        dpr: window.devicePixelRatio,
+        ua: (_uaEarly || '').slice(0, 120)
+    });
+    window.addEventListener('error', function(ev) {
+        window._viewerDebugLog('ERROR', (ev && ev.message) || 'unknown');
+        if (ev && ev.filename) window._viewerDebugLog('  at', ev.filename + ':' + ev.lineno + ':' + ev.colno);
+    });
+    window.addEventListener('unhandledrejection', function(ev) {
+        var r = ev && ev.reason;
+        window._viewerDebugLog('PROMISE', (r && (r.message || r.stack)) || String(r));
+    });
+    window.addEventListener('pagehide', function() { window._viewerDebugLog('pagehide'); });
+    document.addEventListener('visibilitychange', function() {
+        window._viewerDebugLog('visibility=' + document.visibilityState);
+    });
+}
+
 // ── Init ─────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', function() {
+    _installViewerDebugHooks();
     _token = new URLSearchParams(window.location.search).get('token');
     if (!_token) {
         _showError('קישור לא תקין', 'חסר מזהה פרויקט בקישור. בקש קישור חדש מהמעצב.');
@@ -123,6 +225,10 @@ document.addEventListener('DOMContentLoaded', function() {
         if (cam && ren && cont) {
             cam.aspect = cont.clientWidth / cont.clientHeight;
             cam.updateProjectionMatrix();
+            var dprCap = _isIOSViewer ? 1 : (_isMobileViewer ? 1.25 : 2);
+            if (typeof ren.setPixelRatio === 'function') {
+                ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+            }
             ren.setSize(cont.clientWidth, cont.clientHeight);
         }
     });
@@ -200,6 +306,10 @@ async function _loadProject() {
             || (_projectData && _projectData.orderStatus)
             || 'quote';
         _applyLiveProjectData(_projectData, { followLive: true, captureThumb: true });
+        window._viewerDebugLog && window._viewerDebugLog('project loaded', {
+            cabs: (_cabinetList && _cabinetList.length) || 0,
+            updatedAt: _lastUpdatedAt
+        });
 
         _initViewerView();
         _setupRealtime();
@@ -210,10 +320,12 @@ async function _loadProject() {
             if (typeof window._viewerExtrasOnReady === 'function') {
                 window._viewerExtrasOnReady();
             }
+            window._viewerDebugLog && window._viewerDebugLog('notes ready');
         });
 
     } catch(e) {
         console.error('[Viewer] Load error:', e);
+        window._viewerDebugLog && window._viewerDebugLog('load exception', e && e.message);
         _showError('שגיאה בטעינה', 'אירעה שגיאה. נסה לרענן את הדף.');
     }
 }
@@ -328,7 +440,9 @@ function _applyLiveProjectData(projectData, opts) {
 
         _updateInfoStrip();
         if (opts.captureThumb) {
-            setTimeout(function() { _captureSnapshot(_activeCabIdx); }, 400);
+            setTimeout(function() {
+                _captureSnapshot(_activeCabIdx, { fromLive: true, force: true });
+            }, 500);
         }
         // Keep notes panel aligned with the designer’s active cabinet while LIVE
         if (_notesOpen) {
@@ -473,21 +587,54 @@ function _buildCabinetList(projectData) {
 }
 
 // ── Capture snapshot of current canvas into cabinet thumbnail ─────────────────
-function _captureSnapshot(idx) {
+// iOS: never read full-res WebGL canvas into a giant JPEG — that spikes memory and
+// frequently kills Safari a few seconds after load. Use a tiny downscale, and skip
+// live re-captures while following the designer.
+var _lastThumbCaptureAt = 0;
+function _captureSnapshot(idx, opts) {
+    opts = opts || {};
     try {
+        if (window._webglContextLost) return;
+        // Live follow on phones: one thumb after first paint is enough
+        if (_isMobileViewer && opts.fromLive && _cabinetList[idx] && _cabinetList[idx].thumbnail) {
+            return;
+        }
+        var now = Date.now();
+        if (_isMobileViewer && !opts.force && (now - _lastThumbCaptureAt) < 4000) return;
+        _lastThumbCaptureAt = now;
+
         var ren = window.renderer;
         if (!ren || !ren.domElement) return;
-        // Force a render pass
         if (window.scene && window.camera) {
             ren.render(window.scene, window.camera);
         }
-        var dataUrl = ren.domElement.toDataURL('image/jpeg', 0.55);
+        var src = ren.domElement;
+        var dataUrl;
+        if (_isMobileViewer || _isIOSViewer) {
+            var maxW = 160;
+            var scale = Math.min(1, maxW / Math.max(1, src.width));
+            var tw = Math.max(1, Math.round(src.width * scale));
+            var th = Math.max(1, Math.round(src.height * scale));
+            var c = document.createElement('canvas');
+            c.width = tw;
+            c.height = th;
+            var ctx = c.getContext('2d');
+            if (!ctx) return;
+            ctx.drawImage(src, 0, 0, tw, th);
+            dataUrl = c.toDataURL('image/jpeg', 0.5);
+            c.width = 0;
+            c.height = 0;
+        } else {
+            dataUrl = src.toDataURL('image/jpeg', 0.55);
+        }
         if (_cabinetList[idx]) {
             _cabinetList[idx].thumbnail = dataUrl;
             _updateCardThumbnail(idx, dataUrl);
         }
     } catch(e) {
-        // WebGL preserveDrawingBuffer may be false — silently ignore
+        if (typeof window._viewerDebugLog === 'function') {
+            window._viewerDebugLog('thumb capture failed', e && e.message);
+        }
     }
 }
 
@@ -1187,21 +1334,27 @@ function _setupRealtime() {
             _refreshProjectFromServer();
         })
         .subscribe(function(status) {
+            window._viewerDebugLog && window._viewerDebugLog('realtime=' + status);
             if (status === 'SUBSCRIBED') {
+                _realtimeSubscribed = true;
                 console.log('[Viewer] Realtime connected');
                 if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                _realtimeSubscribed = false;
                 console.warn('[Viewer] Realtime unavailable (' + status + '), falling back to polling');
                 _startPolling();
             }
         });
 
+    // Only poll when Realtime never connected — do NOT poll alongside a healthy channel
+    // (that was rebuilding / capturing thumbs every ~1.5s and OOM-killing iOS Safari).
     setTimeout(function() {
-        if (!_pollTimer) {
-            console.log('[Viewer] Realtime safety-net: starting polling alongside Realtime');
+        if (!_realtimeSubscribed && !_pollTimer) {
+            console.log('[Viewer] Realtime safety-net: starting polling');
+            window._viewerDebugLog && window._viewerDebugLog('polling fallback start');
             _startPolling();
         }
-    }, 3000);
+    }, 4000);
 }
 
 // ── Polling fallback ──────────────────────────────────────────────────────────
@@ -1219,9 +1372,15 @@ async function _refreshProjectFromServer() {
                 window._viewerOrderStatus = result.data.order_status;
                 if (_projectData) _projectData.orderStatus = result.data.order_status;
             }
-            _applyLiveProjectData(_projectData, { followLive: _liveMode });
-            if (_liveMode) {
-                setTimeout(function() { _captureSnapshot(_activeCabIdx); }, 350);
+            window._viewerDebugLog && window._viewerDebugLog('project update applied');
+            _applyLiveProjectData(_projectData, {
+                followLive: _liveMode,
+                captureThumb: _liveMode && !_isMobileViewer
+            });
+            if (_liveMode && !_isMobileViewer) {
+                setTimeout(function() {
+                    _captureSnapshot(_activeCabIdx, { fromLive: true });
+                }, 350);
             }
             _flashLiveBadge();
             if (typeof window._viewerExtrasOnProjectUpdate === 'function') {
@@ -1230,6 +1389,7 @@ async function _refreshProjectFromServer() {
         }
     } catch(e) {
         console.warn('[Viewer] Refresh error:', e);
+        window._viewerDebugLog && window._viewerDebugLog('refresh error', e && e.message);
     }
 }
 

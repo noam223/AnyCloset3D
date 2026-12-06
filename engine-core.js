@@ -9,15 +9,51 @@ const dragLayer = document.getElementById('drag-handles-layer');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xeceff1);
 
-const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 1, 20000); 
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 1, 20000);
+// Viewer + mobile Safari: high DPR + preserveDrawingBuffer + shadows often OOM-crash a few seconds in.
+const _isViewerPage = /\/viewer\.html/i.test(location.pathname || '') || /\bviewer\.html\b/i.test(location.href || '');
+const _ua = navigator.userAgent || '';
+const _isIOS = /iPad|iPhone|iPod/.test(_ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const _isCoarsePointer = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const _isMobileGPU = _isIOS || _isCoarsePointer || /Android/i.test(_ua);
+window._isViewerPage = _isViewerPage;
+window._isIOSDevice = _isIOS;
+window._isMobileGPU = _isMobileGPU;
+const renderer = new THREE.WebGLRenderer({
+    antialias: !_isMobileGPU,
+    // Same-frame toDataURL still works after render(); keeping this true on iOS balloons GPU memory.
+    preserveDrawingBuffer: !_isViewerPage && !_isIOS,
+    powerPreference: (_isViewerPage || _isMobileGPU) ? 'low-power' : 'high-performance',
+    alpha: false
+});
+const _dprCap = _isViewerPage ? (_isIOS ? 1 : 1.25) : (_isMobileGPU ? 1.5 : 2);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, _dprCap));
 renderer.setSize(container.clientWidth, container.clientHeight);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !(_isViewerPage && _isMobileGPU);
 renderer.shadowMap.type = THREE.PCFSoftShadowMap; // softer shadow edges
 container.appendChild(renderer.domElement);
 window.renderer = renderer;
 window.camera = camera;
 window.scene = scene;
+try {
+    renderer.domElement.addEventListener('webglcontextlost', function(ev) {
+        try { ev.preventDefault(); } catch (e) { /* ignore */ }
+        console.error('[WebGL] context lost');
+        window._webglContextLost = true;
+        if (typeof window._viewerDebugLog === 'function') {
+            window._viewerDebugLog('WebGL context lost — likely GPU memory pressure');
+        }
+    }, false);
+    renderer.domElement.addEventListener('webglcontextrestored', function() {
+        window._webglContextLost = false;
+        if (typeof window._viewerDebugLog === 'function') {
+            window._viewerDebugLog('WebGL context restored');
+        }
+        if (typeof buildCabinet === 'function') {
+            try { buildCabinet(); } catch (e) { /* ignore */ }
+        }
+    }, false);
+} catch (e) { /* ignore */ }
 
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.maxPolarAngle = Math.PI / 2;
