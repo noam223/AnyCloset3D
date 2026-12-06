@@ -14843,7 +14843,7 @@ window.openOrderModal = async function(mode, opts) {
             const newPrice = parseInt(e.target.value) || 0;
             state.orderCart[idx].spec.price = '₪' + newPrice.toLocaleString();
             state.orderCart[idx].rawState.manualPrice = newPrice;
-            if (typeof window._recordPriceHistory === 'function') window._recordPriceHistory('cab', newPrice);
+            if (typeof window._recordPriceHistory === 'function') window._recordPriceHistory('cab', newPrice, idx);
             openOrderModal(mode, { skipMediaRefresh: true }); updateLeftSidebar();
         });
     });
@@ -14860,7 +14860,7 @@ window.openOrderModal = async function(mode, opts) {
             const idx = parseInt(e.target.getAttribute('data-index'));
             const newInstall = parseInt(e.target.value) || 0;
             state.orderCart[idx].spec.installPrice = newInstall;
-            if (typeof window._recordPriceHistory === 'function') window._recordPriceHistory('install', newInstall);
+            if (typeof window._recordPriceHistory === 'function') window._recordPriceHistory('install', newInstall, idx);
             openOrderModal(mode, { skipMediaRefresh: true }); updateLeftSidebar();
         });
     });
@@ -17192,6 +17192,16 @@ const preview = (typeof window._captureCabinetPreviewImages === 'function')
         }));
         const _cartUid = typeof window._cartUidAt === 'function' ? window._cartUidAt(state.editingCartIndex) : null;
         if (_cartUid) rawState.cartUid = _cartUid;
+        // Keep per-cabinet price history across snapshot rebuilds
+        const _curCart = state.orderCart && state.orderCart[state.editingCartIndex];
+        if (_curCart && _curCart.rawState) {
+            if (Array.isArray(_curCart.rawState.priceHistCab)) {
+                rawState.priceHistCab = _curCart.rawState.priceHistCab.slice(0, _PRICE_HIST_MAX);
+            }
+            if (Array.isArray(_curCart.rawState.priceHistInst)) {
+                rawState.priceHistInst = _curCart.rawState.priceHistInst.slice(0, _PRICE_HIST_MAX);
+            }
+        }
 
         const extraColorsStr = _extraColorsLabel(rawState.partColors);
 
@@ -17930,66 +17940,51 @@ window.toggleCartItemHold = function(index) {
     if (typeof saveHistoryState === 'function') saveHistoryState();
 };
 
-// ── Price history (cabinet + install) ───────────────────────────────────────
-var _PRICE_HIST_LS = { cab: 'ac_price_hist_cab_v1', install: 'ac_price_hist_inst_v1' };
+// ── Price history (per cabinet: rawState.priceHistCab / priceHistInst) ───────
 var _PRICE_HIST_MAX = 12;
+var _PRICE_HIST_FIELD = { cab: 'priceHistCab', install: 'priceHistInst' };
 
-window._loadPriceHistory = function(kind) {
-    const key = _PRICE_HIST_LS[kind];
-    if (!key) return [];
-    try {
-        const raw = JSON.parse(localStorage.getItem(key) || '[]');
-        if (!Array.isArray(raw)) return [];
-        return raw.map(function(n) { return parseInt(n, 10); }).filter(function(n) {
-            return Number.isFinite(n) && n >= 0;
-        });
-    } catch (e) { return []; }
+/** Cart item that owns price history — defaults to the cabinet currently being edited. */
+window._priceHistCartItem = function(cartIndex) {
+    const idx = (cartIndex != null && isFinite(cartIndex) && cartIndex >= 0)
+        ? cartIndex
+        : state.editingCartIndex;
+    if (idx == null || idx < 0 || !state.orderCart || !state.orderCart[idx]) return null;
+    if (!state.orderCart[idx].rawState) state.orderCart[idx].rawState = {};
+    return state.orderCart[idx];
 };
 
-window._savePriceHistory = function(kind, list) {
-    const key = _PRICE_HIST_LS[kind];
-    if (!key) return;
-    try {
-        localStorage.setItem(key, JSON.stringify((list || []).slice(0, _PRICE_HIST_MAX)));
-    } catch (e) { /* ignore quota */ }
+window._loadPriceHistory = function(kind, cartIndex) {
+    const field = _PRICE_HIST_FIELD[kind];
+    const item = window._priceHistCartItem(cartIndex);
+    if (!field || !item) return [];
+    const raw = item.rawState[field];
+    if (!Array.isArray(raw)) return [];
+    return raw.map(function(n) { return parseInt(n, 10); }).filter(function(n) {
+        return Number.isFinite(n) && n >= 0;
+    });
 };
 
-/** Remember a manually entered / selected price (most-recent first, unique). */
-window._recordPriceHistory = function(kind, value) {
+window._savePriceHistory = function(kind, list, cartIndex) {
+    const field = _PRICE_HIST_FIELD[kind];
+    const item = window._priceHistCartItem(cartIndex);
+    if (!field || !item) return;
+    item.rawState[field] = (list || []).slice(0, _PRICE_HIST_MAX);
+};
+
+/** Remember a manually entered / selected price for this cabinet only (most-recent first, unique). */
+window._recordPriceHistory = function(kind, value, cartIndex) {
     const v = parseInt(value, 10);
     if (!Number.isFinite(v) || v < 0) return;
-    const next = [v].concat(window._loadPriceHistory(kind).filter(function(x) { return x !== v; }));
-    window._savePriceHistory(kind, next);
+    const next = [v].concat(window._loadPriceHistory(kind, cartIndex).filter(function(x) { return x !== v; }));
+    window._savePriceHistory(kind, next, cartIndex);
 };
 
-window._harvestCartPriceHistory = function(kind) {
-    const out = [];
-    (state.orderCart || []).forEach(function(it) {
-        if (!it || !it.spec) return;
-        if (kind === 'cab') {
-            const p = parseInt(String(it.spec.price || '').replace(/[₪,\s]/g, ''), 10);
-            if (Number.isFinite(p) && p > 0) out.push(p);
-        } else {
-            const p = parseInt(it.spec.installPrice, 10);
-            if (Number.isFinite(p) && p > 0) out.push(p);
-        }
+/** Prices previously used on this specific cabinet (not other project cabinets). */
+window._collectPriceHistory = function(kind, cartIndex) {
+    return window._loadPriceHistory(kind, cartIndex).slice(0, _PRICE_HIST_MAX).map(function(n) {
+        return { value: n, src: 'saved' };
     });
-    return out;
-};
-
-/** Merge local history + prices already used in this project. */
-window._collectPriceHistory = function(kind) {
-    const seen = {};
-    const merged = [];
-    function push(v, src) {
-        const n = parseInt(v, 10);
-        if (!Number.isFinite(n) || n < 0 || seen[n]) return;
-        seen[n] = true;
-        merged.push({ value: n, src: src || 'saved' });
-    }
-    window._loadPriceHistory(kind).forEach(function(v) { push(v, 'recent'); });
-    window._harvestCartPriceHistory(kind).forEach(function(v) { push(v, 'project'); });
-    return merged.slice(0, _PRICE_HIST_MAX);
 };
 
 window._closePriceHistoryMenus = function() {
@@ -18035,17 +18030,15 @@ window._togglePriceHistoryMenu = function(kind) {
     if (!open) return;
 
     const items = window._collectPriceHistory(kind);
-    const title = isCab ? 'מחירי ארון קודמים' : 'מחירי התקנה קודמים';
+    const title = isCab ? 'מחירי ארון זה' : 'מחירי התקנה לארון זה';
     if (!items.length) {
         menu.innerHTML = '<div class="price-hist-menu-title">' + title + '</div>' +
-            '<div class="price-hist-empty">אין עדיין היסטוריה — הזינו מחיר ידני כדי לשמור אותו כאן</div>';
+            '<div class="price-hist-empty">אין עדיין היסטוריה לארון זה — הזינו מחיר ידני כדי לשמור אותו כאן</div>';
     } else {
         menu.innerHTML = '<div class="price-hist-menu-title">' + title + '</div>' +
             items.map(function(it) {
-                const srcLabel = it.src === 'project' ? 'בפרויקט' : 'נשמר';
                 return '<button type="button" class="price-hist-item" data-price="' + it.value + '">' +
                     '<span class="price-hist-item-val" dir="ltr">₪' + it.value.toLocaleString() + '</span>' +
-                    '<span class="price-hist-item-src">' + srcLabel + '</span>' +
                     '</button>';
             }).join('');
         menu.querySelectorAll('.price-hist-item').forEach(function(b) {
