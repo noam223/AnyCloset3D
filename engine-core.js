@@ -2465,7 +2465,14 @@ window._getRoomWallOpenings = function(bounds) {
         out.push({ wall: w.wall, cx: w.cx, cz: w.cz, width: w.width, bottom: w.sill, top: w.sill + w.height });
     });
     window._getRoomWallFeaturePoses(b).forEach(function(f) {
-        if (f.type === 'niche') out.push({ wall: f.wall, cx: f.cx, cz: f.cz, width: f.width, bottom: 0, top: b.height + 1 });
+        if (f.type === 'niche') {
+            const roomH = b.height || window._roomHeight || 270;
+            const top = (f.sill < 0.5 && f.height >= roomH - 0.5) ? roomH + 1 : (f.sill + f.height);
+            out.push({
+                wall: f.wall, cx: f.cx, cz: f.cz, width: f.width,
+                bottom: f.sill, top: top
+            });
+        }
     });
     return out;
 };
@@ -2483,11 +2490,17 @@ function _roomWallSpan(b, wall) {
 
 function _roomWallFeatureDims(f, b) {
     const span = _roomWallSpan(b, f.wall);
+    const roomH = (b && b.height) || window._roomHeight || 270;
     const across = (f.wall === 'front' || f.wall === 'back') ? (b.frontZ - b.backZ) : (b.rightX - b.leftX);
     const width = Math.max(_WALL_FEATURE_MIN, Math.min(span.hi - span.lo, parseFloat(f.width) || 40));
     const maxDepth = f.type === 'niche' ? 150 : Math.max(_WALL_FEATURE_MIN, across - 20);
     const depth = Math.max(5, Math.min(maxDepth, parseFloat(f.depth) || 30));
-    return { width: width, depth: depth };
+    const rawSill = parseFloat(f.sill);
+    const sill = Math.max(0, Math.min(roomH - 10, isNaN(rawSill) ? 0 : rawSill));
+    const rawH = parseFloat(f.height);
+    const maxH = Math.max(10, roomH - sill);
+    const height = Math.max(10, Math.min(maxH, isNaN(rawH) ? maxH : rawH));
+    return { width: width, depth: depth, sill: sill, height: height };
 }
 
 window._getRoomWallFeaturePoses = function(bounds) {
@@ -2504,7 +2517,7 @@ window._getRoomWallFeaturePoses = function(bounds) {
         const ax = alongX ? d.width / 2 : 0, az = alongX ? 0 : d.width / 2;
         return {
             id: f.id, type: f.type === 'niche' ? 'niche' : 'pillar', wall: p.wall, t: p.t,
-            cx: p.cx, cz: p.cz, width: d.width, depth: d.depth,
+            cx: p.cx, cz: p.cz, width: d.width, depth: d.depth, sill: d.sill, height: d.height,
             minX: Math.min(p.cx - ax, p.cx + ex - ax), maxX: Math.max(p.cx + ax, p.cx + ex + ax),
             minZ: Math.min(p.cz - az, p.cz + ez - az), maxZ: Math.max(p.cz + az, p.cz + ez + az)
         };
@@ -2522,7 +2535,7 @@ window._addRoomWallFeature = function(type) {
     const id = 'room-feat-' + window._roomWallFeatureSeq;
     window._roomWallFeatures.push({
         id: id, type: niche ? 'niche' : 'pillar', wall: 'left', t: niche ? 0.65 : 0.25,
-        width: niche ? 80 : 40, depth: niche ? 40 : 30
+        width: niche ? 80 : 40, depth: niche ? 40 : 30, sill: 0, height: null
     });
     window._roomPlanSelected = id;
     _roomOpeningsChanged();
@@ -2692,6 +2705,17 @@ window._setRoomWallFeatureDim = function(id, key, value, obstacles) {
     } else if (key === 'from-hi') {
         const end = Math.min(span.hi, Math.max(span.lo + w, span.hi - value));
         _roomWallFeatureSetSpan(f, b, end - w, end);
+    } else if (key === 'sill') {
+        const roomH = b.height || window._roomHeight || 270;
+        const cur = _roomWallFeatureDims(f, b);
+        f.sill = Math.max(0, Math.min(roomH - 10, value));
+        // Keep current feature height when raising/lowering from the floor
+        f.height = Math.min(cur.height, roomH - f.sill);
+    } else if (key === 'height') {
+        const roomH = b.height || window._roomHeight || 270;
+        const cur = _roomWallFeatureDims(f, b);
+        f.height = Math.max(10, Math.min(roomH - cur.sill, value));
+        f.sill = cur.sill;
     }
     _roomOpeningsChanged();
 };
@@ -2703,7 +2727,10 @@ function _buildRoomWallFeatures(rg, makeWallMat, roomH, floor) {
     const b = window._roomBounds;
     if (!b) return;
     window._getRoomWallFeaturePoses(b).forEach(function(f) {
-        if (f.type === 'niche' && floor) {
+        const sill = f.sill || 0;
+        const h = Math.max(10, Math.min(roomH - sill, f.height || (roomH - sill)));
+        const midY = sill + h / 2;
+        if (f.type === 'niche' && floor && sill < 1) {
             const geo = new THREE.PlaneGeometry(f.maxX - f.minX, f.maxZ - f.minZ);
             geo.rotateX(-Math.PI / 2);
             geo.translate((f.minX + f.maxX) / 2, 0.05, (f.minZ + f.maxZ) / 2);
@@ -2732,12 +2759,20 @@ function _buildRoomWallFeatures(rg, makeWallMat, roomH, floor) {
             g.add(m);
         };
         if (f.type === 'pillar') {
-            add(new THREE.BoxGeometry(f.width, roomH, f.depth), makeWallMat(f.width, roomH), 0, roomH / 2, f.depth / 2);
+            add(new THREE.BoxGeometry(f.width, h, f.depth), makeWallMat(f.width, h), 0, midY, f.depth / 2);
         } else {
-            // Recess faces looking into the room: back, both sides, and parquet floor
-            add(new THREE.PlaneGeometry(f.width, roomH), makeWallMat(f.width, roomH), 0, roomH / 2, -f.depth);
-            add(new THREE.PlaneGeometry(f.depth, roomH), makeWallMat(f.depth, roomH), -f.width / 2, roomH / 2, -f.depth / 2, Math.PI / 2);
-            add(new THREE.PlaneGeometry(f.depth, roomH), makeWallMat(f.depth, roomH), f.width / 2, roomH / 2, -f.depth / 2, -Math.PI / 2);
+            // Recess faces looking into the room: back, both sides (and floor when sill≈0)
+            add(new THREE.PlaneGeometry(f.width, h), makeWallMat(f.width, h), 0, midY, -f.depth);
+            add(new THREE.PlaneGeometry(f.depth, h), makeWallMat(f.depth, h), -f.width / 2, midY, -f.depth / 2, Math.PI / 2);
+            add(new THREE.PlaneGeometry(f.depth, h), makeWallMat(f.depth, h), f.width / 2, midY, -f.depth / 2, -Math.PI / 2);
+            if (sill > 0.5) {
+                // Raised niche: floor of the recess at sill height
+                add(new THREE.PlaneGeometry(f.width, f.depth), makeWallMat(f.width, f.depth), 0, sill, -f.depth / 2, 0, -Math.PI / 2);
+            }
+            if (sill + h < roomH - 0.5) {
+                // Ceiling of a partial-height niche
+                add(new THREE.PlaneGeometry(f.width, f.depth), makeWallMat(f.width, f.depth), 0, sill + h, -f.depth / 2, 0, Math.PI / 2);
+            }
         }
         rg.add(g);
     });

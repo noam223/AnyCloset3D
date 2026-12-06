@@ -703,7 +703,7 @@
         const b = _getBounds();
         if (!b || typeof window._getRoomWallFeaturePoses !== 'function') return [];
         return window._getRoomWallFeaturePoses(b).map(function(p) {
-            return _makeFurnItem(p.id, p, true, p.type === 'niche' ? 'נישה' : 'עמוד', {
+            return _makeFurnItem(p.id, p, true, p.type === 'niche' ? 'נישה' : 'קיר', {
                 isWallFeature: true, feat: p, openWall: p.wall
             });
         });
@@ -886,7 +886,7 @@
         });
         const btnItem = { openWall: f.wall, anchorX: f.cx, anchorZ: f.cz };
         _drawOpeningBtns(g, btnItem, tf, [
-            { action: 'feat-toggle', title: f.type === 'niche' ? 'הפוך לעמוד בולט' : 'הפוך לנישה', html: '<i class="fa-solid fa-right-left"></i>' },
+            { action: 'feat-toggle', title: f.type === 'niche' ? 'הפוך לקיר בולט' : 'הפוך לנישה', html: '<i class="fa-solid fa-right-left"></i>' },
             { action: 'feat-remove', title: 'הסר', html: '<i class="fa-solid fa-xmark"></i>', cls: 'rp-room-cab-btn-remove' }
         ], btnOff);
         g.querySelectorAll('[data-rp-action^="feat-"]').forEach(function(btn) {
@@ -2005,10 +2005,11 @@
             if (item.isWallFeature) {
                 const dimEl = row.querySelector('.room-plan-furn-dim');
                 dimEl.textContent = '';
-                const mkInput = function(val, title, key) {
+                dimEl.classList.add('room-plan-feat-dims');
+                const mkInput = function(val, title, key, min) {
                     const inp = document.createElement('input');
                     inp.type = 'number';
-                    inp.min = '5';
+                    inp.min = String(min != null ? min : 5);
                     inp.className = 'room-plan-feat-input';
                     inp.value = Math.round(val);
                     inp.title = title;
@@ -2019,9 +2020,18 @@
                 };
                 const wInp = mkInput(item.feat.width, 'רוחב לאורך הקיר (ס"מ)', 'width');
                 const dInp = mkInput(item.feat.depth, item.feat.type === 'niche' ? 'עומק הנישה (ס"מ)' : 'בליטה מהקיר (ס"מ)', 'depth');
+                const sillInp = mkInput(item.feat.sill || 0, 'גובה מהרצפה (ס"מ)', 'sill', 0);
+                const hInp = mkInput(item.feat.height, 'גובה הקיר (ס"מ)', 'height', 10);
                 dimEl.appendChild(wInp);
                 dimEl.appendChild(document.createTextNode('×'));
                 dimEl.appendChild(dInp);
+                const sillWrap = document.createElement('span');
+                sillWrap.className = 'room-plan-feat-sill';
+                sillWrap.title = 'גובה מהרצפה';
+                sillWrap.appendChild(document.createTextNode('↑'));
+                sillWrap.appendChild(sillInp);
+                dimEl.appendChild(sillWrap);
+                dimEl.appendChild(hInp);
                 const rmFeat = document.createElement('button');
                 rmFeat.type = 'button';
                 rmFeat.className = 'rpc-remove-btn';

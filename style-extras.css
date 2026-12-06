@@ -934,8 +934,28 @@ body.room-plan-dragging #room-plan-svg .rp-draggable {
     border: 1px solid var(--border);
 }
 
+.room-plan-feat-dims {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-wrap: wrap;
+    max-width: 220px;
+    border-radius: 12px;
+    padding: 3px 6px;
+}
+
+.room-plan-feat-sill {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    margin-inline-start: 4px;
+    padding-inline-start: 4px;
+    border-inline-start: 1px solid var(--border);
+    color: var(--text-light);
+}
+
 .room-plan-feat-input {
-    width: 42px;
+    width: 36px;
     padding: 0 2px;
     border: none;
     background: transparent;

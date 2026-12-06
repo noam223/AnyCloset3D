@@ -355,7 +355,12 @@
                     }, 0);
                     window._roomWallFeatures = Array.isArray(snap.roomWallFeatures)
                         ? snap.roomWallFeatures.filter(function(f) { return f && f.id; }).map(function(f) {
-                            return { id: String(f.id), type: f.type === 'niche' ? 'niche' : 'pillar', wall: f.wall, t: Number(f.t), width: Number(f.width), depth: Number(f.depth) };
+                            return {
+                                id: String(f.id), type: f.type === 'niche' ? 'niche' : 'pillar',
+                                wall: f.wall, t: Number(f.t), width: Number(f.width), depth: Number(f.depth),
+                                sill: f.sill != null && isFinite(Number(f.sill)) ? Number(f.sill) : 0,
+                                height: f.height != null && isFinite(Number(f.height)) ? Number(f.height) : null
+                            };
                         })
                         : [];
                     window._roomWallFeatureSeq = window._roomWallFeatures.reduce(function(mx, f) {
@@ -718,7 +723,11 @@
                 return { id: w.id, wall: w.wall, t: w.t, width: w.width, height: w.height, sill: w.sill };
             }),
             roomWallFeatures: (window._roomWallFeatures || []).map(function(f) {
-                return { id: f.id, type: f.type, wall: f.wall, t: f.t, width: f.width, depth: f.depth };
+                return {
+                    id: f.id, type: f.type, wall: f.wall, t: f.t, width: f.width, depth: f.depth,
+                    sill: f.sill != null ? f.sill : 0,
+                    height: f.height != null ? f.height : null
+                };
             }),
             roomLinksV: 2,
             roomLinks: (window._roomLinks || []).filter(function(g) {
