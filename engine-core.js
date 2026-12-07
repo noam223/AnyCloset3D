@@ -360,10 +360,12 @@ window._renderMain = function() {
     window._inMainRender = true;
     try {
         _renderFloorReflection();
+        _renderMirrorRoomReflection();
         _renderMainInner();
     } finally {
         window._inMainRender = false;
         _floorRefl.strength.value = 0;
+        if (_mirrorRoomRefl) _mirrorRoomRefl.strength.value = 0;
     }
 };
 
@@ -732,6 +734,142 @@ function _renderFloorReflection() {
     _floorRefl.strength.value = window._floorReflectStrength;
 }
 
+// ---- Room planar reflection for wardrobe mirror doors (HDRI fallback when room off) ----
+const _mirrorRoomRefl = {
+    rt: null,
+    cam: new THREE.PerspectiveCamera(),
+    map: { value: null },
+    mtx: { value: new THREE.Matrix4() },
+    strength: { value: 0 }
+};
+window._roomMirrorMeshes = [];
+window._mirrorRoomReflectOff = false;
+const _mrPos = new THREE.Vector3(), _mrTarget = new THREE.Vector3(), _mrUp = new THREE.Vector3();
+const _mrN = new THREE.Vector3(), _mrP = new THREE.Vector3(), _mrTmp = new THREE.Vector3();
+const _mrRot = new THREE.Matrix4();
+
+window._registerRoomMirrorMesh = function(mesh) {
+    if (!mesh || !mesh.isMesh) return;
+    mesh.userData.isRoomMirror = true;
+    if (!window._roomMirrorMeshes) window._roomMirrorMeshes = [];
+    window._roomMirrorMeshes.push(mesh);
+};
+
+window._clearRoomMirrorMeshes = function() {
+    window._roomMirrorMeshes = [];
+};
+
+function _pickRoomMirrorMesh() {
+    const list = window._roomMirrorMeshes;
+    if (!list || !list.length) return null;
+    for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        if (!m || !m.parent) continue;
+        let ok = true, p = m;
+        while (p) {
+            if (!p.visible) { ok = false; break; }
+            p = p.parent;
+        }
+        if (ok) return m;
+    }
+    return null;
+}
+
+function _renderMirrorRoomReflection() {
+    _mirrorRoomRefl.strength.value = 0;
+    if (window._mirrorRoomReflectOff || window._aoAutoOff) return;
+    if (!window._roomVisible || !window._roomGroup || !window._roomGroup.visible) return;
+    if (window._isIPhoneDevice) return; // keep HDRI on iPhone — extra pass is too heavy
+    const mirror = _pickRoomMirrorMesh();
+    if (!mirror) return;
+
+    mirror.updateWorldMatrix(true, false);
+    camera.updateMatrixWorld();
+
+    // Front face of door box is local +Z
+    const depth = (mirror.geometry && mirror.geometry.parameters && mirror.geometry.parameters.depth != null)
+        ? mirror.geometry.parameters.depth
+        : 1.8;
+    _mrP.set(0, 0, depth * 0.5);
+    mirror.localToWorld(_mrP);
+    _mrN.set(0, 0, 1).transformDirection(mirror.matrixWorld).normalize();
+    // Face the camera
+    _mrTmp.copy(camera.position).sub(_mrP);
+    if (_mrN.dot(_mrTmp) < 0) _mrN.negate();
+    // Camera behind the plane → nothing useful to reflect
+    if (_mrN.dot(_mrTmp) < 0.5) return;
+
+    _syncRoomBackdrop(camera);
+
+    renderer.getDrawingBufferSize(_frSize);
+    const div = window._isIPhoneDevice ? 4 : 2;
+    const w = Math.max(1, Math.floor(_frSize.x / div));
+    const h = Math.max(1, Math.floor(_frSize.y / div));
+    if (!_mirrorRoomRefl.rt) {
+        _mirrorRoomRefl.rt = new THREE.WebGLRenderTarget(w, h, {
+            minFilter: THREE.LinearFilter,
+            magFilter: THREE.LinearFilter,
+            generateMipmaps: false
+        });
+    } else if (_mirrorRoomRefl.rt.width !== w || _mirrorRoomRefl.rt.height !== h) {
+        _mirrorRoomRefl.rt.setSize(w, h);
+    }
+
+    // Reflect camera across the mirror plane
+    const rc = _mirrorRoomRefl.cam;
+    _mrRot.extractRotation(camera.matrixWorld);
+    _mrTarget.set(0, 0, -1).applyMatrix4(_mrRot).add(camera.position);
+    _mrUp.set(0, 1, 0).applyMatrix4(_mrRot);
+
+    function reflectPoint(out, v) {
+        const d = _mrN.dot(_mrTmp.copy(v).sub(_mrP));
+        out.copy(v).addScaledVector(_mrN, -2 * d);
+    }
+    reflectPoint(_mrPos, camera.position);
+    // Reflect look-at using a temp copy so we don't feed the output into itself
+    _mrTmp.copy(_mrTarget);
+    reflectPoint(_mrTarget, _mrTmp);
+    // Reflect up as a free vector (direction)
+    _mrUp.addScaledVector(_mrN, -2 * _mrN.dot(_mrUp));
+
+    rc.position.copy(_mrPos);
+    rc.up.copy(_mrUp);
+    rc.lookAt(_mrTarget);
+    rc.updateMatrixWorld();
+    rc.projectionMatrix.copy(camera.projectionMatrix);
+    rc.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    _mirrorRoomRefl.mtx.value.copy(_frBias).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
+
+    const hidden = [];
+    scene.traverseVisible(function(o) {
+        if (o.isLine || o.isPoints || o.isSprite) {
+            hidden.push(o);
+            return;
+        }
+        if (!o.isMesh || !o.material) return;
+        const mat0 = Array.isArray(o.material) ? o.material[0] : o.material;
+        if (!mat0) return;
+        if (mat0.isMeshBasicMaterial) { hidden.push(o); return; }
+        if (o.userData && o.userData.isRoomMirror) { hidden.push(o); return; }
+        if (mat0.userData && mat0.userData.isHdrMirror && mat0.userData.hdrMirrorKind !== 'glass') {
+            hidden.push(o);
+        }
+    });
+    hidden.forEach(function(o) { o.visible = false; });
+
+    const prevRT = renderer.getRenderTarget();
+    try {
+        renderer.setRenderTarget(_mirrorRoomRefl.rt);
+        renderer.clear();
+        renderer.render(scene, rc);
+    } finally {
+        renderer.setRenderTarget(prevRT);
+        hidden.forEach(function(o) { o.visible = true; });
+    }
+    _mirrorRoomRefl.map.value = _mirrorRoomRefl.rt.texture;
+    _mirrorRoomRefl.strength.value = 1.0;
+}
+
 // ---- HDR Environment Map (mirrors / glass / metal reflections) ----
 // Stored in window._hdrEnvMap; assigned explicitly to profileMat in buildSlidingDoorCabinet.
 window._hdrEnvMap = null;
@@ -788,6 +926,7 @@ window._createHdrMirrorMaterial = function(opts) {
     map.magFilter = THREE.LinearFilter;
     map.generateMipmaps = false;
 
+    const useRoomRefl = (opts.kind !== 'glass');
     const mat = new THREE.ShaderMaterial({
         uniforms: {
             envMap: { value: map },
@@ -798,24 +937,34 @@ window._createHdrMirrorMaterial = function(opts) {
             scale: { value: (window._hdrScale != null && window._hdrScale > 0) ? window._hdrScale : 1 },
             compress: { value: (window._hdrCompress != null) ? window._hdrCompress : 0.2 },
             tint: { value: tint.clone ? tint.clone() : new THREE.Color(tint) },
-            opacity: { value: opacity }
+            opacity: { value: opacity },
+            roomReflMap: _mirrorRoomRefl.map,
+            roomReflMtx: _mirrorRoomRefl.mtx,
+            roomReflStrength: _mirrorRoomRefl.strength,
+            useRoomRefl: { value: useRoomRefl ? 1.0 : 0.0 }
         },
         vertexShader: [
+            'uniform mat4 roomReflMtx;',
             'varying vec3 vWorldPos;',
             'varying vec3 vNormalW;',
+            'varying vec4 vRoomReflUv;',
             'void main(){',
             '  vec4 wp = modelMatrix * vec4(position, 1.0);',
             '  vWorldPos = wp.xyz;',
             '  vNormalW = normalize(mat3(modelMatrix) * normal);',
+            '  vRoomReflUv = roomReflMtx * wp;',
             '  gl_Position = projectionMatrix * viewMatrix * wp;',
             '}'
         ].join('\n'),
         fragmentShader: [
             'uniform sampler2D envMap;',
+            'uniform sampler2D roomReflMap;',
             'uniform float intensity, exposure, offsetU, offsetV, scale, compress, opacity;',
+            'uniform float roomReflStrength, useRoomRefl;',
             'uniform vec3 tint;',
             'varying vec3 vWorldPos;',
             'varying vec3 vNormalW;',
+            'varying vec4 vRoomReflUv;',
             'const float PI = 3.14159265359;',
             'vec2 equirectUv(vec3 dir){',
             '  dir = normalize(dir);',
@@ -826,16 +975,28 @@ window._createHdrMirrorMaterial = function(opts) {
             '  vec2 c = (uv - 0.5) / sc + 0.5;',
             '  return vec2(fract(c.x + offsetU), clamp(c.y + offsetV, 0.0, 1.0));',
             '}',
-            'void main(){',
+            'vec3 hdriSample(){',
             '  vec3 n = normalize(vNormalW);',
             '  vec3 v = normalize(cameraPosition - vWorldPos);',
             '  vec3 r = reflect(-v, n);',
-            '  vec3 col = texture2D(envMap, equirectUv(r)).rgb * exposure;',
-            '  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));',
+            '  vec3 c = texture2D(envMap, equirectUv(r)).rgb * exposure;',
+            '  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));',
             '  float k = max(compress, 0.0);',
             '  float mapped = lum * (1.0 + lum * 0.08 * k) / (1.0 + lum * k);',
-            '  col *= (lum > 1e-5) ? (mapped / lum) : 1.0;',
-            '  col *= tint * intensity;',
+            '  c *= (lum > 1e-5) ? (mapped / lum) : 1.0;',
+            '  return c * tint * intensity;',
+            '}',
+            'void main(){',
+            '  vec3 col;',
+            '  bool usedRoom = false;',
+            '  if (useRoomRefl > 0.5 && roomReflStrength > 0.0 && vRoomReflUv.w > 1e-4) {',
+            '    vec2 ruv = vRoomReflUv.xy / vRoomReflUv.w;',
+            '    if (ruv.x >= 0.0 && ruv.x <= 1.0 && ruv.y >= 0.0 && ruv.y <= 1.0) {',
+            '      col = texture2D(roomReflMap, ruv).rgb * tint;',
+            '      usedRoom = true;',
+            '    }',
+            '  }',
+            '  if (!usedRoom) col = hdriSample();',
             '  gl_FragColor = vec4(col, opacity);',
             '}'
         ].join('\n'),
@@ -845,6 +1006,7 @@ window._createHdrMirrorMaterial = function(opts) {
     });
     mat.userData.isHdrMirror = true;
     mat.userData.hdrMirrorKind = opts.kind || 'mirror';
+    mat.userData.usesRoomRefl = useRoomRefl;
     return mat;
 };
 
@@ -6310,6 +6472,7 @@ function buildCabinet() {
     }
 
     while(cabinetGroup.children.length > 0) cabinetGroup.remove(cabinetGroup.children[0]);
+    if (typeof window._clearRoomMirrorMeshes === 'function') window._clearRoomMirrorMeshes();
     window._shadowFlagsDirty = true;
     hitBoxes = [];
     wingHitBoxes = [];
@@ -7992,12 +8155,12 @@ function _doorLeafMirror(door, kind, leaf) {
 window._doorLeafMirror = _doorLeafMirror;
 
 function _mirrorMaterial() {
-    const intensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 2.8;
-    const rough = window._hdrIsRadiance
-        ? ((window._hdrMirrorRoughness != null) ? window._hdrMirrorRoughness : 0.035)
-        : 0.0;
+    const intensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.16;
+    if (typeof window._createHdrMirrorMaterial === 'function') {
+        return window._createHdrMirrorMaterial({ intensity: intensity, kind: 'mirror' });
+    }
     const m = new THREE.MeshStandardMaterial({
-        color: 0x888888, metalness: 1.0, roughness: rough,
+        color: 0xffffff, metalness: 1.0, roughness: 0.0,
         envMapIntensity: intensity, side: THREE.FrontSide
     });
     const map = (typeof window._hdrReflectionMap === 'function')
@@ -10458,6 +10621,7 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
                     : (-bodyD / 2 + colBackT + 0.2);
                 const sheet = new THREE.Mesh(new THREE.BoxGeometry(mW, mH, 0.4), _mirrorMaterial());
                 sheet.position.set(colCenterX, col.deskHeight + col.deskClearance / 2, backFaceZ);
+                if (typeof window._registerRoomMirrorMesh === 'function') window._registerRoomMirrorMesh(sheet);
                 _buildGroup.add(sheet);
                 _ppRegisterMesh(sheet, `desk_mirror_c${c}`);
             }
@@ -11112,6 +11276,9 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                     const _subCreateDoorPanel = (w, h, cx, cy, z, mat, uvTotalW, uvIsLeft, cncHinge) => {
                         const mesh = createBoard(w, h, t, cx, cy, z, mat);
                         if (cncHinge) mesh.userData.cncHinge = cncHinge;
+                        if (doorStyle === 'glass_mirror' && typeof window._registerRoomMirrorMesh === 'function') {
+                            window._registerRoomMirrorMesh(mesh);
+                        }
                         if (!isBP && mesh.material && mesh.material.map) {
                             const uv = mesh.geometry.attributes.uv;
                             const pos = mesh.geometry.attributes.position;
@@ -12102,6 +12269,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         mirrorMesh.add(typeof window._boardEdgeLines === 'function'
                             ? window._boardEdgeLines(mirrorGeo, edgeMat)
                             : new THREE.LineSegments(new THREE.EdgesGeometry(mirrorGeo), edgeMat));
+                        if (typeof window._registerRoomMirrorMesh === 'function') window._registerRoomMirrorMesh(mirrorMesh);
                         doorGroup.add(mirrorMesh);
                         _ppRegisterMesh(mirrorMesh, partIdSuffix);
                         _registerDoorMesh(doorGroup);
@@ -12184,6 +12352,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         if (mirrorOut) {
                             const sheet = new THREE.Mesh(new THREE.BoxGeometry(w, dH, 0.4), _mirrorMaterial());
                             sheet.position.set(doorLocalX, 0, t / 2 + 0.2);
+                            if (typeof window._registerRoomMirrorMesh === 'function') window._registerRoomMirrorMesh(sheet);
                             doorGroup.add(sheet);
                         }
                         if (mirrorIn) {
@@ -12192,6 +12361,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             if (mw > 4 && mh > 4) {
                                 const sheet = new THREE.Mesh(new THREE.BoxGeometry(mw, mh, 0.4), _mirrorMaterial());
                                 sheet.position.set(doorLocalX, 0, -t / 2 - 0.2);
+                                if (typeof window._registerRoomMirrorMesh === 'function') window._registerRoomMirrorMesh(sheet);
                                 doorGroup.add(sheet);
                             }
                         }

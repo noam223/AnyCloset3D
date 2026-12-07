@@ -263,7 +263,10 @@ function buildSlidingDoorCabinet(targetGroup) {
             const doorTint = (sd.doorGlassTints && sd.doorGlassTints[i]) || null;
             _applyGlassTint(thisDoorMat, wing, _ledLitUV(litBoxes, dx - panelW / 2, dx + panelW / 2, dy - panelH / 2, dy + panelH / 2), doorTint);
         }
-        addBoxTo(doorsGroup, panelW, panelH, doorT, dx, dy, dz, thisDoorMat);
+        const panelMesh = addBoxTo(doorsGroup, panelW, panelH, doorT, dx, dy, dz, thisDoorMat);
+        if ((panelType === 'mirror' || panelType === 'mirror_dark') && typeof window._registerRoomMirrorMesh === 'function') {
+            window._registerRoomMirrorMesh(panelMesh);
+        }
 
         const frameDz = dz + doorT / 2 + 0.15;
         addBoxTo(doorsGroup, doorW, fT, fT, dx, plinthH + doorH - fT / 2, frameDz, profileMat); // top
