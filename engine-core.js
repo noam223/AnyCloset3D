@@ -600,8 +600,8 @@ function _syncRoomOutsideOpenings(cam) {
  */
 function _syncRoomBackdrop(cam) {
     const rg = window._roomGroup;
-    // Mirror planar pass renders from behind the doors — always keep the room on.
-    if (window._mirrorRoomPass) {
+    // Reflection RTs use off-axis cameras; never let their view-dir hide the room.
+    if (window._mirrorRoomPass || window._floorReflPass) {
         if (rg) rg.visible = true;
         if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
         return;
@@ -728,13 +728,17 @@ function _renderFloorReflection() {
     });
     hidden.forEach(function(o) { o.visible = false; });
     const prevRT = renderer.getRenderTarget();
+    window._floorReflPass = true;
     try {
         renderer.setRenderTarget(_floorRefl.rt);
         renderer.clear();
         renderer.render(scene, rc);
     } finally {
+        window._floorReflPass = false;
         renderer.setRenderTarget(prevRT);
         hidden.forEach(function(o) { o.visible = true; });
+        // Restore editor backdrop from the real camera (floor cam may have toggled it).
+        _syncRoomBackdrop(camera);
     }
     _floorRefl.map.value = _floorRefl.rt.texture;
     _floorRefl.strength.value = window._floorReflectStrength;
@@ -784,10 +788,12 @@ function _pickRoomMirrorMesh() {
 function _renderMirrorRoomReflection() {
     _mirrorRoomRefl.strength.value = 0;
     if (window._mirrorRoomReflectOff || window._aoAutoOff) return;
-    if (!window._roomVisible || !window._roomGroup || !window._roomGroup.visible) return;
+    // Use the user toggle, not rg.visible — floor refl can leave the group hidden.
+    if (!window._roomVisible || !window._roomGroup) return;
     if (window._isIPhoneDevice) return; // keep HDRI on iPhone — extra pass is too heavy
     const mirror = _pickRoomMirrorMesh();
     if (!mirror) return;
+    window._roomGroup.visible = true;
 
     mirror.updateWorldMatrix(true, false);
     camera.updateMatrixWorld();
