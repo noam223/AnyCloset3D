@@ -808,6 +808,8 @@ function _ensureRoomGeometryForMirror() {
     return window._roomGroup.children.length > 0;
 }
 
+const _mrClipPlane = new THREE.Plane();
+
 function _renderMirrorRoomReflection() {
     _mirrorRoomRefl.strength.value = 0;
     if (window._mirrorRoomReflectOff || window._aoAutoOff) return;
@@ -816,6 +818,8 @@ function _renderMirrorRoomReflection() {
     if (!_ensureRoomGeometryForMirror()) return;
     const mirror = _pickRoomMirrorMesh();
     if (!mirror) return;
+
+    const roomWasVisible = window._roomGroup.visible;
     window._roomGroup.visible = true;
 
     mirror.updateWorldMatrix(true, false);
@@ -832,9 +836,13 @@ function _renderMirrorRoomReflection() {
     _mrTmp.copy(camera.position).sub(_mrP);
     if (_mrN.dot(_mrTmp) < 0) _mrN.negate();
     // Camera behind the plane → nothing useful to reflect
-    if (_mrN.dot(_mrTmp) < 0.5) return;
+    if (_mrN.dot(_mrTmp) < 0.5) {
+        window._roomGroup.visible = roomWasVisible;
+        return;
+    }
 
     _syncRoomBackdrop(camera);
+    window._roomGroup.visible = true;
 
     renderer.getDrawingBufferSize(_frSize);
     const div = window._isIPhoneDevice ? 4 : 2;
@@ -862,21 +870,16 @@ function _renderMirrorRoomReflection() {
         out.copy(v).addScaledVector(_mrN, -2 * d);
     }
     const e = camera.matrixWorld.elements;
-    _mrTarget.set(e[0], e[1], e[2]); // x axis
-    _mrUp.set(e[4], e[5], e[6]);     // y axis
-    _mrPos.set(e[8], e[9], e[10]);    // z axis (temp)
-    reflectDir(_mrTarget, _mrTarget); _mrTarget.negate();
-    reflectDir(_mrUp, _mrUp);
-    reflectDir(_mrPos, _mrPos);
-    const zAxisX = _mrPos.x, zAxisY = _mrPos.y, zAxisZ = _mrPos.z;
+    const xAxis = new THREE.Vector3(e[0], e[1], e[2]);
+    const yAxis = new THREE.Vector3(e[4], e[5], e[6]);
+    const zAxis = new THREE.Vector3(e[8], e[9], e[10]);
+    reflectDir(xAxis, xAxis); xAxis.negate();
+    reflectDir(yAxis, yAxis);
+    reflectDir(zAxis, zAxis);
     reflectPoint(_mrPos, camera.position);
 
     rc.matrixAutoUpdate = false;
-    rc.matrix.makeBasis(
-        _mrTarget,
-        _mrUp,
-        _mrTmp.set(zAxisX, zAxisY, zAxisZ)
-    );
+    rc.matrix.makeBasis(xAxis, yAxis, zAxis);
     rc.matrix.setPosition(_mrPos);
     rc.matrixWorld.copy(rc.matrix);
     rc.matrixWorldInverse.copy(rc.matrixWorld).invert();
@@ -887,8 +890,6 @@ function _renderMirrorRoomReflection() {
 
     // Hide wardrobe + UI so the reflected camera (behind the doors) can see the room
     const hidden = [];
-    const sideRestore = [];
-    const openingRestore = [];
     function hideObj(o) {
         if (!o || !o.visible) return;
         o.visible = false;
@@ -922,55 +923,37 @@ function _renderMirrorRoomReflection() {
             hideObj(c);
         }
     }
-    // Walls are FrontSide (inward) so the main camera can walk through them.
-    // In the mirror RT we need those walls visible from outside → DoubleSide for the pass.
+    // Hide room meshes behind the mirror (back wall etc.) — otherwise they fill the RT as a flat wall.
     window._roomGroup.traverse(function(o) {
-        if (!o.isMesh || !o.material) return;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (let mi = 0; mi < mats.length; mi++) {
-            const mat = mats[mi];
-            if (!mat || mat.side == null) continue;
-            if (mat.side === THREE.FrontSide) {
-                sideRestore.push({ mat: mat, side: mat.side });
-                mat.side = THREE.DoubleSide;
-                mat.needsUpdate = true;
-            }
-        }
-        if (!o.visible) {
-            openingRestore.push(o);
-            o.visible = true;
-        }
-    });
-    // Openings hidden by _syncRoomOutsideOpenings for the main camera
-    [window._roomWindowMeshes, window._roomDoorMeshes].forEach(function(arr) {
-        if (!arr) return;
-        for (let i = 0; i < arr.length; i++) {
-            const g = arr[i];
-            if (!g || g.visible) continue;
-            openingRestore.push(g);
-            g.visible = true;
-        }
+        if (!o.isMesh || !o.visible) return;
+        o.getWorldPosition(_mrTmp);
+        if (_mrN.dot(_mrTmp.sub(_mrP)) < -1) hideObj(o);
     });
     window._roomGroup.visible = true;
 
+    // Clip anything still behind the mirror plane (N faces the real camera / room side).
+    _mrClipPlane.setFromNormalAndCoplanarPoint(_mrN, _mrP);
     const prevRT = renderer.getRenderTarget();
+    const prevClip = renderer.clippingPlanes;
+    const prevLocalClip = renderer.localClippingEnabled;
     window._mirrorRoomPass = true;
     try {
+        renderer.clippingPlanes = [_mrClipPlane];
+        renderer.localClippingEnabled = true;
         renderer.setRenderTarget(_mirrorRoomRefl.rt);
         renderer.clear();
         renderer.render(scene, rc);
     } finally {
         window._mirrorRoomPass = false;
+        renderer.clippingPlanes = prevClip;
+        renderer.localClippingEnabled = prevLocalClip;
         renderer.setRenderTarget(prevRT);
         hidden.forEach(function(o) { o.visible = true; });
-        sideRestore.forEach(function(e) {
-            e.mat.side = e.side;
-            e.mat.needsUpdate = true;
-        });
-        openingRestore.forEach(function(o) { o.visible = false; });
-        // Restore main-view room visibility (hidden when toggle is off)
         if (!window._roomVisible && window._roomGroup) window._roomGroup.visible = false;
-        else _syncRoomBackdrop(camera);
+        else {
+            window._roomGroup.visible = roomWasVisible;
+            _syncRoomBackdrop(camera);
+        }
     }
     _mirrorRoomRefl.map.value = _mirrorRoomRefl.rt.texture;
     _mirrorRoomRefl.strength.value = 1.0;
