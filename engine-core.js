@@ -740,29 +740,148 @@ window._hdrPmremGen = null;
 window._hdrSource = 'images/hotel_room_4k.hdr';
 window._hdrRotation = 0.17;    // horizontal position vs mirror (0..1 wraps)
 window._hdrOffsetV = -0.08;    // vertical position vs mirror (-0.45..0.45)
-window._hdrScale = 0.20;       // user-tuned zoom out
+window._hdrScale = 0.50;       // 1 = native; lower = wider (softer). ~0.5 keeps detail
 window._hdrIsRadiance = false; // true when source is .hdr (linear), false for sRGB jpg
-window._hdrExposure = 2.80;
-window._hdrCompress = 0.39;    // 0 = no highlight crush, 1 = strong Reinhard
-window._hdrGamma = 0.94;       // midtone curve in bake (<1 lifts shadows a bit)
-window._hdrMirrorRoughness = 0.0; // sharp mirrors like the old equirect path
+window._hdrExposure = 1.55;
+window._hdrCompress = 0.20;    // 0 = no highlight crush, 1 = strong Reinhard
+window._hdrGamma = 1.0;        // kept for PMREM bake only; mirrors sample raw HDR
+window._hdrMirrorRoughness = 0.0;
 window._hdrIntensity = {
     profile: 1.1,
-    mirror: 1.57,
+    mirror: 1.15,
     glass: 0.35
 };
 window._HDR_SETTINGS_KEY = 'anycloset_hdr_settings';
 window._HDR_SETTINGS_POST = 'http://127.0.0.1:8766/';
 
-/** Mirrors use sharp equirect DataTexture (like the old path). PMREM is soft on large doors. */
+/** Profiles / wood: baked equirect or PMREM. Mirrors use _createHdrMirrorMaterial (raw sample). */
 window._hdrReflectionMap = function() {
-    return window._hdrEnvMapSharp || window._hdrEnvMap || null;
+    return window._hdrEnvMapSharp || window._hdrEnvMap || window._hdrRawTexture || null;
 };
 
-/** Copy bake RT → Uint8 DataTexture (tonemap already in bake). Uint8 equirect is what the old sharp path used. */
+/**
+ * Sharp mirror/glass: sample the RAW HDR equirect by reflection ray.
+ * No PMREM / no Uint8 bake — that path crushed colors and softened detail.
+ */
+window._createHdrMirrorMaterial = function(opts) {
+    opts = opts || {};
+    const map = window._hdrRawTexture || window._hdrEnvMapSharp || window._hdrEnvMap || null;
+    const intensity = (opts.intensity != null)
+        ? opts.intensity
+        : ((window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.15);
+    const tint = (opts.tint != null) ? opts.tint : new THREE.Color(0xffffff);
+    const opacity = (opts.opacity != null) ? opts.opacity : 1.0;
+    const transparent = !!opts.transparent || opacity < 0.999;
+
+    if (!map) {
+        return new THREE.MeshStandardMaterial({
+            color: tint, metalness: 1, roughness: 0,
+            envMapIntensity: intensity, transparent: transparent, opacity: opacity,
+            side: opts.side != null ? opts.side : THREE.FrontSide,
+            depthWrite: opacity >= 0.999
+        });
+    }
+
+    if (map.wrapS !== THREE.RepeatWrapping) map.wrapS = THREE.RepeatWrapping;
+    if (map.wrapT !== THREE.ClampToEdgeWrapping) map.wrapT = THREE.ClampToEdgeWrapping;
+    map.minFilter = THREE.LinearFilter;
+    map.magFilter = THREE.LinearFilter;
+    map.generateMipmaps = false;
+
+    const mat = new THREE.ShaderMaterial({
+        uniforms: {
+            envMap: { value: map },
+            intensity: { value: intensity },
+            exposure: { value: (window._hdrExposure != null) ? window._hdrExposure : 1.55 },
+            offsetU: { value: window._hdrRotation || 0 },
+            offsetV: { value: (window._hdrOffsetV != null) ? window._hdrOffsetV : 0 },
+            scale: { value: (window._hdrScale != null && window._hdrScale > 0) ? window._hdrScale : 1 },
+            compress: { value: (window._hdrCompress != null) ? window._hdrCompress : 0.2 },
+            tint: { value: tint.clone ? tint.clone() : new THREE.Color(tint) },
+            opacity: { value: opacity }
+        },
+        vertexShader: [
+            'varying vec3 vWorldPos;',
+            'varying vec3 vNormalW;',
+            'void main(){',
+            '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+            '  vWorldPos = wp.xyz;',
+            '  vNormalW = normalize(mat3(modelMatrix) * normal);',
+            '  gl_Position = projectionMatrix * viewMatrix * wp;',
+            '}'
+        ].join('\n'),
+        fragmentShader: [
+            'uniform sampler2D envMap;',
+            'uniform float intensity, exposure, offsetU, offsetV, scale, compress, opacity;',
+            'uniform vec3 tint;',
+            'varying vec3 vWorldPos;',
+            'varying vec3 vNormalW;',
+            'const float PI = 3.14159265359;',
+            'vec2 equirectUv(vec3 dir){',
+            '  dir = normalize(dir);',
+            '  float phi = atan(dir.z, dir.x);',
+            '  float theta = asin(clamp(dir.y, -1.0, 1.0));',
+            '  vec2 uv = vec2(phi / (2.0 * PI) + 0.5, theta / PI + 0.5);',
+            '  float sc = max(scale, 0.05);',
+            '  vec2 c = (uv - 0.5) / sc + 0.5;',
+            '  return vec2(fract(c.x + offsetU), clamp(c.y + offsetV, 0.0, 1.0));',
+            '}',
+            'void main(){',
+            '  vec3 n = normalize(vNormalW);',
+            '  vec3 v = normalize(cameraPosition - vWorldPos);',
+            '  vec3 r = reflect(-v, n);',
+            '  vec3 col = texture2D(envMap, equirectUv(r)).rgb * exposure;',
+            '  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));',
+            '  float k = max(compress, 0.0);',
+            '  float mapped = lum * (1.0 + lum * 0.08 * k) / (1.0 + lum * k);',
+            '  col *= (lum > 1e-5) ? (mapped / lum) : 1.0;',
+            '  col *= tint * intensity;',
+            '  gl_FragColor = vec4(col, opacity);',
+            '}'
+        ].join('\n'),
+        transparent: transparent,
+        depthWrite: opacity >= 0.999,
+        side: opts.side != null ? opts.side : THREE.FrontSide
+    });
+    mat.userData.isHdrMirror = true;
+    mat.userData.hdrMirrorKind = opts.kind || 'mirror';
+    return mat;
+};
+
+/** Push current HDR slider values into live mirror/glass shader materials (no rebake). */
+window._syncHdrMirrorMaterials = function() {
+    if (!scene) return;
+    const exp = (window._hdrExposure != null) ? window._hdrExposure : 1.55;
+    const rot = window._hdrRotation || 0;
+    const offV = (window._hdrOffsetV != null) ? window._hdrOffsetV : 0;
+    const scale = (window._hdrScale != null && window._hdrScale > 0) ? window._hdrScale : 1;
+    const compress = (window._hdrCompress != null) ? window._hdrCompress : 0.2;
+    const mirrorI = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.15;
+    const glassI = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.35;
+    const map = window._hdrRawTexture || window._hdrEnvMapSharp || null;
+
+    scene.traverse(function(o) {
+        if (!o.isMesh || !o.material) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (let i = 0; i < mats.length; i++) {
+            const m = mats[i];
+            if (!m || !m.userData || !m.userData.isHdrMirror || !m.uniforms) continue;
+            if (map) m.uniforms.envMap.value = map;
+            m.uniforms.exposure.value = exp;
+            m.uniforms.offsetU.value = rot;
+            m.uniforms.offsetV.value = offV;
+            m.uniforms.scale.value = scale;
+            m.uniforms.compress.value = compress;
+            const kind = m.userData.hdrMirrorKind || 'mirror';
+            m.uniforms.intensity.value = (kind === 'glass') ? glassI : mirrorI;
+            if (kind === 'mirror_dark') m.uniforms.intensity.value = mirrorI * 0.95;
+        }
+    });
+};
+
+/** Copy bake RT → Uint8 DataTexture for PMREM / profiles. LinearEncoding (no double sRGB). */
 window._hdrRtToDataTexture = function(rt) {
     const w = rt.width, h = rt.height;
-    // Re-blit HalfFloat bake into an 8-bit target — readback is reliable and cube-convert works
     const rt8 = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.UnsignedByteType,
         format: THREE.RGBAFormat,
@@ -774,8 +893,6 @@ window._hdrRtToDataTexture = function(rt) {
     });
     const scene2 = new THREE.Scene();
     const cam2 = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    const mat2 = new THREE.MeshBasicMaterial({ map: rt.texture });
-    // MeshBasicMaterial + HDR HalfFloat can blow out; clamp in a tiny shader
     const matClamp = new THREE.ShaderMaterial({
         uniforms: { map: { value: rt.texture } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position,1.0); }',
@@ -785,7 +902,7 @@ window._hdrRtToDataTexture = function(rt) {
     renderer.setRenderTarget(rt8);
     renderer.render(scene2, cam2);
     renderer.setRenderTarget(null);
-    matClamp.dispose(); mat2.dispose();
+    matClamp.dispose();
 
     const pixels = new Uint8Array(w * h * 4);
     renderer.readRenderTargetPixels(rt8, 0, 0, w, h, pixels);
@@ -798,7 +915,7 @@ window._hdrRtToDataTexture = function(rt) {
 
     const tex = new THREE.DataTexture(flipped, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
     tex.mapping = THREE.EquirectangularReflectionMapping;
-    tex.encoding = THREE.sRGBEncoding;
+    tex.encoding = THREE.LinearEncoding;
     tex.minFilter = THREE.LinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = false;
@@ -909,10 +1026,12 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
                 vec2 centered = (vUv - 0.5) / scale + 0.5;
                 vec2 uv = vec2(fract(centered.x + offsetU), clamp(centered.y + offsetV, 0.0, 1.0));
                 vec3 c = texture2D(map, uv).rgb * exposure;
-                float peak = max(c.r, max(c.g, c.b));
+                // Luminance Reinhard — preserve hue (old peak-based crush shifted colors)
+                float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
                 float k = max(compress, 0.0);
-                c *= (1.0 + peak * 0.08 * k) / (1.0 + peak * k);
-                c = pow(max(c, vec3(0.0)), vec3(gamma));
+                float mapped = lum * (1.0 + lum * 0.08 * k) / (1.0 + lum * k);
+                c *= (lum > 1e-5) ? (mapped / lum) : 1.0;
+                if (abs(gamma - 1.0) > 0.001) c = pow(max(c, vec3(0.0)), vec3(gamma));
                 gl_FragColor = vec4(c, 1.0);
             }`
     });
@@ -979,6 +1098,7 @@ window._rebuildHdrEnvMap = function() {
         window._hdrEnvMap = sharp;
     }
 
+    if (typeof window._syncHdrMirrorMaterials === 'function') window._syncHdrMirrorMaterials();
     if (typeof window._polishAllTexturedMaterials === 'function') window._polishAllTexturedMaterials();
     if (typeof buildCabinet === 'function') buildCabinet();
 };
@@ -1126,9 +1246,9 @@ window._saveHdrSettings = async function() {
         });
 
         const defaults = {
-            exposure: 2.80, scale: 0.20, rotation: 0.17, offsetV: -0.08,
-            compress: 0.39, gamma: 0.94,
-            mirror: 1.57, glass: 0.35, profile: 1.1, mirrorRoughness: 0,
+            exposure: 1.55, scale: 0.50, rotation: 0.17, offsetV: -0.08,
+            compress: 0.20, gamma: 1.0,
+            mirror: 1.15, glass: 0.35, profile: 1.1, mirrorRoughness: 0,
             source: 'images/hotel_room_4k.hdr'
         };
 
@@ -1141,13 +1261,15 @@ window._saveHdrSettings = async function() {
                 const patch = {};
                 patch[key] = val;
                 window._applyHdrSettings(patch, { skipRebuild: true });
-                // intensity-only / roughness can wait for cabinet rebuild; bake params need env rebuild
-                if (key === 'mirror' || key === 'glass' || key === 'profile' || key === 'mirrorRoughness') {
+                // Mirrors sample raw HDR in a shader — update uniforms instantly (no bake)
+                if (typeof window._syncHdrMirrorMaterials === 'function') window._syncHdrMirrorMaterials();
+                // Profiles / wood still use baked PMREM — debounce that rebuild
+                if (key === 'profile' || key === 'mirrorRoughness') {
                     if (typeof buildCabinet === 'function') {
                         if (window._hdrMatTimer) clearTimeout(window._hdrMatTimer);
                         window._hdrMatTimer = setTimeout(function() { buildCabinet(); }, 80);
                     }
-                } else {
+                } else if (key !== 'mirror' && key !== 'glass') {
                     window._scheduleHdrRebuild();
                 }
             });
@@ -10956,12 +11078,12 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                     const hs = _hasIntegralPull() ? 'none' : (doorHandleStyle || _handleStyle);
                     const _subDoorMat = () => {
                         if (doorStyle === 'glass_mirror') {
-                            const _mirrorIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 2.8;
+                            const _mirrorIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.15;
+                            if (typeof window._createHdrMirrorMaterial === 'function') {
+                                return window._createHdrMirrorMaterial({ intensity: _mirrorIntensity, kind: 'mirror' });
+                            }
                             const mirrorMat = new THREE.MeshStandardMaterial({
-                                color: 0x888888, metalness: 1.0,
-                                roughness: window._hdrIsRadiance
-                                    ? ((window._hdrMirrorRoughness != null) ? window._hdrMirrorRoughness : 0.035)
-                                    : 0.0,
+                                color: 0xffffff, metalness: 1.0, roughness: 0.0,
                                 envMapIntensity: _mirrorIntensity, side: THREE.FrontSide
                             });
                             const _mirrorMap = (typeof window._hdrReflectionMap === 'function')
@@ -11948,20 +12070,23 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
 
                     // --- Mirror door: solid reflective panel, no handle, no frame ---
                     if (style === 'glass_mirror') {
-                        const _mirrorIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 2.8;
-                        const mirrorMat = new THREE.MeshStandardMaterial({
-                            color: 0x888888,
-                            metalness: 1.0,
-                            roughness: window._hdrIsRadiance
-                                ? ((window._hdrMirrorRoughness != null) ? window._hdrMirrorRoughness : 0.035)
-                                : 0.0,
-                            envMapIntensity: _mirrorIntensity,
-                            side: THREE.FrontSide
-                        });
-                        const _mirrorMap = (typeof window._hdrReflectionMap === 'function')
-                            ? window._hdrReflectionMap()
-                            : (window._hdrEnvMapSharp || window._hdrEnvMap);
-                        if (_mirrorMap) { mirrorMat.envMap = _mirrorMap; mirrorMat.needsUpdate = true; }
+                        const _mirrorIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.15;
+                        let mirrorMat;
+                        if (typeof window._createHdrMirrorMaterial === 'function') {
+                            mirrorMat = window._createHdrMirrorMaterial({ intensity: _mirrorIntensity, kind: 'mirror' });
+                        } else {
+                            mirrorMat = new THREE.MeshStandardMaterial({
+                                color: 0xffffff,
+                                metalness: 1.0,
+                                roughness: 0.0,
+                                envMapIntensity: _mirrorIntensity,
+                                side: THREE.FrontSide
+                            });
+                            const _mirrorMap = (typeof window._hdrReflectionMap === 'function')
+                                ? window._hdrReflectionMap()
+                                : (window._hdrEnvMapSharp || window._hdrEnvMap);
+                            if (_mirrorMap) { mirrorMat.envMap = _mirrorMap; mirrorMat.needsUpdate = true; }
+                        }
                         const mirrorGeo = (typeof window._beveledBoxGeometry === 'function')
                             ? window._beveledBoxGeometry(w, dH, t) : new THREE.BoxGeometry(w, dH, t);
                         const mirrorMesh = new THREE.Mesh(mirrorGeo, mirrorMat);
@@ -12148,24 +12273,35 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             const glassH = dH - fw * 2;
                             if (glassW > 0 && glassH > 0) {
                                 const glassGeo = new THREE.PlaneGeometry(glassW, glassH);
-                                const _gIntCore = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.25;
-                                const glassMat = new THREE.MeshStandardMaterial({
-                                    color: 0xc8e6ff,
-                                    transparent: true,
-                                    opacity: 0.25,
-                                    roughness: 0.0,
-                                    metalness: 0.2,
-                                    side: THREE.DoubleSide,
-                                    depthWrite: false,
-                                    envMapIntensity: _gIntCore
-                                });
-                                const _gMapCore = (typeof window._hdrReflectionMap === 'function')
-                                    ? window._hdrReflectionMap()
-                                    : window._hdrEnvMap;
-                                if (_gMapCore) { glassMat.envMap = _gMapCore; glassMat.needsUpdate = true; }
+                                const _gIntCore = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.35;
+                                let glassMat;
+                                if (typeof window._createHdrMirrorMaterial === 'function') {
+                                    glassMat = window._createHdrMirrorMaterial({
+                                        intensity: _gIntCore, kind: 'glass',
+                                        tint: new THREE.Color(0xc8e6ff), opacity: 0.25,
+                                        transparent: true, side: THREE.DoubleSide
+                                    });
+                                } else {
+                                    glassMat = new THREE.MeshStandardMaterial({
+                                        color: 0xc8e6ff,
+                                        transparent: true,
+                                        opacity: 0.25,
+                                        roughness: 0.0,
+                                        metalness: 0.2,
+                                        side: THREE.DoubleSide,
+                                        depthWrite: false,
+                                        envMapIntensity: _gIntCore
+                                    });
+                                    const _gMapCore = (typeof window._hdrReflectionMap === 'function')
+                                        ? window._hdrReflectionMap()
+                                        : window._hdrEnvMap;
+                                    if (_gMapCore) { glassMat.envMap = _gMapCore; glassMat.needsUpdate = true; }
+                                }
                                 const glassCX = pivotX + doorLocalX;
-                                _applyGlassTint(glassMat, state, _ledLitUV(_ledLitBoxes,
-                                    glassCX - glassW / 2, glassCX + glassW / 2, dY - glassH / 2, dY + glassH / 2));
+                                if (!glassMat.userData || !glassMat.userData.isHdrMirror) {
+                                    _applyGlassTint(glassMat, state, _ledLitUV(_ledLitBoxes,
+                                        glassCX - glassW / 2, glassCX + glassW / 2, dY - glassH / 2, dY + glassH / 2));
+                                }
                                 const glassMesh = new THREE.Mesh(glassGeo, glassMat);
                                 glassMesh.position.set(doorLocalX, 0, fz);
                                 doorGroup.add(glassMesh);

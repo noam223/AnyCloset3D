@@ -1,14 +1,14 @@
 {
-  "exposure": 2.8,
-  "scale": 0.2,
+  "exposure": 1.55,
+  "scale": 0.5,
   "rotation": 0.17,
   "offsetV": -0.08,
-  "compress": 0.39,
-  "gamma": 0.94,
+  "compress": 0.2,
+  "gamma": 1,
   "mirrorRoughness": 0,
   "profile": 1.1,
-  "mirror": 1.57,
+  "mirror": 1.15,
   "glass": 0.35,
   "source": "images/hotel_room_4k.hdr",
-  "_savedAt": "2026-12-07T15:04:00"
+  "_savedAt": "2026-12-07T20:05:00"
 }

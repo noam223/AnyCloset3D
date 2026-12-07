@@ -101,7 +101,14 @@ function buildSlidingDoorCabinet(targetGroup) {
     const _makeDoorMat = (panelType, doorIdx) => {
         if (isBP) return new THREE.MeshBasicMaterial({ color: 0xdddddd });
         if (panelType === 'glass') {
-            const intensity = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 1.2;
+            const intensity = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.35;
+            if (typeof window._createHdrMirrorMaterial === 'function') {
+                return window._createHdrMirrorMaterial({
+                    intensity: intensity, kind: 'glass',
+                    tint: new THREE.Color(0xc8e6ff), opacity: 0.35,
+                    transparent: true, side: THREE.DoubleSide
+                });
+            }
             const mat = new THREE.MeshStandardMaterial({
                 color: 0x88ccee, transparent: true, opacity: 0.35,
                 metalness: 0.2, roughness: 0.0, side: THREE.DoubleSide,
@@ -113,12 +120,12 @@ function buildSlidingDoorCabinet(targetGroup) {
             if (glassMap) { mat.envMap = glassMap; mat.needsUpdate = true; }
             return mat;
         } else if (panelType === 'mirror') {
-            const intensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 2.8;
+            const intensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.15;
+            if (typeof window._createHdrMirrorMaterial === 'function') {
+                return window._createHdrMirrorMaterial({ intensity: intensity, kind: 'mirror' });
+            }
             const mat = new THREE.MeshStandardMaterial({
-                color: 0x888888, metalness: 1.0,
-                roughness: window._hdrIsRadiance
-                    ? ((window._hdrMirrorRoughness != null) ? window._hdrMirrorRoughness : 0.035)
-                    : 0.0,
+                color: 0xffffff, metalness: 1.0, roughness: 0.0,
                 envMapIntensity: intensity
             });
             const mirrorMap = (typeof window._hdrReflectionMap === 'function')
@@ -127,16 +134,18 @@ function buildSlidingDoorCabinet(targetGroup) {
             if (mirrorMap) { mat.envMap = mirrorMap; mat.needsUpdate = true; }
             return mat;
         } else if (panelType === 'mirror_dark') {
-            // Brown mirror (מראה חומה): 40% of full bronze tint vs regular mirror
-            // Full brown #a67c52 vs regular #888888
-            const darkIntensity = window._hdrIsRadiance
-                ? ((window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror * 0.95 : 0.9)
-                : 2.18;
+            // Brown mirror (מראה חומה)
+            const darkIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null)
+                ? window._hdrIntensity.mirror * 0.95
+                : 1.05;
+            if (typeof window._createHdrMirrorMaterial === 'function') {
+                return window._createHdrMirrorMaterial({
+                    intensity: darkIntensity, kind: 'mirror_dark',
+                    tint: new THREE.Color(0x948372)
+                });
+            }
             const mat = new THREE.MeshStandardMaterial({
-                color: 0x948372, metalness: 1.0,
-                roughness: window._hdrIsRadiance
-                    ? ((window._hdrMirrorRoughness != null) ? Math.min(0.25, window._hdrMirrorRoughness + 0.01) : 0.045)
-                    : 0.032,
+                color: 0x948372, metalness: 1.0, roughness: 0.02,
                 envMapIntensity: darkIntensity
             });
             const mirrorMap = (typeof window._hdrReflectionMap === 'function')
@@ -1171,11 +1180,15 @@ function buildFullCornerUnit(side, wingData) {
                                 // PlaneGeometry(width, height) — after rotateY(PI/2): width→Z, height→Y
                                 const glassGeo = new THREE.PlaneGeometry(glassDepth, glassH2);
                                 glassGeo.rotateY(Math.PI / 2);
-                                const _gInt = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.25;
-                                const glassMat = new THREE.MeshStandardMaterial({ color: 0xc8e6ff, transparent: true, opacity: 0.25, roughness: 0.0, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: _gInt });
-                                const _gMap = (typeof window._hdrReflectionMap === 'function') ? window._hdrReflectionMap() : window._hdrEnvMap;
-                                if (_gMap) { glassMat.envMap = _gMap; glassMat.needsUpdate = true; }
-                                _applyGlassTint(glassMat, wingData, _ledLitUV(fcLitBoxes, 0, 1, midY - glassH2 / 2, midY + glassH2 / 2));
+                                const _gInt = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.35;
+                                const glassMat = (typeof window._createHdrMirrorMaterial === 'function')
+                                    ? window._createHdrMirrorMaterial({ intensity: _gInt, kind: 'glass', tint: new THREE.Color(0xc8e6ff), opacity: 0.25, transparent: true, side: THREE.DoubleSide })
+                                    : new THREE.MeshStandardMaterial({ color: 0xc8e6ff, transparent: true, opacity: 0.25, roughness: 0.0, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: _gInt });
+                                if (!glassMat.userData || !glassMat.userData.isHdrMirror) {
+                                    const _gMap = (typeof window._hdrReflectionMap === 'function') ? window._hdrReflectionMap() : window._hdrEnvMap;
+                                    if (_gMap) { glassMat.envMap = _gMap; glassMat.needsUpdate = true; }
+                                    _applyGlassTint(glassMat, wingData, _ledLitUV(fcLitBoxes, 0, 1, midY - glassH2 / 2, midY + glassH2 / 2));
+                                }
                                 const glassMesh = new THREE.Mesh(glassGeo, glassMat);
                                 glassMesh.position.set(fx, 0, 0);
                                 doorGroup.add(glassMesh);
@@ -1210,11 +1223,15 @@ function buildFullCornerUnit(side, wingData) {
                             const glassH = h - fw * 2;
                             if (glassW > 0 && glassH > 0) {
                                 const glassGeo = new THREE.PlaneGeometry(glassW, glassH);
-                                const _gInt2 = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.25;
-                                const glassMat = new THREE.MeshStandardMaterial({ color: 0xc8e6ff, transparent: true, opacity: 0.25, roughness: 0.0, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: _gInt2 });
-                                const _gMap2 = (typeof window._hdrReflectionMap === 'function') ? window._hdrReflectionMap() : window._hdrEnvMap;
-                                if (_gMap2) { glassMat.envMap = _gMap2; glassMat.needsUpdate = true; }
-                                _applyGlassTint(glassMat, wingData, _ledLitUV(fcLitBoxes, 0, 1, midY - glassH / 2, midY + glassH / 2));
+                                const _gInt2 = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.35;
+                                const glassMat = (typeof window._createHdrMirrorMaterial === 'function')
+                                    ? window._createHdrMirrorMaterial({ intensity: _gInt2, kind: 'glass', tint: new THREE.Color(0xc8e6ff), opacity: 0.25, transparent: true, side: THREE.DoubleSide })
+                                    : new THREE.MeshStandardMaterial({ color: 0xc8e6ff, transparent: true, opacity: 0.25, roughness: 0.0, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: _gInt2 });
+                                if (!glassMat.userData || !glassMat.userData.isHdrMirror) {
+                                    const _gMap2 = (typeof window._hdrReflectionMap === 'function') ? window._hdrReflectionMap() : window._hdrEnvMap;
+                                    if (_gMap2) { glassMat.envMap = _gMap2; glassMat.needsUpdate = true; }
+                                    _applyGlassTint(glassMat, wingData, _ledLitUV(fcLitBoxes, 0, 1, midY - glassH / 2, midY + glassH / 2));
+                                }
                                 const glassMesh = new THREE.Mesh(glassGeo, glassMat);
                                 glassMesh.position.set(0, 0, fz1);
                                 doorGroup.add(glassMesh);
