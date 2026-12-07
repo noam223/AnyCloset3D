@@ -116,7 +116,9 @@ function buildSlidingDoorCabinet(targetGroup) {
             const intensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 2.8;
             const mat = new THREE.MeshStandardMaterial({
                 color: 0x888888, metalness: 1.0,
-                roughness: window._hdrIsRadiance ? 0.035 : 0.0,
+                roughness: window._hdrIsRadiance
+                    ? ((window._hdrMirrorRoughness != null) ? window._hdrMirrorRoughness : 0.035)
+                    : 0.0,
                 envMapIntensity: intensity
             });
             const mirrorMap = (typeof window._hdrReflectionMap === 'function')
@@ -132,7 +134,9 @@ function buildSlidingDoorCabinet(targetGroup) {
                 : 2.18;
             const mat = new THREE.MeshStandardMaterial({
                 color: 0x948372, metalness: 1.0,
-                roughness: window._hdrIsRadiance ? 0.045 : 0.032,
+                roughness: window._hdrIsRadiance
+                    ? ((window._hdrMirrorRoughness != null) ? Math.min(0.25, window._hdrMirrorRoughness + 0.01) : 0.045)
+                    : 0.032,
                 envMapIntensity: darkIntensity
             });
             const mirrorMap = (typeof window._hdrReflectionMap === 'function')
