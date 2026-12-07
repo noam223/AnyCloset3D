@@ -101,7 +101,7 @@ function buildSlidingDoorCabinet(targetGroup) {
     const _makeDoorMat = (panelType, doorIdx) => {
         if (isBP) return new THREE.MeshBasicMaterial({ color: 0xdddddd });
         if (panelType === 'glass') {
-            const intensity = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.35;
+            const intensity = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.56;
             if (typeof window._createHdrMirrorMaterial === 'function') {
                 return window._createHdrMirrorMaterial({
                     intensity: intensity, kind: 'glass',
@@ -120,7 +120,7 @@ function buildSlidingDoorCabinet(targetGroup) {
             if (glassMap) { mat.envMap = glassMap; mat.needsUpdate = true; }
             return mat;
         } else if (panelType === 'mirror') {
-            const intensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.15;
+            const intensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.16;
             if (typeof window._createHdrMirrorMaterial === 'function') {
                 return window._createHdrMirrorMaterial({ intensity: intensity, kind: 'mirror' });
             }

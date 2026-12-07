@@ -738,21 +738,20 @@ window._hdrEnvMap = null;
 window._hdrRawTexture = null;   // raw equirectangular texture kept alive for rotation
 window._hdrPmremGen = null;
 window._hdrSource = 'images/hotel_room_4k.hdr';
-window._hdrRotation = 0.17;    // horizontal position vs mirror (0..1 wraps)
-window._hdrOffsetV = -0.08;    // vertical position vs mirror (-0.45..0.45)
-window._hdrScale = 0.50;       // 1 = native; lower = wider (softer). ~0.5 keeps detail
+window._hdrRotation = 0.22;    // horizontal position vs mirror (0..1 wraps)
+window._hdrOffsetV = 0.01;     // vertical position vs mirror (-0.45..0.45)
+window._hdrScale = 0.29;       // 1 = native; lower = wider
 window._hdrIsRadiance = false; // true when source is .hdr (linear), false for sRGB jpg
-window._hdrExposure = 1.55;
-window._hdrCompress = 0.20;    // 0 = no highlight crush, 1 = strong Reinhard
-window._hdrGamma = 1.0;        // kept for PMREM bake only; mirrors sample raw HDR
+window._hdrExposure = 1.11;
+window._hdrCompress = 0.25;    // 0 = no highlight crush, 1 = strong Reinhard
+window._hdrGamma = 0.94;       // PMREM bake midtone curve
 window._hdrMirrorRoughness = 0.0;
 window._hdrIntensity = {
     profile: 1.1,
-    mirror: 1.15,
-    glass: 0.35
+    mirror: 1.16,
+    glass: 0.56
 };
 window._HDR_SETTINGS_KEY = 'anycloset_hdr_settings';
-window._HDR_SETTINGS_POST = 'http://127.0.0.1:8766/';
 
 /** Profiles / wood: baked equirect or PMREM. Mirrors use _createHdrMirrorMaterial (raw sample). */
 window._hdrReflectionMap = function() {
@@ -768,7 +767,7 @@ window._createHdrMirrorMaterial = function(opts) {
     const map = window._hdrRawTexture || window._hdrEnvMapSharp || window._hdrEnvMap || null;
     const intensity = (opts.intensity != null)
         ? opts.intensity
-        : ((window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.15);
+        : ((window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.16);
     const tint = (opts.tint != null) ? opts.tint : new THREE.Color(0xffffff);
     const opacity = (opts.opacity != null) ? opts.opacity : 1.0;
     const transparent = !!opts.transparent || opacity < 0.999;
@@ -792,7 +791,7 @@ window._createHdrMirrorMaterial = function(opts) {
         uniforms: {
             envMap: { value: map },
             intensity: { value: intensity },
-            exposure: { value: (window._hdrExposure != null) ? window._hdrExposure : 1.55 },
+            exposure: { value: (window._hdrExposure != null) ? window._hdrExposure : 1.11 },
             offsetU: { value: window._hdrRotation || 0 },
             offsetV: { value: (window._hdrOffsetV != null) ? window._hdrOffsetV : 0 },
             scale: { value: (window._hdrScale != null && window._hdrScale > 0) ? window._hdrScale : 1 },
@@ -851,13 +850,13 @@ window._createHdrMirrorMaterial = function(opts) {
 /** Push current HDR slider values into live mirror/glass shader materials (no rebake). */
 window._syncHdrMirrorMaterials = function() {
     if (!scene) return;
-    const exp = (window._hdrExposure != null) ? window._hdrExposure : 1.55;
+    const exp = (window._hdrExposure != null) ? window._hdrExposure : 1.11;
     const rot = window._hdrRotation || 0;
     const offV = (window._hdrOffsetV != null) ? window._hdrOffsetV : 0;
     const scale = (window._hdrScale != null && window._hdrScale > 0) ? window._hdrScale : 1;
-    const compress = (window._hdrCompress != null) ? window._hdrCompress : 0.2;
-    const mirrorI = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.15;
-    const glassI = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.35;
+    const compress = (window._hdrCompress != null) ? window._hdrCompress : 0.25;
+    const mirrorI = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.16;
+    const glassI = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.56;
     const map = window._hdrRawTexture || window._hdrEnvMapSharp || null;
 
     scene.traverse(function(o) {
@@ -934,8 +933,8 @@ window._getHdrSettings = function() {
         gamma: window._hdrGamma,
         mirrorRoughness: window._hdrMirrorRoughness,
         profile: (window._hdrIntensity && window._hdrIntensity.profile != null) ? window._hdrIntensity.profile : 1.1,
-        mirror: (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.25,
-        glass: (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.35,
+        mirror: (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.16,
+        glass: (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.56,
         source: window._hdrSource || 'images/hotel_room_4k.hdr'
     };
 };
@@ -957,17 +956,6 @@ window._applyHdrSettings = function(s, opts) {
     if (!(opts && opts.skipRebuild) && typeof window._rebuildHdrEnvMap === 'function') {
         window._rebuildHdrEnvMap();
     }
-    if (typeof window._syncHdrPanelUI === 'function') window._syncHdrPanelUI();
-};
-
-window._loadHdrSettingsFromStorage = function() {
-    try {
-        const raw = localStorage.getItem(window._HDR_SETTINGS_KEY);
-        if (!raw) return false;
-        const s = JSON.parse(raw);
-        window._applyHdrSettings(s, { skipRebuild: true });
-        return true;
-    } catch (e) { return false; }
 };
 
 // Rotate + scale equirectangular HDR via an offscreen render
@@ -1103,65 +1091,25 @@ window._rebuildHdrEnvMap = function() {
     if (typeof buildCabinet === 'function') buildCabinet();
 };
 
-window._scheduleHdrRebuild = function() {
-    if (window._hdrRebuildTimer) clearTimeout(window._hdrRebuildTimer);
-    window._hdrRebuildTimer = setTimeout(function() {
-        window._hdrRebuildTimer = null;
-        if (typeof window._rebuildHdrEnvMap === 'function') window._rebuildHdrEnvMap();
-    }, 120);
-};
-
-window._saveHdrSettings = async function() {
-    const settings = window._getHdrSettings();
-    settings._savedAt = new Date().toISOString();
-    try { localStorage.setItem(window._HDR_SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ }
-
-    let posted = false;
-    try {
-        const res = await fetch(window._HDR_SETTINGS_POST, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(settings)
-        });
-        posted = !!(res && res.ok);
-    } catch (e) { posted = false; }
-
-    // Always also offer a downloadable copy in case the local saver isn't running
-    try {
-        const blob = new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'hdr-settings.json';
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-    } catch (e) { /* ignore */ }
-
-    return { ok: true, posted: posted, settings: settings };
-};
-
 (function _loadHDREnv() {
-    window._loadHdrSettingsFromStorage();
+    // Ignore stale localStorage from the removed tune panel — file + code defaults win
+    try { localStorage.removeItem(window._HDR_SETTINGS_KEY); } catch (e) { /* ignore */ }
     const pmremGen = new THREE.PMREMGenerator(renderer);
     pmremGen.compileEquirectangularShader();
     window._hdrPmremGen = pmremGen;
     const hdrUrl = (window._hdrSource || 'images/hotel_room_4k.hdr') + '?v=20261207hotel1';
     const onReady = function(hdrTexture, isRadiance) {
         window._hdrIsRadiance = !!isRadiance;
-        window._hdrRawTexture = hdrTexture; // keep alive for rotation re-generation
-        // Prefer last saved file from the local saver (agent-readable), then rebuild
+        window._hdrRawTexture = hdrTexture;
         fetch('hdr-settings.json?v=' + Date.now()).then(function(r) {
             return r.ok ? r.json() : null;
         }).then(function(s) {
             if (s && typeof s === 'object' && s.exposure != null) {
                 window._applyHdrSettings(s, { skipRebuild: true });
-                try { localStorage.setItem(window._HDR_SETTINGS_KEY, JSON.stringify(window._getHdrSettings())); } catch (e) { /* ignore */ }
             }
             window._rebuildHdrEnvMap();
-            if (typeof window._syncHdrPanelUI === 'function') window._syncHdrPanelUI();
         }).catch(function() {
             window._rebuildHdrEnvMap();
-            if (typeof window._syncHdrPanelUI === 'function') window._syncHdrPanelUI();
         });
     };
     if (typeof THREE.RGBELoader === 'function') {
@@ -1183,141 +1131,6 @@ window._saveHdrSettings = async function() {
             onReady(tex, false);
         });
     }
-})();
-
-/** Floating HDRI tweak panel — sliders + save for agent-readable hdr-settings.json */
-(function _installHdrPanel() {
-    function el(tag, attrs, html) {
-        const n = document.createElement(tag);
-        if (attrs) Object.keys(attrs).forEach(function(k) { n.setAttribute(k, attrs[k]); });
-        if (html != null) n.innerHTML = html;
-        return n;
-    }
-    function mount() {
-        if (document.getElementById('hdr-tune-panel')) return;
-        const style = el('style', { id: 'hdr-tune-style' }, [
-            '#hdr-tune-toggle{position:fixed;bottom:18px;left:18px;z-index:9999;border:0;border-radius:999px;',
-            'padding:10px 14px;background:#1f2937;color:#fff;font:600 13px/1.2 Heebo,Arial,sans-serif;',
-            'box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer;}',
-            '#hdr-tune-panel{position:fixed;bottom:64px;left:18px;z-index:9999;width:300px;max-height:min(72vh,560px);',
-            'overflow:auto;background:rgba(17,24,39,.94);color:#f3f4f6;border-radius:14px;padding:14px 14px 12px;',
-            'box-shadow:0 16px 40px rgba(0,0,0,.35);font:13px/1.35 Heebo,Arial,sans-serif;display:none;direction:rtl;}',
-            '#hdr-tune-panel.open{display:block;}',
-            '#hdr-tune-panel h3{margin:0 0 10px;font-size:14px;font-weight:700;}',
-            '#hdr-tune-panel .hdr-row{margin:0 0 10px;}',
-            '#hdr-tune-panel label{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;color:#d1d5db;}',
-            '#hdr-tune-panel label b{color:#fff;font-variant-numeric:tabular-nums;}',
-            '#hdr-tune-panel input[type=range]{width:100%;accent-color:#38bdf8;}',
-            '#hdr-tune-panel .hdr-actions{display:flex;gap:8px;margin-top:12px;}',
-            '#hdr-tune-panel .hdr-actions button{flex:1;border:0;border-radius:10px;padding:10px 8px;cursor:pointer;',
-            'font:700 13px Heebo,Arial,sans-serif;}',
-            '#hdr-tune-save{background:#0ea5e9;color:#fff;}',
-            '#hdr-tune-reset{background:#374151;color:#fff;}',
-            '#hdr-tune-status{margin-top:8px;min-height:1.2em;color:#93c5fd;font-size:12px;}'
-        ].join(''));
-        document.head.appendChild(style);
-
-        const btn = el('button', { id: 'hdr-tune-toggle', type: 'button', title: 'כוונון HDRI' }, 'HDRI');
-        const panel = el('div', { id: 'hdr-tune-panel' });
-        panel.innerHTML = [
-            '<h3>כוונון השתקפות HDRI</h3>',
-            row('exposure', 'חשיפה', 0.2, 3, 0.01),
-            row('scale', 'זום (קטן=רחוק יותר)', 0.2, 1.5, 0.01),
-            row('rotation', 'מיקום אופקי מול המראה', 0, 1, 0.01),
-            row('offsetV', 'מיקום אנכי מול המראה', -0.45, 0.45, 0.01),
-            row('compress', 'דחיסת בהירויות', 0, 1, 0.01),
-            row('gamma', 'גמא / אמצע', 0.6, 1.4, 0.01),
-            row('mirror', 'עוצמת מראה', 0, 3, 0.01),
-            row('glass', 'עוצמת זכוכית', 0, 2, 0.01),
-            row('profile', 'עוצמת פרופיל', 0, 3, 0.01),
-            row('mirrorRoughness', 'חספוס מראה', 0, 0.25, 0.005),
-            '<div class="hdr-actions">',
-            '<button type="button" id="hdr-tune-save">שמור הגדרות</button>',
-            '<button type="button" id="hdr-tune-reset">איפוס</button>',
-            '</div>',
-            '<div id="hdr-tune-status"></div>'
-        ].join('');
-        document.body.appendChild(btn);
-        document.body.appendChild(panel);
-
-        btn.addEventListener('click', function() {
-            panel.classList.toggle('open');
-            if (panel.classList.contains('open')) window._syncHdrPanelUI();
-        });
-
-        const defaults = {
-            exposure: 1.55, scale: 0.50, rotation: 0.17, offsetV: -0.08,
-            compress: 0.20, gamma: 1.0,
-            mirror: 1.15, glass: 0.35, profile: 1.1, mirrorRoughness: 0,
-            source: 'images/hotel_room_4k.hdr'
-        };
-
-        panel.querySelectorAll('input[type=range]').forEach(function(inp) {
-            inp.addEventListener('input', function() {
-                const key = inp.getAttribute('data-key');
-                const val = parseFloat(inp.value);
-                const lab = panel.querySelector('label[data-key="' + key + '"] b');
-                if (lab) lab.textContent = fmt(val);
-                const patch = {};
-                patch[key] = val;
-                window._applyHdrSettings(patch, { skipRebuild: true });
-                // Mirrors sample raw HDR in a shader — update uniforms instantly (no bake)
-                if (typeof window._syncHdrMirrorMaterials === 'function') window._syncHdrMirrorMaterials();
-                // Profiles / wood still use baked PMREM — debounce that rebuild
-                if (key === 'profile' || key === 'mirrorRoughness') {
-                    if (typeof buildCabinet === 'function') {
-                        if (window._hdrMatTimer) clearTimeout(window._hdrMatTimer);
-                        window._hdrMatTimer = setTimeout(function() { buildCabinet(); }, 80);
-                    }
-                } else if (key !== 'mirror' && key !== 'glass') {
-                    window._scheduleHdrRebuild();
-                }
-            });
-        });
-
-        panel.querySelector('#hdr-tune-reset').addEventListener('click', function() {
-            window._applyHdrSettings(defaults);
-            window._syncHdrPanelUI();
-            setStatus('אופסו לברירת מחדל');
-        });
-
-        panel.querySelector('#hdr-tune-save').addEventListener('click', async function() {
-            setStatus('שומר…');
-            const res = await window._saveHdrSettings();
-            if (res.posted) setStatus('נשמר ל־hdr-settings.json (הסוכן יכול לקרוא)');
-            else setStatus('נשמר מקומית + הורדה. הפעל את _hdr_settings_saver.py לשמירה בפרויקט');
-        });
-
-        window._syncHdrPanelUI = function() {
-            const s = window._getHdrSettings();
-            Object.keys(s).forEach(function(key) {
-                const inp = panel.querySelector('input[data-key="' + key + '"]');
-                if (!inp) return;
-                inp.value = s[key];
-                const lab = panel.querySelector('label[data-key="' + key + '"] b');
-                if (lab) lab.textContent = fmt(s[key]);
-            });
-        };
-        window._syncHdrPanelUI();
-
-        function setStatus(msg) {
-            const st = document.getElementById('hdr-tune-status');
-            if (st) st.textContent = msg || '';
-        }
-        function fmt(v) {
-            const n = +v;
-            if (!isFinite(n)) return String(v);
-            return (Math.abs(n) >= 10) ? n.toFixed(1) : n.toFixed(2);
-        }
-        function row(key, label, min, max, step) {
-            return '<div class="hdr-row">' +
-                '<label data-key="' + key + '"><span>' + label + '</span><b>0</b></label>' +
-                '<input type="range" data-key="' + key + '" min="' + min + '" max="' + max + '" step="' + step + '" value="0">' +
-                '</div>';
-        }
-    }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
-    else mount();
 })();
 
 // ---- Room group (floor + walls) — rebuilt in _buildRoom() on each buildCabinet call ----
@@ -11078,7 +10891,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                     const hs = _hasIntegralPull() ? 'none' : (doorHandleStyle || _handleStyle);
                     const _subDoorMat = () => {
                         if (doorStyle === 'glass_mirror') {
-                            const _mirrorIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.15;
+                            const _mirrorIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.16;
                             if (typeof window._createHdrMirrorMaterial === 'function') {
                                 return window._createHdrMirrorMaterial({ intensity: _mirrorIntensity, kind: 'mirror' });
                             }
@@ -12070,7 +11883,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
 
                     // --- Mirror door: solid reflective panel, no handle, no frame ---
                     if (style === 'glass_mirror') {
-                        const _mirrorIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.15;
+                        const _mirrorIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.16;
                         let mirrorMat;
                         if (typeof window._createHdrMirrorMaterial === 'function') {
                             mirrorMat = window._createHdrMirrorMaterial({ intensity: _mirrorIntensity, kind: 'mirror' });
