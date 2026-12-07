@@ -736,17 +736,17 @@ window._hdrEnvMap = null;
 window._hdrRawTexture = null;   // raw equirectangular texture kept alive for rotation
 window._hdrPmremGen = null;
 window._hdrSource = 'images/hotel_room_4k.hdr';
-window._hdrRotation = 0.08;    // horizontal position vs mirror (0..1 wraps)
-window._hdrOffsetV = 0.0;      // vertical position vs mirror (-0.45..0.45)
-window._hdrScale = 0.55;       // from saved hdr-settings.json
+window._hdrRotation = 0.17;    // horizontal position vs mirror (0..1 wraps)
+window._hdrOffsetV = -0.08;    // vertical position vs mirror (-0.45..0.45)
+window._hdrScale = 0.20;       // user-tuned zoom out
 window._hdrIsRadiance = false; // true when source is .hdr (linear), false for sRGB jpg
-window._hdrExposure = 1.35;    // from saved hdr-settings.json
-window._hdrCompress = 0.55;    // 0 = no highlight crush, 1 = strong Reinhard
-window._hdrGamma = 0.92;       // midtone curve in bake (<1 lifts shadows a bit)
-window._hdrMirrorRoughness = 0.035;
+window._hdrExposure = 2.80;
+window._hdrCompress = 0.39;    // 0 = no highlight crush, 1 = strong Reinhard
+window._hdrGamma = 0.94;       // midtone curve in bake (<1 lifts shadows a bit)
+window._hdrMirrorRoughness = 0.02;
 window._hdrIntensity = {
     profile: 1.1,
-    mirror: 1.25,
+    mirror: 1.57,
     glass: 0.35
 };
 window._HDR_SETTINGS_KEY = 'anycloset_hdr_settings';
@@ -814,18 +814,19 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     const img = srcTex.image;
     let w = (img && img.width)  ? img.width  : 2048;
     let h = (img && img.height) ? img.height : 1024;
-    // Cap process size — full 4K HalfFloat is enough for mirrors and keeps rebuilds snappy
-    const maxW = 2048;
+    // Keep full 4K — downsampling to 2K was the main cause of soft/pixelated mirrors
+    const maxW = 4096;
     if (w > maxW) {
         h = Math.max(1, Math.round(h * (maxW / w)));
         w = maxW;
     }
+    // Wide zoom-out samples a huge UV range; mipmaps keep it sharp instead of blocky
     const rt = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.HalfFloatType,
         format: THREE.RGBAFormat,
-        minFilter: THREE.LinearFilter,
+        minFilter: THREE.LinearMipmapLinearFilter,
         magFilter: THREE.LinearFilter,
-        generateMipmaps: false,
+        generateMipmaps: true,
         depthBuffer: false,
         stencilBuffer: false
     });
@@ -836,9 +837,11 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     const prevWrapT = srcTex.wrapT;
     const prevMin = srcTex.minFilter;
     const prevMag = srcTex.magFilter;
+    const prevGenMips = srcTex.generateMipmaps;
     srcTex.wrapS = THREE.RepeatWrapping;
     srcTex.wrapT = THREE.ClampToEdgeWrapping;
-    srcTex.minFilter = THREE.LinearFilter;
+    srcTex.generateMipmaps = true;
+    srcTex.minFilter = THREE.LinearMipmapLinearFilter;
     srcTex.magFilter = THREE.LinearFilter;
     srcTex.needsUpdate = true;
     const mat2 = new THREE.ShaderMaterial({
@@ -872,7 +875,13 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     srcTex.wrapT = prevWrapT;
     srcTex.minFilter = prevMin;
     srcTex.magFilter = prevMag;
+    srcTex.generateMipmaps = prevGenMips;
     mat2.dispose(); geo2.dispose();
+    // Ensure mip chain exists on the baked equirect for sharp wide-FOV mirror sampling
+    rt.texture.generateMipmaps = true;
+    rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
+    rt.texture.magFilter = THREE.LinearFilter;
+    rt.texture.needsUpdate = true;
     return rt.texture;
 };
 
@@ -898,8 +907,15 @@ window._rebuildHdrEnvMap = function() {
     const rotated = window._rotateEquirect(window._hdrRawTexture, rotOffset, scale, exposure, offsetV);
     rotated.mapping = THREE.EquirectangularReflectionMapping;
     rotated.encoding = window._hdrIsRadiance ? THREE.LinearEncoding : THREE.sRGBEncoding;
-    rotated.minFilter = THREE.LinearFilter;
+    rotated.generateMipmaps = true;
+    rotated.minFilter = THREE.LinearMipmapLinearFilter;
     rotated.magFilter = THREE.LinearFilter;
+    try {
+        const maxAniso = renderer.capabilities && renderer.capabilities.getMaxAnisotropy
+            ? renderer.capabilities.getMaxAnisotropy() : 1;
+        rotated.anisotropy = Math.min(8, maxAniso || 1);
+    } catch (e) { /* ignore */ }
+    rotated.needsUpdate = true;
     window._hdrEnvMapSharp = rotated;
 
     const envMap = window._hdrPmremGen.fromEquirectangular(rotated).texture;
@@ -1052,9 +1068,9 @@ window._saveHdrSettings = async function() {
         });
 
         const defaults = {
-            exposure: 1.35, scale: 0.55, rotation: 0.08, offsetV: 0,
-            compress: 0.55, gamma: 0.92,
-            mirror: 1.25, glass: 0.35, profile: 1.1, mirrorRoughness: 0.035,
+            exposure: 2.80, scale: 0.20, rotation: 0.17, offsetV: -0.08,
+            compress: 0.39, gamma: 0.94,
+            mirror: 1.57, glass: 0.35, profile: 1.1, mirrorRoughness: 0.02,
             source: 'images/hotel_room_4k.hdr'
         };
 
