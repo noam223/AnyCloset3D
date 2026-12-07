@@ -1,0 +1,15 @@
+{
+  "exposure": 1.35,
+  "scale": 0.55,
+  "rotation": 0.08,
+  "offsetV": 0,
+  "compress": 0.55,
+  "gamma": 0.92,
+  "mirrorRoughness": 0.035,
+  "profile": 1.1,
+  "mirror": 1.25,
+  "glass": 0.35,
+  "source": "images/hotel_room_4k.hdr",
+  "_savedAt": "2026-12-07T14:52:00",
+  "_note": "Applied from last saved exposure/scale; switched HDRI to Poly Haven hotel_room 4K"
+}

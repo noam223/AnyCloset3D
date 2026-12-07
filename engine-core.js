@@ -735,10 +735,12 @@ function _renderFloorReflection() {
 window._hdrEnvMap = null;
 window._hdrRawTexture = null;   // raw equirectangular texture kept alive for rotation
 window._hdrPmremGen = null;
-window._hdrRotation = 0.08;    // slight yaw so the seaview isn't dead-center
-window._hdrScale = 0.55;       // <1 = zoom out; too low stretches poles and softens detail
+window._hdrSource = 'images/hotel_room_4k.hdr';
+window._hdrRotation = 0.08;    // horizontal position vs mirror (0..1 wraps)
+window._hdrOffsetV = 0.0;      // vertical position vs mirror (-0.45..0.45)
+window._hdrScale = 0.55;       // from saved hdr-settings.json
 window._hdrIsRadiance = false; // true when source is .hdr (linear), false for sRGB jpg
-window._hdrExposure = 1.35;    // brighter default — tune via HDR panel
+window._hdrExposure = 1.35;    // from saved hdr-settings.json
 window._hdrCompress = 0.55;    // 0 = no highlight crush, 1 = strong Reinhard
 window._hdrGamma = 0.92;       // midtone curve in bake (<1 lifts shadows a bit)
 window._hdrMirrorRoughness = 0.035;
@@ -760,13 +762,14 @@ window._getHdrSettings = function() {
         exposure: window._hdrExposure,
         scale: window._hdrScale,
         rotation: window._hdrRotation,
+        offsetV: window._hdrOffsetV,
         compress: window._hdrCompress,
         gamma: window._hdrGamma,
         mirrorRoughness: window._hdrMirrorRoughness,
         profile: (window._hdrIntensity && window._hdrIntensity.profile != null) ? window._hdrIntensity.profile : 1.1,
         mirror: (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.25,
         glass: (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.35,
-        source: 'images/relax_inn_seaview_suite_4k.hdr'
+        source: window._hdrSource || 'images/hotel_room_4k.hdr'
     };
 };
 
@@ -775,9 +778,11 @@ window._applyHdrSettings = function(s, opts) {
     if (s.exposure != null) window._hdrExposure = +s.exposure;
     if (s.scale != null) window._hdrScale = +s.scale;
     if (s.rotation != null) window._hdrRotation = +s.rotation;
+    if (s.offsetV != null) window._hdrOffsetV = +s.offsetV;
     if (s.compress != null) window._hdrCompress = +s.compress;
     if (s.gamma != null) window._hdrGamma = +s.gamma;
     if (s.mirrorRoughness != null) window._hdrMirrorRoughness = +s.mirrorRoughness;
+    if (s.source) window._hdrSource = String(s.source);
     if (!window._hdrIntensity) window._hdrIntensity = {};
     if (s.profile != null) window._hdrIntensity.profile = +s.profile;
     if (s.mirror != null) window._hdrIntensity.mirror = +s.mirror;
@@ -799,10 +804,11 @@ window._loadHdrSettingsFromStorage = function() {
 };
 
 // Rotate + scale equirectangular HDR via an offscreen render
-// offsetU: 0..1 horizontal rotation; scale: >1 = zoom in (magnify), <1 = zoom out (wider)
-window._rotateEquirect = function(srcTex, offsetU, scale, exposure) {
+// offsetU: 0..1 horizontal; offsetV: vertical pan; scale: >1 zoom in, <1 zoom out
+window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     const sc = (scale && scale > 0) ? scale : 1.0;
     const exp = (exposure != null && exposure > 0) ? exposure : 1.0;
+    const offV = (offsetV != null && isFinite(offsetV)) ? offsetV : 0.0;
     const compress = (window._hdrCompress != null) ? window._hdrCompress : 0.55;
     const gamma = (window._hdrGamma != null && window._hdrGamma > 0) ? window._hdrGamma : 0.92;
     const img = srcTex.image;
@@ -839,16 +845,17 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure) {
         uniforms: {
             map: { value: srcTex },
             offsetU: { value: offsetU || 0 },
+            offsetV: { value: offV },
             scale: { value: sc },
             exposure: { value: exp },
             compress: { value: compress },
             gamma: { value: gamma }
         },
         vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position,1.0); }`,
-        fragmentShader: `uniform sampler2D map; uniform float offsetU; uniform float scale; uniform float exposure; uniform float compress; uniform float gamma; varying vec2 vUv;
+        fragmentShader: `uniform sampler2D map; uniform float offsetU; uniform float offsetV; uniform float scale; uniform float exposure; uniform float compress; uniform float gamma; varying vec2 vUv;
             void main(){
                 vec2 centered = (vUv - 0.5) / scale + 0.5;
-                vec2 uv = vec2(fract(centered.x + offsetU), clamp(centered.y, 0.0, 1.0));
+                vec2 uv = vec2(fract(centered.x + offsetU), clamp(centered.y + offsetV, 0.0, 1.0));
                 vec3 c = texture2D(map, uv).rgb * exposure;
                 float peak = max(c.r, max(c.g, c.b));
                 float k = max(compress, 0.0);
@@ -875,6 +882,7 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure) {
 window._rebuildHdrEnvMap = function() {
     if (!window._hdrRawTexture || !window._hdrPmremGen) return;
     const rotOffset = window._hdrRotation || 0;
+    const offsetV = (window._hdrOffsetV != null) ? window._hdrOffsetV : 0;
     const scale = (window._hdrScale != null && window._hdrScale > 0) ? window._hdrScale : 1.0;
     const exposure = window._hdrIsRadiance
         ? ((window._hdrExposure != null && window._hdrExposure > 0) ? window._hdrExposure : 1.0)
@@ -887,7 +895,7 @@ window._rebuildHdrEnvMap = function() {
         try { window._hdrEnvMap.dispose(); } catch (e) { /* ignore */ }
     }
 
-    const rotated = window._rotateEquirect(window._hdrRawTexture, rotOffset, scale, exposure);
+    const rotated = window._rotateEquirect(window._hdrRawTexture, rotOffset, scale, exposure, offsetV);
     rotated.mapping = THREE.EquirectangularReflectionMapping;
     rotated.encoding = window._hdrIsRadiance ? THREE.LinearEncoding : THREE.sRGBEncoding;
     rotated.minFilter = THREE.LinearFilter;
@@ -943,7 +951,7 @@ window._saveHdrSettings = async function() {
     const pmremGen = new THREE.PMREMGenerator(renderer);
     pmremGen.compileEquirectangularShader();
     window._hdrPmremGen = pmremGen;
-    const hdrUrl = 'images/relax_inn_seaview_suite_4k.hdr?v=20261207hdr4k1';
+    const hdrUrl = (window._hdrSource || 'images/hotel_room_4k.hdr') + '?v=20261207hotel1';
     const onReady = function(hdrTexture, isRadiance) {
         window._hdrIsRadiance = !!isRadiance;
         window._hdrRawTexture = hdrTexture; // keep alive for rotation re-generation
@@ -1021,7 +1029,8 @@ window._saveHdrSettings = async function() {
             '<h3>כוונון השתקפות HDRI</h3>',
             row('exposure', 'חשיפה', 0.2, 3, 0.01),
             row('scale', 'זום (קטן=רחוק יותר)', 0.2, 1.5, 0.01),
-            row('rotation', 'סיבוב', 0, 1, 0.01),
+            row('rotation', 'מיקום אופקי מול המראה', 0, 1, 0.01),
+            row('offsetV', 'מיקום אנכי מול המראה', -0.45, 0.45, 0.01),
             row('compress', 'דחיסת בהירויות', 0, 1, 0.01),
             row('gamma', 'גמא / אמצע', 0.6, 1.4, 0.01),
             row('mirror', 'עוצמת מראה', 0, 3, 0.01),
@@ -1043,8 +1052,10 @@ window._saveHdrSettings = async function() {
         });
 
         const defaults = {
-            exposure: 1.35, scale: 0.55, rotation: 0.08, compress: 0.55, gamma: 0.92,
-            mirror: 1.25, glass: 0.35, profile: 1.1, mirrorRoughness: 0.035
+            exposure: 1.35, scale: 0.55, rotation: 0.08, offsetV: 0,
+            compress: 0.55, gamma: 0.92,
+            mirror: 1.25, glass: 0.35, profile: 1.1, mirrorRoughness: 0.035,
+            source: 'images/hotel_room_4k.hdr'
         };
 
         panel.querySelectorAll('input[type=range]').forEach(function(inp) {
