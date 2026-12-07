@@ -823,14 +823,13 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
         h = Math.max(1, Math.round(h * (maxW / w)));
         w = maxW;
     }
-    // Wide zoom-out samples a huge UV range; mipmaps keep it sharp instead of blocky (skip on iPhone)
-    const useMips = !iphoneLite;
+    // HalfFloat render targets + mipmaps often sample black on WebGL — keep Linear only
     const rt = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.HalfFloatType,
         format: THREE.RGBAFormat,
-        minFilter: useMips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter,
+        minFilter: THREE.LinearFilter,
         magFilter: THREE.LinearFilter,
-        generateMipmaps: useMips,
+        generateMipmaps: false,
         depthBuffer: false,
         stencilBuffer: false
     });
@@ -841,11 +840,9 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     const prevWrapT = srcTex.wrapT;
     const prevMin = srcTex.minFilter;
     const prevMag = srcTex.magFilter;
-    const prevGenMips = srcTex.generateMipmaps;
     srcTex.wrapS = THREE.RepeatWrapping;
     srcTex.wrapT = THREE.ClampToEdgeWrapping;
-    srcTex.generateMipmaps = useMips;
-    srcTex.minFilter = useMips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+    srcTex.minFilter = THREE.LinearFilter;
     srcTex.magFilter = THREE.LinearFilter;
     srcTex.needsUpdate = true;
     const mat2 = new THREE.ShaderMaterial({
@@ -879,18 +876,15 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     srcTex.wrapT = prevWrapT;
     srcTex.minFilter = prevMin;
     srcTex.magFilter = prevMag;
-    srcTex.generateMipmaps = prevGenMips;
     mat2.dispose(); geo2.dispose();
-    // Ensure mip chain exists on the baked equirect for sharp wide-FOV mirror sampling
-    if (useMips) {
-        rt.texture.generateMipmaps = true;
-        rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
-    } else {
-        rt.texture.generateMipmaps = false;
-        rt.texture.minFilter = THREE.LinearFilter;
-    }
+    rt.texture.minFilter = THREE.LinearFilter;
     rt.texture.magFilter = THREE.LinearFilter;
-    rt.texture.needsUpdate = true;
+    rt.texture.generateMipmaps = false;
+    // Keep the RT alive — GC of the RenderTarget would dispose the texture and black out mirrors
+    if (window._hdrBakeRT && window._hdrBakeRT.dispose) {
+        try { window._hdrBakeRT.dispose(); } catch (e) { /* ignore */ }
+    }
+    window._hdrBakeRT = rt;
     return rt.texture;
 };
 
@@ -916,25 +910,19 @@ window._rebuildHdrEnvMap = function() {
     const rotated = window._rotateEquirect(window._hdrRawTexture, rotOffset, scale, exposure, offsetV);
     rotated.mapping = THREE.EquirectangularReflectionMapping;
     rotated.encoding = window._hdrIsRadiance ? THREE.LinearEncoding : THREE.sRGBEncoding;
-    const iphoneLite = !!(window._isIPhoneDevice);
-    if (iphoneLite) {
-        rotated.generateMipmaps = false;
-        rotated.minFilter = THREE.LinearFilter;
-    } else {
-        rotated.generateMipmaps = true;
-        rotated.minFilter = THREE.LinearMipmapLinearFilter;
-        try {
-            const maxAniso = renderer.capabilities && renderer.capabilities.getMaxAnisotropy
-                ? renderer.capabilities.getMaxAnisotropy() : 1;
-            rotated.anisotropy = Math.min(8, maxAniso || 1);
-        } catch (e) { /* ignore */ }
-    }
+    rotated.generateMipmaps = false;
+    rotated.minFilter = THREE.LinearFilter;
     rotated.magFilter = THREE.LinearFilter;
     rotated.needsUpdate = true;
     window._hdrEnvMapSharp = rotated;
 
-    const envMap = window._hdrPmremGen.fromEquirectangular(rotated).texture;
-    window._hdrEnvMap = envMap;
+    try {
+        const envMap = window._hdrPmremGen.fromEquirectangular(rotated).texture;
+        window._hdrEnvMap = envMap;
+    } catch (e) {
+        console.warn('[HDR] PMREM failed, using sharp equirect', e);
+        window._hdrEnvMap = rotated;
+    }
 
     if (typeof window._polishAllTexturedMaterials === 'function') window._polishAllTexturedMaterials();
     if (typeof buildCabinet === 'function') buildCabinet();
