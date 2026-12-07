@@ -735,22 +735,36 @@ function _renderFloorReflection() {
 window._hdrEnvMap = null;
 window._hdrRawTexture = null;   // raw equirectangular texture kept alive for rotation
 window._hdrPmremGen = null;
-window._hdrRotation = 0;       // rotation offset 0..1 (seaview suite — start unrotated)
-window._hdrScale = 1.0;        // >1 = zoom in, <1 = zoom out
+window._hdrRotation = 0.08;    // slight yaw so the seaview isn't dead-center
+window._hdrScale = 0.34;       // <1 = zoom out — show more of the suite in reflections
 window._hdrIsRadiance = false; // true when source is .hdr (linear), false for sRGB jpg
-window._hdrIntensity = {        // per-material-type intensity overrides (null = use hardcoded default)
-    profile: 2.05,
-    mirror: 2.30,
-    glass: 0.35
+window._hdrExposure = 0.42;    // bake exposure into rotate pass for real HDR (prevents burned mirrors)
+window._hdrIntensity = {        // real HDR is already bright — keep intensities modest
+    profile: 1.0,
+    mirror: 0.82,
+    glass: 0.22
 };
 
-// Rotate + scale equirectangular HDR via an offscreen render at full source resolution
+/** Env map for mirrors/glass: PMREM for real HDR (smooth), sharp equirect for legacy JPG. */
+window._hdrReflectionMap = function() {
+    if (window._hdrIsRadiance) return window._hdrEnvMap || window._hdrEnvMapSharp || null;
+    return window._hdrEnvMapSharp || window._hdrEnvMap || null;
+};
+
+// Rotate + scale equirectangular HDR via an offscreen render
 // offsetU: 0..1 horizontal rotation; scale: >1 = zoom in (magnify), <1 = zoom out (wider)
-window._rotateEquirect = function(srcTex, offsetU, scale) {
+window._rotateEquirect = function(srcTex, offsetU, scale, exposure) {
     const sc = (scale && scale > 0) ? scale : 1.0;
+    const exp = (exposure != null && exposure > 0) ? exposure : 1.0;
     const img = srcTex.image;
-    const w = (img && img.width)  ? img.width  : 4096;
-    const h = (img && img.height) ? img.height : 2048;
+    let w = (img && img.width)  ? img.width  : 2048;
+    let h = (img && img.height) ? img.height : 1024;
+    // Cap process size — full 4K HalfFloat + PMREM is heavy and looks blocky on mirrors
+    const maxW = 2048;
+    if (w > maxW) {
+        h = Math.max(1, Math.round(h * (maxW / w)));
+        w = maxW;
+    }
     const rt = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.HalfFloatType,
         format: THREE.RGBAFormat,
@@ -763,21 +777,29 @@ window._rotateEquirect = function(srcTex, offsetU, scale) {
     const scene2 = new THREE.Scene();
     const cam2 = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const geo2 = new THREE.PlaneGeometry(2, 2);
-    // Temporarily set wrap modes so the shader can sample across seams
     const prevWrapS = srcTex.wrapS;
     const prevWrapT = srcTex.wrapT;
+    const prevMin = srcTex.minFilter;
+    const prevMag = srcTex.magFilter;
     srcTex.wrapS = THREE.RepeatWrapping;
-    srcTex.wrapT = THREE.RepeatWrapping;
+    srcTex.wrapT = THREE.ClampToEdgeWrapping;
+    srcTex.minFilter = THREE.LinearFilter;
+    srcTex.magFilter = THREE.LinearFilter;
     srcTex.needsUpdate = true;
     const mat2 = new THREE.ShaderMaterial({
-        uniforms: { map: { value: srcTex }, offsetU: { value: offsetU }, scale: { value: sc } },
+        uniforms: {
+            map: { value: srcTex },
+            offsetU: { value: offsetU || 0 },
+            scale: { value: sc },
+            exposure: { value: exp }
+        },
         vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position,1.0); }`,
-        // scale > 1 zooms in: sample a smaller region centered at (0.5, 0.5)
-        fragmentShader: `uniform sampler2D map; uniform float offsetU; uniform float scale; varying vec2 vUv;
+        fragmentShader: `uniform sampler2D map; uniform float offsetU; uniform float scale; uniform float exposure; varying vec2 vUv;
             void main(){
                 vec2 centered = (vUv - 0.5) / scale + 0.5;
                 vec2 uv = vec2(fract(centered.x + offsetU), clamp(centered.y, 0.0, 1.0));
-                gl_FragColor = texture2D(map, uv);
+                vec4 c = texture2D(map, uv);
+                gl_FragColor = vec4(c.rgb * exposure, 1.0);
             }`
     });
     scene2.add(new THREE.Mesh(geo2, mat2));
@@ -786,25 +808,37 @@ window._rotateEquirect = function(srcTex, offsetU, scale) {
     renderer.setRenderTarget(null);
     srcTex.wrapS = prevWrapS;
     srcTex.wrapT = prevWrapT;
+    srcTex.minFilter = prevMin;
+    srcTex.magFilter = prevMag;
     mat2.dispose(); geo2.dispose();
     return rt.texture;
 };
 
 // Re-generate env maps with rotated + scaled source texture:
 //   _hdrEnvMap        = PMREM cubemap  (for glass/mirror — roughness-aware)
-//   _hdrEnvMapSharp   = equirect map   (for profile metal — full resolution)
+//   _hdrEnvMapSharp   = equirect map   (for profile metal)
 window._rebuildHdrEnvMap = function() {
     if (!window._hdrRawTexture || !window._hdrPmremGen) return;
     const rotOffset = window._hdrRotation || 0;
-    const scale = window._hdrScale || 1.0;
+    const scale = (window._hdrScale != null && window._hdrScale > 0) ? window._hdrScale : 1.0;
+    const exposure = window._hdrIsRadiance
+        ? ((window._hdrExposure != null && window._hdrExposure > 0) ? window._hdrExposure : 0.55)
+        : 1.0;
 
-    // Build rotated+scaled equirect texture (full resolution, for profile/mirror/glass)
-    const rotated = window._rotateEquirect(window._hdrRawTexture, rotOffset, scale);
+    if (window._hdrEnvMapSharp && window._hdrEnvMapSharp.dispose) {
+        try { window._hdrEnvMapSharp.dispose(); } catch (e) { /* ignore */ }
+    }
+    if (window._hdrEnvMap && window._hdrEnvMap.dispose) {
+        try { window._hdrEnvMap.dispose(); } catch (e) { /* ignore */ }
+    }
+
+    const rotated = window._rotateEquirect(window._hdrRawTexture, rotOffset, scale, exposure);
     rotated.mapping = THREE.EquirectangularReflectionMapping;
     rotated.encoding = window._hdrIsRadiance ? THREE.LinearEncoding : THREE.sRGBEncoding;
+    rotated.minFilter = THREE.LinearFilter;
+    rotated.magFilter = THREE.LinearFilter;
     window._hdrEnvMapSharp = rotated;
 
-    // Build PMREM from same rotated texture (for glass/mirror)
     const envMap = window._hdrPmremGen.fromEquirectangular(rotated).texture;
     window._hdrEnvMap = envMap;
 
@@ -7508,8 +7542,14 @@ window._doorLeafMirror = _doorLeafMirror;
 
 function _mirrorMaterial() {
     const intensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 2.8;
-    const m = new THREE.MeshStandardMaterial({ color: 0x888888, metalness: 1.0, roughness: 0.0, envMapIntensity: intensity, side: THREE.FrontSide });
-    const map = window._hdrEnvMapSharp || window._hdrEnvMap;
+    const rough = window._hdrIsRadiance ? 0.06 : 0.0;
+    const m = new THREE.MeshStandardMaterial({
+        color: 0x888888, metalness: 1.0, roughness: rough,
+        envMapIntensity: intensity, side: THREE.FrontSide
+    });
+    const map = (typeof window._hdrReflectionMap === 'function')
+        ? window._hdrReflectionMap()
+        : (window._hdrEnvMapSharp || window._hdrEnvMap);
     if (map) { m.envMap = map; m.needsUpdate = true; }
     return m;
 }
@@ -10595,10 +10635,13 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         if (doorStyle === 'glass_mirror') {
                             const _mirrorIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 2.8;
                             const mirrorMat = new THREE.MeshStandardMaterial({
-                                color: 0x888888, metalness: 1.0, roughness: 0.0,
+                                color: 0x888888, metalness: 1.0,
+                                roughness: window._hdrIsRadiance ? 0.06 : 0.0,
                                 envMapIntensity: _mirrorIntensity, side: THREE.FrontSide
                             });
-                            const _mirrorMap = window._hdrEnvMapSharp || window._hdrEnvMap;
+                            const _mirrorMap = (typeof window._hdrReflectionMap === 'function')
+                                ? window._hdrReflectionMap()
+                                : (window._hdrEnvMapSharp || window._hdrEnvMap);
                             if (_mirrorMap) { mirrorMat.envMap = _mirrorMap; mirrorMat.needsUpdate = true; }
                             return mirrorMat;
                         }
@@ -11584,11 +11627,13 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         const mirrorMat = new THREE.MeshStandardMaterial({
                             color: 0x888888,
                             metalness: 1.0,
-                            roughness: 0.0,
+                            roughness: window._hdrIsRadiance ? 0.06 : 0.0,
                             envMapIntensity: _mirrorIntensity,
                             side: THREE.FrontSide
                         });
-                        const _mirrorMap = window._hdrEnvMapSharp || window._hdrEnvMap;
+                        const _mirrorMap = (typeof window._hdrReflectionMap === 'function')
+                            ? window._hdrReflectionMap()
+                            : (window._hdrEnvMapSharp || window._hdrEnvMap);
                         if (_mirrorMap) { mirrorMat.envMap = _mirrorMap; mirrorMat.needsUpdate = true; }
                         const mirrorGeo = (typeof window._beveledBoxGeometry === 'function')
                             ? window._beveledBoxGeometry(w, dH, t) : new THREE.BoxGeometry(w, dH, t);
@@ -11776,6 +11821,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             const glassH = dH - fw * 2;
                             if (glassW > 0 && glassH > 0) {
                                 const glassGeo = new THREE.PlaneGeometry(glassW, glassH);
+                                const _gIntCore = (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.25;
                                 const glassMat = new THREE.MeshStandardMaterial({
                                     color: 0xc8e6ff,
                                     transparent: true,
@@ -11784,9 +11830,12 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                                     metalness: 0.2,
                                     side: THREE.DoubleSide,
                                     depthWrite: false,
-                                    envMapIntensity: 1.2
+                                    envMapIntensity: _gIntCore
                                 });
-                                if (window._hdrEnvMap) { glassMat.envMap = window._hdrEnvMap; glassMat.needsUpdate = true; }
+                                const _gMapCore = (typeof window._hdrReflectionMap === 'function')
+                                    ? window._hdrReflectionMap()
+                                    : window._hdrEnvMap;
+                                if (_gMapCore) { glassMat.envMap = _gMapCore; glassMat.needsUpdate = true; }
                                 const glassCX = pivotX + doorLocalX;
                                 _applyGlassTint(glassMat, state, _ledLitUV(_ledLitBoxes,
                                     glassCX - glassW / 2, glassCX + glassW / 2, dY - glassH / 2, dY + glassH / 2));
