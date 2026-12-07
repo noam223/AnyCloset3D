@@ -730,21 +730,18 @@ function _renderFloorReflection() {
     _floorRefl.strength.value = window._floorReflectStrength;
 }
 
-// ---- HDR Environment Map — applied ONLY to aluminum profile material ----
+// ---- HDR Environment Map (mirrors / glass / metal reflections) ----
 // Stored in window._hdrEnvMap; assigned explicitly to profileMat in buildSlidingDoorCabinet.
 window._hdrEnvMap = null;
 window._hdrRawTexture = null;   // raw equirectangular texture kept alive for rotation
 window._hdrPmremGen = null;
-window._hdrRotation = 0.385;   // rotation offset 0..1
-window._hdrScale = 0.30;       // repeat scale: >1 = zoom in (magnify), <1 = zoom out (wider)
+window._hdrRotation = 0;       // rotation offset 0..1 (seaview suite — start unrotated)
+window._hdrScale = 1.0;        // >1 = zoom in, <1 = zoom out
+window._hdrIsRadiance = false; // true when source is .hdr (linear), false for sRGB jpg
 window._hdrIntensity = {        // per-material-type intensity overrides (null = use hardcoded default)
     profile: 2.05,
     mirror: 2.30,
     glass: 0.35
-
-
-
-    
 };
 
 // Rotate + scale equirectangular HDR via an offscreen render at full source resolution
@@ -804,7 +801,7 @@ window._rebuildHdrEnvMap = function() {
     // Build rotated+scaled equirect texture (full resolution, for profile/mirror/glass)
     const rotated = window._rotateEquirect(window._hdrRawTexture, rotOffset, scale);
     rotated.mapping = THREE.EquirectangularReflectionMapping;
-    rotated.encoding = THREE.sRGBEncoding;
+    rotated.encoding = window._hdrIsRadiance ? THREE.LinearEncoding : THREE.sRGBEncoding;
     window._hdrEnvMapSharp = rotated;
 
     // Build PMREM from same rotated texture (for glass/mirror)
@@ -819,12 +816,31 @@ window._rebuildHdrEnvMap = function() {
     const pmremGen = new THREE.PMREMGenerator(renderer);
     pmremGen.compileEquirectangularShader();
     window._hdrPmremGen = pmremGen;
-    new THREE.TextureLoader()
-        .load('images/hdri.jpg', function(hdrTexture) {
-            hdrTexture.encoding = THREE.sRGBEncoding;
-            window._hdrRawTexture = hdrTexture; // keep alive for rotation re-generation
-            window._rebuildHdrEnvMap();         // apply initial rotation
+    const hdrUrl = 'images/relax_inn_seaview_suite_4k.hdr?v=20261207hdr1';
+    const onReady = function(hdrTexture, isRadiance) {
+        window._hdrIsRadiance = !!isRadiance;
+        window._hdrRawTexture = hdrTexture; // keep alive for rotation re-generation
+        window._rebuildHdrEnvMap();
+    };
+    if (typeof THREE.RGBELoader === 'function') {
+        const loader = new THREE.RGBELoader();
+        if (THREE.HalfFloatType && loader.setDataType) loader.setDataType(THREE.HalfFloatType);
+        loader.load(hdrUrl, function(hdrTexture) {
+            hdrTexture.mapping = THREE.EquirectangularReflectionMapping;
+            onReady(hdrTexture, true);
+        }, undefined, function(err) {
+            console.warn('[HDR] RGBE load failed, falling back to hdri.jpg', err);
+            new THREE.TextureLoader().load('images/hdri.jpg', function(tex) {
+                tex.encoding = THREE.sRGBEncoding;
+                onReady(tex, false);
+            });
         });
+    } else {
+        new THREE.TextureLoader().load('images/hdri.jpg', function(tex) {
+            tex.encoding = THREE.sRGBEncoding;
+            onReady(tex, false);
+        });
+    }
 })();
 
 // ---- Room group (floor + walls) — rebuilt in _buildRoom() on each buildCabinet call ----
