@@ -754,9 +754,11 @@ window._hdrIntensity = {
 window._HDR_SETTINGS_KEY = 'anycloset_hdr_settings';
 window._HDR_SETTINGS_POST = 'http://127.0.0.1:8766/';
 
-/** Env map for mirrors/glass: prefer sharp equirect (PMREM looks soft on large mirror planes). */
+/** Env map for mirrors/glass: prefer PMREM.
+ *  Baking into a WebGLRenderTarget equirect and using it directly as envMap makes r128 try a
+ *  cube conversion via texImage2D → "Overload resolution failed" and black mirrors. */
 window._hdrReflectionMap = function() {
-    return window._hdrEnvMapSharp || window._hdrEnvMap || null;
+    return window._hdrEnvMap || window._hdrEnvMapSharp || null;
 };
 
 window._getHdrSettings = function() {
@@ -840,11 +842,11 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     const prevWrapT = srcTex.wrapT;
     const prevMin = srcTex.minFilter;
     const prevMag = srcTex.magFilter;
+    // Do NOT set needsUpdate on RGBE DataTexture — forces a broken texImage2D re-upload in WebGL2
     srcTex.wrapS = THREE.RepeatWrapping;
     srcTex.wrapT = THREE.ClampToEdgeWrapping;
     srcTex.minFilter = THREE.LinearFilter;
     srcTex.magFilter = THREE.LinearFilter;
-    srcTex.needsUpdate = true;
     const mat2 = new THREE.ShaderMaterial({
         uniforms: {
             map: { value: srcTex },
@@ -880,8 +882,9 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     rt.texture.minFilter = THREE.LinearFilter;
     rt.texture.magFilter = THREE.LinearFilter;
     rt.texture.generateMipmaps = false;
+    // Never set needsUpdate on RT textures — Three will try texImage2D and fail (black mirrors)
     // Keep the RT alive — GC of the RenderTarget would dispose the texture and black out mirrors
-    if (window._hdrBakeRT && window._hdrBakeRT.dispose) {
+    if (window._hdrBakeRT && window._hdrBakeRT !== rt && window._hdrBakeRT.dispose) {
         try { window._hdrBakeRT.dispose(); } catch (e) { /* ignore */ }
     }
     window._hdrBakeRT = rt;
@@ -889,8 +892,8 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
 };
 
 // Re-generate env maps with rotated + scaled source texture:
-//   _hdrEnvMap        = PMREM cubemap  (for glass/mirror — roughness-aware)
-//   _hdrEnvMapSharp   = equirect map   (for profile metal)
+//   _hdrEnvMap        = PMREM cubemap  (safe envMap for materials)
+//   _hdrEnvMapSharp   = baked equirect (RT texture — do not needsUpdate/dispose texture alone)
 window._rebuildHdrEnvMap = function() {
     if (!window._hdrRawTexture || !window._hdrPmremGen) return;
     const rotOffset = window._hdrRotation || 0;
@@ -900,12 +903,12 @@ window._rebuildHdrEnvMap = function() {
         ? ((window._hdrExposure != null && window._hdrExposure > 0) ? window._hdrExposure : 1.0)
         : 1.0;
 
-    if (window._hdrEnvMapSharp && window._hdrEnvMapSharp.dispose) {
-        try { window._hdrEnvMapSharp.dispose(); } catch (e) { /* ignore */ }
-    }
-    if (window._hdrEnvMap && window._hdrEnvMap.dispose) {
+    // Dispose previous PMREM only (bake RT is replaced inside _rotateEquirect)
+    if (window._hdrEnvMap && window._hdrEnvMap !== window._hdrEnvMapSharp && window._hdrEnvMap.dispose) {
         try { window._hdrEnvMap.dispose(); } catch (e) { /* ignore */ }
     }
+    window._hdrEnvMapSharp = null;
+    window._hdrEnvMap = null;
 
     const rotated = window._rotateEquirect(window._hdrRawTexture, rotOffset, scale, exposure, offsetV);
     rotated.mapping = THREE.EquirectangularReflectionMapping;
@@ -913,7 +916,7 @@ window._rebuildHdrEnvMap = function() {
     rotated.generateMipmaps = false;
     rotated.minFilter = THREE.LinearFilter;
     rotated.magFilter = THREE.LinearFilter;
-    rotated.needsUpdate = true;
+    // CRITICAL: do not set rotated.needsUpdate — RT textures have no .image to upload
     window._hdrEnvMapSharp = rotated;
 
     try {
