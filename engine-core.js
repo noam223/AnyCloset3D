@@ -3616,17 +3616,18 @@ function _roomWallShading(mat, wallW, wallH) {
         sh.fragmentShader = 'uniform vec2 wallHalf;\nvarying vec2 vWallP;\n' + sh.fragmentShader.replace(
             '#include <emissivemap_fragment>', [
                 '#include <emissivemap_fragment>',
+                // Soft ambient occlusion only — keep silk paint reading smooth, not chalky plaster
                 '\tfloat wallCorner = min( vWallP.x + wallHalf.x, wallHalf.x - vWallP.x );',
                 '\tfloat wallUp = clamp( ( vWallP.y + wallHalf.y ) / ( 2.0 * wallHalf.y ), 0.0, 1.0 );',
-                '\tfloat wallShade = mix( 0.87, 1.0, smoothstep( 0.0, 0.85, wallUp ) )',
-                '\t\t* ( 1.0 - 0.16 * exp( -wallCorner / 45.0 ) )',
-                '\t\t* ( 1.0 - 0.1 * exp( -( vWallP.y + wallHalf.y ) / 25.0 ) )',
-                '\t\t* ( 1.0 - 0.14 * exp( -( wallHalf.y - vWallP.y ) / 30.0 ) );',
+                '\tfloat wallShade = mix( 0.94, 1.0, smoothstep( 0.0, 0.9, wallUp ) )',
+                '\t\t* ( 1.0 - 0.07 * exp( -wallCorner / 55.0 ) )',
+                '\t\t* ( 1.0 - 0.04 * exp( -( vWallP.y + wallHalf.y ) / 35.0 ) )',
+                '\t\t* ( 1.0 - 0.05 * exp( -( wallHalf.y - vWallP.y ) / 40.0 ) );',
                 '\tdiffuseColor.rgb *= wallShade;',
                 '\ttotalEmissiveRadiance *= wallShade;'
             ].join('\n'));
     };
-    mat.customProgramCacheKey = function() { return 'roomWallShade'; };
+    mat.customProgramCacheKey = function() { return 'roomWallShadeSilk1'; };
 }
 
 function _roomWallGeometry(w, h, holes) {
@@ -4579,20 +4580,28 @@ function _buildRoom() {
     const _skipTex = !!window._roomTexDragging;
 
     // ── Materials ──────────────────────────────────────────────────────────
-    // Painted plaster: flat warm white with a fine roller relief tiled at real scale
-    const PLASTER_TILE_CM = 120;
+    // Interior paint: soft eggshell by default; Tambour picks get a smooth silk sheen (not roller plaster).
+    const PLASTER_TILE_CM = 220;
     const _wallPaint = window._roomWallColor && window._roomWallColor.hex ? new THREE.Color(window._roomWallColor.hex) : null;
+    const _wallSilk = !!_wallPaint;
     const makeWallMat = (wallW, wallH) => {
-        // Emissive stands in for the light bounced around a real room, which the scene lights don't model
-        const mat = new THREE.MeshStandardMaterial({ color: 0xfaf8f4, emissive: 0x141312, roughness: 0.93, metalness: 0.0, side: THREE.FrontSide });
+        // Emissive stands in for bounce light the scene lights don't model
+        const mat = new THREE.MeshStandardMaterial({
+            color: 0xfaf8f4,
+            emissive: 0x0c0b0a,
+            roughness: _wallSilk ? 0.38 : 0.62,
+            metalness: 0.0,
+            side: THREE.FrontSide
+        });
         if (_wallPaint) {
             mat.color.copy(_wallPaint);
-            mat.emissive.copy(_wallPaint).multiplyScalar(0.08);
+            mat.emissive.copy(_wallPaint).multiplyScalar(0.035);
         }
         _roomWallShading(mat, wallW, wallH);
-        if (!_skipTex && window._wallPlasterNormalTex) {
+        // Silk paint: no plaster normal. Default white: only a whisper of fine grain.
+        if (!_skipTex && !_wallSilk && window._wallPlasterNormalTex) {
             mat.normalMap = _roomTexVariant(window._wallPlasterNormalTex, wallW / PLASTER_TILE_CM, wallH / PLASTER_TILE_CM, 0, 0);
-            mat.normalScale.set(0.6, 0.6);
+            mat.normalScale.set(0.1, 0.1);
         }
         return mat;
     };
