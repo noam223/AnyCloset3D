@@ -3703,8 +3703,9 @@ function _roomWallHoles(wall, openings, centerX, centerZ, roomH) {
     return (openings || []).filter(function(o) { return o.wall === wall; }).map(function(o) {
         let lx;
         if (wall === 'back') lx = o.cx - centerX;
+        else if (wall === 'front') lx = centerX - o.cx; // wall faces −Z (rot Y=π) → local +X = world −X
         else if (wall === 'left') lx = -(o.cz - centerZ);
-        else lx = o.cz - centerZ;
+        else lx = o.cz - centerZ; // right
         return {
             x0: lx - o.width / 2, x1: lx + o.width / 2,
             y0: o.bottom - roomH / 2, y1: o.top - roomH / 2
@@ -4479,7 +4480,7 @@ window._rotateBed = function() {
         return;
     }
     const loader = new THREE.GLTFLoader();
-    loader.load('images/model-bed.glb', function(gltf) {
+    loader.load('images/model-bed.glb?v=20261208b', function(gltf) {
         const grp = gltf.scene;
         grp.traverse(function(child) {
             if (child.isMesh) {
@@ -4704,11 +4705,23 @@ function _buildRoom() {
     rightWall.userData.roomWall = 'right';
     rg.add(rightWall);
 
+    // ── Front wall (door wall) — was missing; door defaults to wall:'front' ──
+    const frontZ = backZ + roomD;
+    const frontWall = new THREE.Mesh(
+        _roomWallGeometry(roomW, roomH, _roomWallHoles('front', _openings, roomCenterX, _sideWallCZ, roomH)),
+        makeWallMat(roomW, roomH));
+    frontWall.rotation.y = Math.PI;
+    frontWall.position.set(roomCenterX, roomH / 2, frontZ - wallT);
+    frontWall.userData._roomOwned = true;
+    frontWall.userData.roomPart = 'wall';
+    frontWall.userData.roomWall = 'front';
+    rg.add(frontWall);
+
     // ── Skirting boards (interrupted at floor-level openings such as the door) ──
     {
         const SK_H = 8, SK_T = 1.2;
         const skMat = new THREE.MeshStandardMaterial({ color: 0xf3f1ec, roughness: 0.45, metalness: 0.0 });
-        [[backWall, roomW, 'back'], [leftWall, roomD, 'left'], [rightWall, roomD, 'right']].forEach(function(e) {
+        [[backWall, roomW, 'back'], [frontWall, roomW, 'front'], [leftWall, roomD, 'left'], [rightWall, roomD, 'right']].forEach(function(e) {
             const wall = e[0], len = e[1];
             const cuts = _roomWallHoles(e[2], _openings, roomCenterX, _sideWallCZ, roomH)
                 .filter(function(o) { return o.y0 <= -roomH / 2 + 1; })
