@@ -737,7 +737,7 @@ function _renderFloorReflection() {
 window._hdrEnvMap = null;
 window._hdrRawTexture = null;   // raw equirectangular texture kept alive for rotation
 window._hdrPmremGen = null;
-window._hdrSource = 'images/hotel_room_4k.hdr';
+window._hdrSource = 'images/hdri-new-room.jpg';
 window._hdrRotation = 0.22;    // horizontal position vs mirror (0..1 wraps)
 window._hdrOffsetV = 0.01;     // vertical position vs mirror (-0.45..0.45)
 window._hdrScale = 0.29;       // 1 = native; lower = wider
@@ -935,7 +935,7 @@ window._getHdrSettings = function() {
         profile: (window._hdrIntensity && window._hdrIntensity.profile != null) ? window._hdrIntensity.profile : 1.1,
         mirror: (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.16,
         glass: (window._hdrIntensity && window._hdrIntensity.glass != null) ? window._hdrIntensity.glass : 0.56,
-        source: window._hdrSource || 'images/hotel_room_4k.hdr'
+        source: window._hdrSource || 'images/hdri-new-room.jpg'
     };
 };
 
@@ -1097,7 +1097,9 @@ window._rebuildHdrEnvMap = function() {
     const pmremGen = new THREE.PMREMGenerator(renderer);
     pmremGen.compileEquirectangularShader();
     window._hdrPmremGen = pmremGen;
-    const hdrUrl = (window._hdrSource || 'images/hotel_room_4k.hdr') + '?v=20261207hotel1';
+    const srcPath = window._hdrSource || 'images/hdri-new-room.jpg';
+    const hdrUrl = srcPath + '?v=20261207newroom1';
+    const isRadianceFile = /\.hdr(\?|$)/i.test(srcPath);
     const onReady = function(hdrTexture, isRadiance) {
         window._hdrIsRadiance = !!isRadiance;
         window._hdrRawTexture = hdrTexture;
@@ -1112,24 +1114,32 @@ window._rebuildHdrEnvMap = function() {
             window._rebuildHdrEnvMap();
         });
     };
-    if (typeof THREE.RGBELoader === 'function') {
+    const loadJpg = function(url) {
+        new THREE.TextureLoader().load(url, function(tex) {
+            tex.mapping = THREE.EquirectangularReflectionMapping;
+            tex.encoding = THREE.sRGBEncoding;
+            onReady(tex, false);
+        }, undefined, function(err) {
+            console.warn('[HDR] JPG load failed, falling back to hdri.jpg', err);
+            new THREE.TextureLoader().load('images/hdri.jpg', function(tex) {
+                tex.mapping = THREE.EquirectangularReflectionMapping;
+                tex.encoding = THREE.sRGBEncoding;
+                onReady(tex, false);
+            });
+        });
+    };
+    if (isRadianceFile && typeof THREE.RGBELoader === 'function') {
         const loader = new THREE.RGBELoader();
         if (THREE.HalfFloatType && loader.setDataType) loader.setDataType(THREE.HalfFloatType);
         loader.load(hdrUrl, function(hdrTexture) {
             hdrTexture.mapping = THREE.EquirectangularReflectionMapping;
             onReady(hdrTexture, true);
         }, undefined, function(err) {
-            console.warn('[HDR] RGBE load failed, falling back to hdri.jpg', err);
-            new THREE.TextureLoader().load('images/hdri.jpg', function(tex) {
-                tex.encoding = THREE.sRGBEncoding;
-                onReady(tex, false);
-            });
+            console.warn('[HDR] RGBE load failed, falling back to JPG', err);
+            loadJpg('images/hdri-new-room.jpg?v=20261207newroom1');
         });
     } else {
-        new THREE.TextureLoader().load('images/hdri.jpg', function(tex) {
-            tex.encoding = THREE.sRGBEncoding;
-            onReady(tex, false);
-        });
+        loadJpg(hdrUrl);
     }
 })();
 
