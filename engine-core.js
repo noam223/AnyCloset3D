@@ -745,7 +745,7 @@ window._hdrIsRadiance = false; // true when source is .hdr (linear), false for s
 window._hdrExposure = 2.80;
 window._hdrCompress = 0.39;    // 0 = no highlight crush, 1 = strong Reinhard
 window._hdrGamma = 0.94;       // midtone curve in bake (<1 lifts shadows a bit)
-window._hdrMirrorRoughness = 0.02;
+window._hdrMirrorRoughness = 0.0; // sharp mirrors like the old equirect path
 window._hdrIntensity = {
     profile: 1.1,
     mirror: 1.57,
@@ -754,11 +754,31 @@ window._hdrIntensity = {
 window._HDR_SETTINGS_KEY = 'anycloset_hdr_settings';
 window._HDR_SETTINGS_POST = 'http://127.0.0.1:8766/';
 
-/** Env map for mirrors/glass: prefer PMREM.
- *  Baking into a WebGLRenderTarget equirect and using it directly as envMap makes r128 try a
- *  cube conversion via texImage2D → "Overload resolution failed" and black mirrors. */
+/** Mirrors use sharp equirect DataTexture (like the old path). PMREM is soft on large doors. */
 window._hdrReflectionMap = function() {
-    return window._hdrEnvMap || window._hdrEnvMapSharp || null;
+    return window._hdrEnvMapSharp || window._hdrEnvMap || null;
+};
+
+/** Copy a HalfFloat bake RT into a real Float DataTexture so r128 can cube-convert without texImage2D errors. */
+window._hdrRtToDataTexture = function(rt) {
+    const w = rt.width, h = rt.height;
+    const pixels = new Float32Array(w * h * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, w, h, pixels);
+    // readRenderTargetPixels is bottom-up
+    const flipped = new Float32Array(w * h * 4);
+    const stride = w * 4;
+    for (let y = 0; y < h; y++) {
+        flipped.set(pixels.subarray(y * stride, (y + 1) * stride), (h - 1 - y) * stride);
+    }
+    const tex = new THREE.DataTexture(flipped, w, h, THREE.RGBAFormat, THREE.FloatType);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.encoding = THREE.LinearEncoding;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    tex.flipY = false;
+    tex.needsUpdate = true;
+    return tex;
 };
 
 window._getHdrSettings = function() {
@@ -891,9 +911,9 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     return rt.texture;
 };
 
-// Re-generate env maps with rotated + scaled source texture:
-//   _hdrEnvMap        = PMREM cubemap  (safe envMap for materials)
-//   _hdrEnvMapSharp   = baked equirect (RT texture — do not needsUpdate/dispose texture alone)
+// Re-generate env maps:
+//   _hdrEnvMapSharp = sharp Float DataTexture equirect for mirrors (old look, not soft PMREM)
+//   _hdrEnvMap      = PMREM for wood/floor sheen only
 window._rebuildHdrEnvMap = function() {
     if (!window._hdrRawTexture || !window._hdrPmremGen) return;
     const rotOffset = window._hdrRotation || 0;
@@ -903,28 +923,34 @@ window._rebuildHdrEnvMap = function() {
         ? ((window._hdrExposure != null && window._hdrExposure > 0) ? window._hdrExposure : 1.0)
         : 1.0;
 
-    // Dispose previous PMREM only (bake RT is replaced inside _rotateEquirect)
     if (window._hdrEnvMap && window._hdrEnvMap !== window._hdrEnvMapSharp && window._hdrEnvMap.dispose) {
         try { window._hdrEnvMap.dispose(); } catch (e) { /* ignore */ }
+    }
+    if (window._hdrEnvMapSharp && window._hdrEnvMapSharp.dispose) {
+        try { window._hdrEnvMapSharp.dispose(); } catch (e) { /* ignore */ }
     }
     window._hdrEnvMapSharp = null;
     window._hdrEnvMap = null;
 
-    const rotated = window._rotateEquirect(window._hdrRawTexture, rotOffset, scale, exposure, offsetV);
-    rotated.mapping = THREE.EquirectangularReflectionMapping;
-    rotated.encoding = window._hdrIsRadiance ? THREE.LinearEncoding : THREE.sRGBEncoding;
-    rotated.generateMipmaps = false;
-    rotated.minFilter = THREE.LinearFilter;
-    rotated.magFilter = THREE.LinearFilter;
-    // CRITICAL: do not set rotated.needsUpdate — RT textures have no .image to upload
-    window._hdrEnvMapSharp = rotated;
+    // Bake settings into an RT, then copy to a real DataTexture (sharp + safe for r128 cube convert)
+    window._rotateEquirect(window._hdrRawTexture, rotOffset, scale, exposure, offsetV);
+    const bakeRT = window._hdrBakeRT;
+    let sharp = null;
+    try {
+        sharp = window._hdrRtToDataTexture(bakeRT);
+    } catch (e) {
+        console.warn('[HDR] RT→DataTexture failed, falling back to raw HDR', e);
+        sharp = window._hdrRawTexture;
+        sharp.mapping = THREE.EquirectangularReflectionMapping;
+    }
+    window._hdrEnvMapSharp = sharp;
 
     try {
-        const envMap = window._hdrPmremGen.fromEquirectangular(rotated).texture;
+        const envMap = window._hdrPmremGen.fromEquirectangular(sharp).texture;
         window._hdrEnvMap = envMap;
     } catch (e) {
-        console.warn('[HDR] PMREM failed, using sharp equirect', e);
-        window._hdrEnvMap = rotated;
+        console.warn('[HDR] PMREM failed', e);
+        window._hdrEnvMap = sharp;
     }
 
     if (typeof window._polishAllTexturedMaterials === 'function') window._polishAllTexturedMaterials();
@@ -1076,7 +1102,7 @@ window._saveHdrSettings = async function() {
         const defaults = {
             exposure: 2.80, scale: 0.20, rotation: 0.17, offsetV: -0.08,
             compress: 0.39, gamma: 0.94,
-            mirror: 1.57, glass: 0.35, profile: 1.1, mirrorRoughness: 0.02,
+            mirror: 1.57, glass: 0.35, profile: 1.1, mirrorRoughness: 0,
             source: 'images/hotel_room_4k.hdr'
         };
 
