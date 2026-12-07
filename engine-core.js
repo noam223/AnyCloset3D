@@ -890,6 +890,8 @@ function _renderMirrorRoomReflection() {
 
     // Hide wardrobe + UI so the reflected camera (behind the doors) can see the room
     const hidden = [];
+    const sideRestore = [];
+    const openingShown = [];
     function hideObj(o) {
         if (!o || !o.visible) return;
         o.visible = false;
@@ -923,11 +925,44 @@ function _renderMirrorRoomReflection() {
             hideObj(c);
         }
     }
-    // Hide room meshes behind the mirror (back wall etc.) — otherwise they fill the RT as a flat wall.
+
+    // Only hide the wall the wardrobe sits on (inward normal ≈ mirror N). Other walls + doors
+    // must stay — including walls the main camera culls with FrontSide when standing outside.
+    const rgMtx = window._roomGroup.matrixWorld;
     window._roomGroup.traverse(function(o) {
-        if (!o.isMesh || !o.visible) return;
-        o.getWorldPosition(_mrTmp);
-        if (_mrN.dot(_mrTmp.sub(_mrP)) < -1) hideObj(o);
+        if (!o.isMesh) return;
+        const wallId = o.userData && o.userData.roomWall;
+        if (!wallId) return;
+        const ln = _roomWallNormal(wallId);
+        _mrTmp.set(ln.x, 0, ln.z).transformDirection(rgMtx).normalize();
+        // Same direction as mirror normal → wall behind the wardrobe
+        if (_mrTmp.dot(_mrN) > 0.5) hideObj(o);
+    });
+
+    // Doors/windows hidden for the main camera outside a wall — force them on in the mirror.
+    [window._roomDoorMeshes, window._roomWindowMeshes].forEach(function(arr) {
+        if (!arr) return;
+        for (let i = 0; i < arr.length; i++) {
+            const g = arr[i];
+            if (!g || g.visible) continue;
+            g.visible = true;
+            openingShown.push(g);
+        }
+    });
+
+    // Side/front walls the main camera "walks through" (FrontSide culled) still need to draw
+    // from the reflected eye — DoubleSide only for walls we did NOT hide above.
+    window._roomGroup.traverse(function(o) {
+        if (!o.isMesh || !o.visible || !o.material) return;
+        if (o.userData && o.userData.roomWall) {
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (let mi = 0; mi < mats.length; mi++) {
+                const mat = mats[mi];
+                if (!mat || mat.side !== THREE.FrontSide) continue;
+                sideRestore.push({ mat: mat, side: mat.side });
+                mat.side = THREE.DoubleSide;
+            }
+        }
     });
     window._roomGroup.visible = true;
 
@@ -949,6 +984,8 @@ function _renderMirrorRoomReflection() {
         renderer.localClippingEnabled = prevLocalClip;
         renderer.setRenderTarget(prevRT);
         hidden.forEach(function(o) { o.visible = true; });
+        sideRestore.forEach(function(e) { e.mat.side = e.side; });
+        openingShown.forEach(function(o) { o.visible = false; });
         if (!window._roomVisible && window._roomGroup) window._roomGroup.visible = false;
         else {
             window._roomGroup.visible = roomWasVisible;
@@ -4637,9 +4674,11 @@ function _buildRoom() {
     const backWall = new THREE.Mesh(
         _roomWallGeometry(roomW, roomH, _roomWallHoles('back', _openings, roomCenterX, _sideWallCZ, roomH)),
         makeWallMat(roomW, roomH));
-        backWall.position.set(roomCenterX, roomH / 2, backZ);
+    backWall.position.set(roomCenterX, roomH / 2, backZ);
     backWall.userData._roomOwned = true;
-        rg.add(backWall);
+    backWall.userData.roomPart = 'wall';
+    backWall.userData.roomWall = 'back';
+    rg.add(backWall);
 
     // ── Left wall ──────────────────────────────────────────────────────────
     // Always brick texture
@@ -4649,6 +4688,8 @@ function _buildRoom() {
     leftWall.rotation.y = Math.PI / 2;
     leftWall.position.set(leftWallX, roomH / 2, _sideWallCZ);
     leftWall.userData._roomOwned = true;
+    leftWall.userData.roomPart = 'wall';
+    leftWall.userData.roomWall = 'left';
     rg.add(leftWall);
 
     // ── Right wall ─────────────────────────────────────────────────────────
@@ -4659,6 +4700,8 @@ function _buildRoom() {
     rightWall.rotation.y = -Math.PI / 2;
     rightWall.position.set(rightWallX, roomH / 2, _sideWallCZ);
     rightWall.userData._roomOwned = true;
+    rightWall.userData.roomPart = 'wall';
+    rightWall.userData.roomWall = 'right';
     rg.add(rightWall);
 
     // ── Skirting boards (interrupted at floor-level openings such as the door) ──
