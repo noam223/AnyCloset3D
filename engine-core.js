@@ -4480,17 +4480,39 @@ window._rotateBed = function() {
         return;
     }
     const loader = new THREE.GLTFLoader();
-    loader.load('images/model-bed.glb?v=20261208b', function(gltf) {
-        const grp = gltf.scene;
+    loader.load('images/model-bed.glb?v=20261208c', function(gltf) {
+        const raw = gltf.scene;
+        // Tripo bed: headboard on local -X, length along +X. Plan/2D expect headboard on
+        // local -Z (length along Z) — nest a -90° yaw so rotate/footprint stay in sync.
+        raw.rotation.y = -Math.PI / 2;
+        const grp = new THREE.Group();
+        grp.add(raw);
+
         grp.traverse(function(child) {
-            if (child.isMesh) {
-                child.castShadow    = true;
-                child.receiveShadow = true;
-            }
+            if (!child.isMesh) return;
+            child.castShadow = true;
+            child.receiveShadow = true;
+            if (!child.material) return;
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            mats.forEach(function(mat) {
+                // Renderer is linear (r128 default). GLTF sRGB maps decode midtones into walnut.
+                [mat.map, mat.emissiveMap].forEach(function(tex) {
+                    if (!tex || THREE.LinearEncoding === undefined) return;
+                    tex.encoding = THREE.LinearEncoding;
+                    tex.needsUpdate = true;
+                });
+                // Keep the albedo close to natural oak (model texture), not darkened by env sheen.
+                if (mat.color) mat.color.setRGB(1, 1, 1);
+                mat.metalness = 0;
+                if (mat.roughness == null || mat.roughness > 0.75) mat.roughness = 0.62;
+                mat.envMapIntensity = 0.2;
+                mat.needsUpdate = true;
+            });
         });
 
-        // Auto-compute scale: measure bounding box of the raw model,
-        // then scale so the longest horizontal dimension = 200cm (a typical bed length).
+        // Auto-compute scale: measure bounding box after yaw, then scale so the
+        // longest horizontal dimension = 200cm (a typical bed length).
+        grp.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(grp);
         const size = new THREE.Vector3();
         box.getSize(size);
@@ -4504,7 +4526,7 @@ window._rotateBed = function() {
         }
         // Shorter horizontal axis = bed width (for width-only scaling)
         window._bedWidthAxis = size.x <= size.z ? 'x' : 'z';
-        console.log('[model-bed.glb] autoScale:', window._bedAutoScale.toFixed(3));
+        console.log('[model-bed.glb] autoScale:', window._bedAutoScale.toFixed(3), 'widthAxis:', window._bedWidthAxis);
 
         window._bedGroup = grp;
         // Trigger a room rebuild so the bed appears immediately if room is visible
