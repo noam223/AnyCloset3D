@@ -606,6 +606,12 @@ function _syncRoomBackdrop(cam) {
         if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
         return;
     }
+    // Room toggle off: keep geometry for mirrors, but never show it in the main view.
+    if (rg && !window._roomVisible) {
+        rg.visible = false;
+        if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
+        return;
+    }
     if (!rg || !window._roomIsBackdrop()) {
         if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
         return;
@@ -622,6 +628,8 @@ function _syncRoomBackdrop(cam) {
 
 scene.onBeforeRender = function(r, s, cam) {
     _syncRoomBackdrop(cam);
+    // Mirror pass must keep walls/openings that the main camera culled (FrontSide / outside).
+    if (window._mirrorRoomPass || window._floorReflPass) return;
     // Also when room is the subject (תצוגת חדר / presentation), not only backdrop mode
     if (window._roomGroup && window._roomGroup.visible && !window._roomIsBackdrop()) {
         _syncRoomOutsideOpenings(cam);
@@ -785,12 +793,27 @@ function _pickRoomMirrorMesh() {
     return null;
 }
 
+function _ensureRoomGeometryForMirror() {
+    if (!window._roomGroup) return false;
+    if (window._roomGroup.children.length > 0) return true;
+    // Build even when the room toggle is off — mirrors still need the scene.
+    const prev = window._roomVisible;
+    window._roomVisible = true;
+    try {
+        if (typeof _buildRoom === 'function') _buildRoom();
+    } finally {
+        window._roomVisible = prev;
+        if (!prev) window._roomGroup.visible = false;
+    }
+    return window._roomGroup.children.length > 0;
+}
+
 function _renderMirrorRoomReflection() {
     _mirrorRoomRefl.strength.value = 0;
     if (window._mirrorRoomReflectOff || window._aoAutoOff) return;
-    // Use the user toggle, not rg.visible — floor refl can leave the group hidden.
-    if (!window._roomVisible || !window._roomGroup) return;
-    if (window._isIPhoneDevice) return; // keep HDRI on iPhone — extra pass is too heavy
+    if (!window._roomGroup) return;
+    // Room may be toggled off in the editor — still reflect it in the mirrors.
+    if (!_ensureRoomGeometryForMirror()) return;
     const mirror = _pickRoomMirrorMesh();
     if (!mirror) return;
     window._roomGroup.visible = true;
@@ -864,6 +887,8 @@ function _renderMirrorRoomReflection() {
 
     // Hide wardrobe + UI so the reflected camera (behind the doors) can see the room
     const hidden = [];
+    const sideRestore = [];
+    const openingRestore = [];
     function hideObj(o) {
         if (!o || !o.visible) return;
         o.visible = false;
@@ -897,7 +922,36 @@ function _renderMirrorRoomReflection() {
             hideObj(c);
         }
     }
-    if (window._roomGroup) window._roomGroup.visible = true;
+    // Walls are FrontSide (inward) so the main camera can walk through them.
+    // In the mirror RT we need those walls visible from outside → DoubleSide for the pass.
+    window._roomGroup.traverse(function(o) {
+        if (!o.isMesh || !o.material) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (let mi = 0; mi < mats.length; mi++) {
+            const mat = mats[mi];
+            if (!mat || mat.side == null) continue;
+            if (mat.side === THREE.FrontSide) {
+                sideRestore.push({ mat: mat, side: mat.side });
+                mat.side = THREE.DoubleSide;
+                mat.needsUpdate = true;
+            }
+        }
+        if (!o.visible) {
+            openingRestore.push(o);
+            o.visible = true;
+        }
+    });
+    // Openings hidden by _syncRoomOutsideOpenings for the main camera
+    [window._roomWindowMeshes, window._roomDoorMeshes].forEach(function(arr) {
+        if (!arr) return;
+        for (let i = 0; i < arr.length; i++) {
+            const g = arr[i];
+            if (!g || g.visible) continue;
+            openingRestore.push(g);
+            g.visible = true;
+        }
+    });
+    window._roomGroup.visible = true;
 
     const prevRT = renderer.getRenderTarget();
     window._mirrorRoomPass = true;
@@ -909,6 +963,14 @@ function _renderMirrorRoomReflection() {
         window._mirrorRoomPass = false;
         renderer.setRenderTarget(prevRT);
         hidden.forEach(function(o) { o.visible = true; });
+        sideRestore.forEach(function(e) {
+            e.mat.side = e.side;
+            e.mat.needsUpdate = true;
+        });
+        openingRestore.forEach(function(o) { o.visible = false; });
+        // Restore main-view room visibility (hidden when toggle is off)
+        if (!window._roomVisible && window._roomGroup) window._roomGroup.visible = false;
+        else _syncRoomBackdrop(camera);
     }
     _mirrorRoomRefl.map.value = _mirrorRoomRefl.rt.texture;
     _mirrorRoomRefl.strength.value = 1.0;
@@ -955,7 +1017,12 @@ window._createHdrMirrorMaterial = function(opts) {
     const opacity = (opts.opacity != null) ? opts.opacity : 1.0;
     const transparent = !!opts.transparent || opacity < 0.999;
 
-    if (!map) {
+    const kind = opts.kind || 'mirror';
+    const useRoomRefl = (kind !== 'glass');
+    // Mirrors: planar room only — no HDRI image. Glass keeps the equirect fallback.
+    const mirrorOnly = useRoomRefl;
+
+    if (!map && !mirrorOnly) {
         return new THREE.MeshStandardMaterial({
             color: tint, metalness: 1, roughness: 0,
             envMapIntensity: intensity, transparent: transparent, opacity: opacity,
@@ -964,13 +1031,13 @@ window._createHdrMirrorMaterial = function(opts) {
         });
     }
 
-    if (map.wrapS !== THREE.RepeatWrapping) map.wrapS = THREE.RepeatWrapping;
-    if (map.wrapT !== THREE.ClampToEdgeWrapping) map.wrapT = THREE.ClampToEdgeWrapping;
-    map.minFilter = THREE.LinearFilter;
-    map.magFilter = THREE.LinearFilter;
-    map.generateMipmaps = false;
-
-    const useRoomRefl = (opts.kind !== 'glass');
+    if (map) {
+        if (map.wrapS !== THREE.RepeatWrapping) map.wrapS = THREE.RepeatWrapping;
+        if (map.wrapT !== THREE.ClampToEdgeWrapping) map.wrapT = THREE.ClampToEdgeWrapping;
+        map.minFilter = THREE.LinearFilter;
+        map.magFilter = THREE.LinearFilter;
+        map.generateMipmaps = false;
+    }
     const mat = new THREE.ShaderMaterial({
         uniforms: {
             envMap: { value: map },
@@ -985,7 +1052,8 @@ window._createHdrMirrorMaterial = function(opts) {
             roomReflMap: _mirrorRoomRefl.map,
             roomReflMtx: _mirrorRoomRefl.mtx,
             roomReflStrength: _mirrorRoomRefl.strength,
-            useRoomRefl: { value: useRoomRefl ? 1.0 : 0.0 }
+            useRoomRefl: { value: useRoomRefl ? 1.0 : 0.0 },
+            noHdri: { value: mirrorOnly ? 1.0 : 0.0 }
         },
         vertexShader: [
             'uniform mat4 roomReflMtx;',
@@ -1004,7 +1072,7 @@ window._createHdrMirrorMaterial = function(opts) {
             'uniform sampler2D envMap;',
             'uniform sampler2D roomReflMap;',
             'uniform float intensity, exposure, offsetU, offsetV, scale, compress, opacity;',
-            'uniform float roomReflStrength, useRoomRefl;',
+            'uniform float roomReflStrength, useRoomRefl, noHdri;',
             'uniform vec3 tint;',
             'varying vec3 vWorldPos;',
             'varying vec3 vNormalW;',
@@ -1040,7 +1108,11 @@ window._createHdrMirrorMaterial = function(opts) {
             '      usedRoom = true;',
             '    }',
             '  }',
-            '  if (!usedRoom) col = hdriSample();',
+            '  if (!usedRoom) {',
+            // Mirrors: soft plaster fallback — never the HDRI photo
+            '    if (noHdri > 0.5) col = tint * vec3(0.92, 0.91, 0.89) * intensity;',
+            '    else col = hdriSample();',
+            '  }',
             '  gl_FragColor = vec4(col, opacity);',
             '}'
         ].join('\n'),
@@ -1049,8 +1121,9 @@ window._createHdrMirrorMaterial = function(opts) {
         side: opts.side != null ? opts.side : THREE.FrontSide
     });
     mat.userData.isHdrMirror = true;
-    mat.userData.hdrMirrorKind = opts.kind || 'mirror';
+    mat.userData.hdrMirrorKind = kind;
     mat.userData.usesRoomRefl = useRoomRefl;
+    mat.userData.noHdri = mirrorOnly;
     return mat;
 };
 
@@ -1602,8 +1675,13 @@ window._toggleRoom = function() {
         return;
     }
     window._roomVisible = !window._roomVisible;
-    // _buildRoom respects the _roomVisible flag: clears children and returns when false
-    if (typeof _buildRoom === 'function') _buildRoom();
+    if (window._roomVisible) {
+        // Rebuild / show — mirrors keep using the same room geometry when toggled off.
+        if (typeof _buildRoom === 'function') _buildRoom();
+    } else if (window._roomGroup) {
+        // Hide only — keep children so wardrobe mirrors still reflect the room.
+        window._roomGroup.visible = false;
+    }
     const btn = document.getElementById('btn-toggle-room') || document.getElementById('btn-room-plan');
     if (btn) {
         btn.innerHTML = window._roomVisible
@@ -1617,6 +1695,7 @@ window._toggleRoom = function() {
     if (typeof window._updateBedHandles === 'function') window._updateBedHandles();
     if (typeof window._updateRoomPropsUI === 'function') window._updateRoomPropsUI();
     if (typeof window._syncEditorFloorGrid === 'function') window._syncEditorFloorGrid();
+    if (typeof window._requestRender === 'function') window._requestRender(true);
 };
 
 // ---- Room as a backdrop behind the cabinet in the editor (toolbar toggle, remembered per browser) ----
