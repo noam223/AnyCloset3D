@@ -600,6 +600,12 @@ function _syncRoomOutsideOpenings(cam) {
  */
 function _syncRoomBackdrop(cam) {
     const rg = window._roomGroup;
+    // Mirror planar pass renders from behind the doors — always keep the room on.
+    if (window._mirrorRoomPass) {
+        if (rg) rg.visible = true;
+        if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
+        return;
+    }
     if (!rg || !window._roomIsBackdrop()) {
         if (typeof window._syncRoomEditorChrome === 'function') window._syncRoomEditorChrome();
         return;
@@ -815,30 +821,37 @@ function _renderMirrorRoomReflection() {
         _mirrorRoomRefl.rt.setSize(w, h);
     }
 
-    // Reflect camera across the mirror plane (must use real look-at / view dir — not a 1-unit offset)
+    // Reflect the camera basis across the mirror (Householder). A plane reflection
+    // flips handedness, so negate X. Write into rc.matrix — render() rebuilds
+    // matrixWorld from matrix, so setting only matrixWorld is overwritten.
     const rc = _mirrorRoomRefl.cam;
-    _mrRot.extractRotation(camera.matrixWorld);
-    _mrUp.set(0, 1, 0).applyMatrix4(_mrRot);
-    if (typeof controls !== 'undefined' && controls && controls.target) {
-        _mrTarget.copy(controls.target);
-    } else {
-        camera.getWorldDirection(_mrTmp);
-        _mrTarget.copy(camera.position).add(_mrTmp);
+    function reflectDir(out, v) {
+        out.copy(v).addScaledVector(_mrN, -2 * _mrN.dot(v));
     }
-
     function reflectPoint(out, v) {
         const d = _mrN.dot(_mrTmp.copy(v).sub(_mrP));
         out.copy(v).addScaledVector(_mrN, -2 * d);
     }
+    const e = camera.matrixWorld.elements;
+    _mrTarget.set(e[0], e[1], e[2]); // x axis
+    _mrUp.set(e[4], e[5], e[6]);     // y axis
+    _mrPos.set(e[8], e[9], e[10]);    // z axis (temp)
+    reflectDir(_mrTarget, _mrTarget); _mrTarget.negate();
+    reflectDir(_mrUp, _mrUp);
+    reflectDir(_mrPos, _mrPos);
+    const zAxisX = _mrPos.x, zAxisY = _mrPos.y, zAxisZ = _mrPos.z;
     reflectPoint(_mrPos, camera.position);
-    _mrTmp.copy(_mrTarget);
-    reflectPoint(_mrTarget, _mrTmp);
-    _mrUp.addScaledVector(_mrN, -2 * _mrN.dot(_mrUp));
 
+    rc.matrixAutoUpdate = false;
+    rc.matrix.makeBasis(
+        _mrTarget,
+        _mrUp,
+        _mrTmp.set(zAxisX, zAxisY, zAxisZ)
+    );
+    rc.matrix.setPosition(_mrPos);
+    rc.matrixWorld.copy(rc.matrix);
+    rc.matrixWorldInverse.copy(rc.matrixWorld).invert();
     rc.position.copy(_mrPos);
-    rc.up.copy(_mrUp);
-    rc.lookAt(_mrTarget);
-    rc.updateMatrixWorld();
     rc.projectionMatrix.copy(camera.projectionMatrix);
     rc.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
     _mirrorRoomRefl.mtx.value.copy(_frBias).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
@@ -850,9 +863,17 @@ function _renderMirrorRoomReflection() {
         o.visible = false;
         hidden.push(o);
     }
+    function underRoom(o) {
+        for (let p = o; p; p = p.parent) if (p === window._roomGroup) return true;
+        return false;
+    }
     if (typeof cabinetGroup !== 'undefined' && cabinetGroup) hideObj(cabinetGroup);
+    (window._roomMirrorMeshes || []).forEach(hideObj);
     scene.traverseVisible(function(o) {
-        if (o === window._roomGroup) return;
+        if (underRoom(o)) {
+            if (o.isLine || o.isPoints || o.isSprite) hideObj(o);
+            return;
+        }
         if (o.isLine || o.isPoints || o.isSprite) { hideObj(o); return; }
         if (!o.isMesh || !o.material) return;
         const mat0 = Array.isArray(o.material) ? o.material[0] : o.material;
@@ -861,27 +882,25 @@ function _renderMirrorRoomReflection() {
         else if (o.userData && o.userData.isRoomMirror) hideObj(o);
         else if (mat0.userData && mat0.userData.isHdrMirror && mat0.userData.hdrMirrorKind !== 'glass') hideObj(o);
     });
-    // Extra wing / space cabinet roots (siblings of cabinetGroup)
     for (let i = 0; i < scene.children.length; i++) {
         const c = scene.children[i];
         if (!c || !c.visible || c === window._roomGroup) continue;
-        if (c.isLight || c.isCamera) continue;
-        if (c === cabinetGroup) continue;
-        if (c.isGroup && c.children && c.children.length && !(c.isLight)) {
-            // Hide other placed cabinets / props that sit in front of the room from the reflected eye
-            if (c.userData && (c.userData.isSpaceCabinet || c.userData.isWingRoot || c.userData.isCabinetRoot)) {
-                hideObj(c);
-            }
+        if (c.isLight || c.isCamera || c === cabinetGroup) continue;
+        if (c.isGroup && c.children && c.children.length && c.userData &&
+            (c.userData.isSpaceCabinet || c.userData.isWingRoot || c.userData.isCabinetRoot)) {
+            hideObj(c);
         }
     }
     if (window._roomGroup) window._roomGroup.visible = true;
 
     const prevRT = renderer.getRenderTarget();
+    window._mirrorRoomPass = true;
     try {
         renderer.setRenderTarget(_mirrorRoomRefl.rt);
         renderer.clear();
         renderer.render(scene, rc);
     } finally {
+        window._mirrorRoomPass = false;
         renderer.setRenderTarget(prevRT);
         hidden.forEach(function(o) { o.visible = true; });
     }
