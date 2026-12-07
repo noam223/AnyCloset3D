@@ -14,10 +14,12 @@ const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container
 const _isViewerPage = /\/viewer\.html/i.test(location.pathname || '') || /\bviewer\.html\b/i.test(location.href || '');
 const _ua = navigator.userAgent || '';
 const _isIOS = /iPad|iPhone|iPod/.test(_ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const _isIPhone = /iPhone/.test(_ua);
 const _isCoarsePointer = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 const _isMobileGPU = _isIOS || _isCoarsePointer || /Android/i.test(_ua);
 window._isViewerPage = _isViewerPage;
 window._isIOSDevice = _isIOS;
+window._isIPhoneDevice = _isIPhone;
 window._isMobileGPU = _isMobileGPU;
 // Stability (no crash): no preserveDrawingBuffer, no shadows on mobile viewer, no poll storm.
 // Quality: keep antialias + Retina-ish DPR (2×) — full 3× was a major OOM contributor on iPhone.
@@ -814,19 +816,21 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     const img = srcTex.image;
     let w = (img && img.width)  ? img.width  : 2048;
     let h = (img && img.height) ? img.height : 1024;
-    // Keep full 4K — downsampling to 2K was the main cause of soft/pixelated mirrors
-    const maxW = 4096;
+    // Full 4K on desktop/Android/iPad; iPhone only uses a lighter bake to avoid OOM
+    const iphoneLite = !!(window._isIPhoneDevice);
+    const maxW = iphoneLite ? 1536 : 4096;
     if (w > maxW) {
         h = Math.max(1, Math.round(h * (maxW / w)));
         w = maxW;
     }
-    // Wide zoom-out samples a huge UV range; mipmaps keep it sharp instead of blocky
+    // Wide zoom-out samples a huge UV range; mipmaps keep it sharp instead of blocky (skip on iPhone)
+    const useMips = !iphoneLite;
     const rt = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.HalfFloatType,
         format: THREE.RGBAFormat,
-        minFilter: THREE.LinearMipmapLinearFilter,
+        minFilter: useMips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter,
         magFilter: THREE.LinearFilter,
-        generateMipmaps: true,
+        generateMipmaps: useMips,
         depthBuffer: false,
         stencilBuffer: false
     });
@@ -840,8 +844,8 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     const prevGenMips = srcTex.generateMipmaps;
     srcTex.wrapS = THREE.RepeatWrapping;
     srcTex.wrapT = THREE.ClampToEdgeWrapping;
-    srcTex.generateMipmaps = true;
-    srcTex.minFilter = THREE.LinearMipmapLinearFilter;
+    srcTex.generateMipmaps = useMips;
+    srcTex.minFilter = useMips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
     srcTex.magFilter = THREE.LinearFilter;
     srcTex.needsUpdate = true;
     const mat2 = new THREE.ShaderMaterial({
@@ -878,8 +882,13 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure, offsetV) {
     srcTex.generateMipmaps = prevGenMips;
     mat2.dispose(); geo2.dispose();
     // Ensure mip chain exists on the baked equirect for sharp wide-FOV mirror sampling
-    rt.texture.generateMipmaps = true;
-    rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
+    if (useMips) {
+        rt.texture.generateMipmaps = true;
+        rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
+    } else {
+        rt.texture.generateMipmaps = false;
+        rt.texture.minFilter = THREE.LinearFilter;
+    }
     rt.texture.magFilter = THREE.LinearFilter;
     rt.texture.needsUpdate = true;
     return rt.texture;
@@ -907,14 +916,20 @@ window._rebuildHdrEnvMap = function() {
     const rotated = window._rotateEquirect(window._hdrRawTexture, rotOffset, scale, exposure, offsetV);
     rotated.mapping = THREE.EquirectangularReflectionMapping;
     rotated.encoding = window._hdrIsRadiance ? THREE.LinearEncoding : THREE.sRGBEncoding;
-    rotated.generateMipmaps = true;
-    rotated.minFilter = THREE.LinearMipmapLinearFilter;
+    const iphoneLite = !!(window._isIPhoneDevice);
+    if (iphoneLite) {
+        rotated.generateMipmaps = false;
+        rotated.minFilter = THREE.LinearFilter;
+    } else {
+        rotated.generateMipmaps = true;
+        rotated.minFilter = THREE.LinearMipmapLinearFilter;
+        try {
+            const maxAniso = renderer.capabilities && renderer.capabilities.getMaxAnisotropy
+                ? renderer.capabilities.getMaxAnisotropy() : 1;
+            rotated.anisotropy = Math.min(8, maxAniso || 1);
+        } catch (e) { /* ignore */ }
+    }
     rotated.magFilter = THREE.LinearFilter;
-    try {
-        const maxAniso = renderer.capabilities && renderer.capabilities.getMaxAnisotropy
-            ? renderer.capabilities.getMaxAnisotropy() : 1;
-        rotated.anisotropy = Math.min(8, maxAniso || 1);
-    } catch (e) { /* ignore */ }
     rotated.needsUpdate = true;
     window._hdrEnvMapSharp = rotated;
 
