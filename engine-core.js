@@ -815,21 +815,24 @@ function _renderMirrorRoomReflection() {
         _mirrorRoomRefl.rt.setSize(w, h);
     }
 
-    // Reflect camera across the mirror plane
+    // Reflect camera across the mirror plane (must use real look-at / view dir — not a 1-unit offset)
     const rc = _mirrorRoomRefl.cam;
     _mrRot.extractRotation(camera.matrixWorld);
-    _mrTarget.set(0, 0, -1).applyMatrix4(_mrRot).add(camera.position);
     _mrUp.set(0, 1, 0).applyMatrix4(_mrRot);
+    if (typeof controls !== 'undefined' && controls && controls.target) {
+        _mrTarget.copy(controls.target);
+    } else {
+        camera.getWorldDirection(_mrTmp);
+        _mrTarget.copy(camera.position).add(_mrTmp);
+    }
 
     function reflectPoint(out, v) {
         const d = _mrN.dot(_mrTmp.copy(v).sub(_mrP));
         out.copy(v).addScaledVector(_mrN, -2 * d);
     }
     reflectPoint(_mrPos, camera.position);
-    // Reflect look-at using a temp copy so we don't feed the output into itself
     _mrTmp.copy(_mrTarget);
     reflectPoint(_mrTarget, _mrTmp);
-    // Reflect up as a free vector (direction)
     _mrUp.addScaledVector(_mrN, -2 * _mrN.dot(_mrUp));
 
     rc.position.copy(_mrPos);
@@ -840,22 +843,38 @@ function _renderMirrorRoomReflection() {
     rc.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
     _mirrorRoomRefl.mtx.value.copy(_frBias).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
 
+    // Hide wardrobe + UI so the reflected camera (behind the doors) can see the room
     const hidden = [];
+    function hideObj(o) {
+        if (!o || !o.visible) return;
+        o.visible = false;
+        hidden.push(o);
+    }
+    if (typeof cabinetGroup !== 'undefined' && cabinetGroup) hideObj(cabinetGroup);
     scene.traverseVisible(function(o) {
-        if (o.isLine || o.isPoints || o.isSprite) {
-            hidden.push(o);
-            return;
-        }
+        if (o === window._roomGroup) return;
+        if (o.isLine || o.isPoints || o.isSprite) { hideObj(o); return; }
         if (!o.isMesh || !o.material) return;
         const mat0 = Array.isArray(o.material) ? o.material[0] : o.material;
         if (!mat0) return;
-        if (mat0.isMeshBasicMaterial) { hidden.push(o); return; }
-        if (o.userData && o.userData.isRoomMirror) { hidden.push(o); return; }
-        if (mat0.userData && mat0.userData.isHdrMirror && mat0.userData.hdrMirrorKind !== 'glass') {
-            hidden.push(o);
-        }
+        if (mat0.isMeshBasicMaterial) hideObj(o);
+        else if (o.userData && o.userData.isRoomMirror) hideObj(o);
+        else if (mat0.userData && mat0.userData.isHdrMirror && mat0.userData.hdrMirrorKind !== 'glass') hideObj(o);
     });
-    hidden.forEach(function(o) { o.visible = false; });
+    // Extra wing / space cabinet roots (siblings of cabinetGroup)
+    for (let i = 0; i < scene.children.length; i++) {
+        const c = scene.children[i];
+        if (!c || !c.visible || c === window._roomGroup) continue;
+        if (c.isLight || c.isCamera) continue;
+        if (c === cabinetGroup) continue;
+        if (c.isGroup && c.children && c.children.length && !(c.isLight)) {
+            // Hide other placed cabinets / props that sit in front of the room from the reflected eye
+            if (c.userData && (c.userData.isSpaceCabinet || c.userData.isWingRoot || c.userData.isCabinetRoot)) {
+                hideObj(c);
+            }
+        }
+    }
+    if (window._roomGroup) window._roomGroup.visible = true;
 
     const prevRT = renderer.getRenderTarget();
     try {
