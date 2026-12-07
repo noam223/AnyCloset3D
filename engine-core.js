@@ -752,6 +752,7 @@ window._hdrIntensity = {
     glass: 0.56
 };
 window._HDR_SETTINGS_KEY = 'anycloset_hdr_settings';
+window._HDR_SETTINGS_POST = 'http://127.0.0.1:8766/';
 
 /** Profiles / wood: baked equirect or PMREM. Mirrors use _createHdrMirrorMaterial (raw sample). */
 window._hdrReflectionMap = function() {
@@ -956,6 +957,53 @@ window._applyHdrSettings = function(s, opts) {
     if (!(opts && opts.skipRebuild) && typeof window._rebuildHdrEnvMap === 'function') {
         window._rebuildHdrEnvMap();
     }
+    if (typeof window._syncHdrPanelUI === 'function') window._syncHdrPanelUI();
+};
+
+window._loadHdrSettingsFromStorage = function() {
+    try {
+        const raw = localStorage.getItem(window._HDR_SETTINGS_KEY);
+        if (!raw) return false;
+        const s = JSON.parse(raw);
+        window._applyHdrSettings(s, { skipRebuild: true });
+        return true;
+    } catch (e) { return false; }
+};
+
+window._scheduleHdrRebuild = function() {
+    if (window._hdrRebuildTimer) clearTimeout(window._hdrRebuildTimer);
+    window._hdrRebuildTimer = setTimeout(function() {
+        window._hdrRebuildTimer = null;
+        if (typeof window._rebuildHdrEnvMap === 'function') window._rebuildHdrEnvMap();
+    }, 120);
+};
+
+window._saveHdrSettings = async function() {
+    const settings = window._getHdrSettings();
+    settings._savedAt = new Date().toISOString();
+    try { localStorage.setItem(window._HDR_SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ }
+
+    let posted = false;
+    try {
+        const res = await fetch(window._HDR_SETTINGS_POST, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(settings)
+        });
+        posted = !!(res && res.ok);
+    } catch (e) { posted = false; }
+
+    try {
+        const blob = new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'hdr-settings.json';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    } catch (e) { /* ignore */ }
+
+    return { ok: true, posted: posted, settings: settings };
 };
 
 // Rotate + scale equirectangular HDR via an offscreen render
@@ -1092,8 +1140,7 @@ window._rebuildHdrEnvMap = function() {
 };
 
 (function _loadHDREnv() {
-    // Ignore stale localStorage from the removed tune panel — file + code defaults win
-    try { localStorage.removeItem(window._HDR_SETTINGS_KEY); } catch (e) { /* ignore */ }
+    window._loadHdrSettingsFromStorage();
     const pmremGen = new THREE.PMREMGenerator(renderer);
     pmremGen.compileEquirectangularShader();
     window._hdrPmremGen = pmremGen;
@@ -1108,10 +1155,13 @@ window._rebuildHdrEnvMap = function() {
         }).then(function(s) {
             if (s && typeof s === 'object' && s.exposure != null) {
                 window._applyHdrSettings(s, { skipRebuild: true });
+                try { localStorage.setItem(window._HDR_SETTINGS_KEY, JSON.stringify(window._getHdrSettings())); } catch (e) { /* ignore */ }
             }
             window._rebuildHdrEnvMap();
+            if (typeof window._syncHdrPanelUI === 'function') window._syncHdrPanelUI();
         }).catch(function() {
             window._rebuildHdrEnvMap();
+            if (typeof window._syncHdrPanelUI === 'function') window._syncHdrPanelUI();
         });
     };
     const loadJpg = function(url) {
@@ -1141,6 +1191,141 @@ window._rebuildHdrEnvMap = function() {
     } else {
         loadJpg(hdrUrl);
     }
+})();
+
+/** Floating HDRI tweak panel — sit to the right of the accessibility FAB (left:16px) */
+(function _installHdrPanel() {
+    function el(tag, attrs, html) {
+        const n = document.createElement(tag);
+        if (attrs) Object.keys(attrs).forEach(function(k) { n.setAttribute(k, attrs[k]); });
+        if (html != null) n.innerHTML = html;
+        return n;
+    }
+    function mount() {
+        if (document.getElementById('hdr-tune-panel')) return;
+        // Accessibility FAB is ~56px at left:16px — place HDRI just to its right
+        const style = el('style', { id: 'hdr-tune-style' }, [
+            '#hdr-tune-toggle{position:fixed;bottom:18px;left:84px;z-index:99991;border:0;border-radius:999px;',
+            'padding:10px 14px;background:#1f2937;color:#fff;font:600 13px/1.2 Heebo,Arial,sans-serif;',
+            'box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer;}',
+            '#hdr-tune-panel{position:fixed;bottom:64px;left:84px;z-index:99991;width:300px;max-height:min(72vh,560px);',
+            'overflow:auto;background:rgba(17,24,39,.94);color:#f3f4f6;border-radius:14px;padding:14px 14px 12px;',
+            'box-shadow:0 16px 40px rgba(0,0,0,.35);font:13px/1.35 Heebo,Arial,sans-serif;display:none;direction:rtl;}',
+            '#hdr-tune-panel.open{display:block;}',
+            '#hdr-tune-panel h3{margin:0 0 10px;font-size:14px;font-weight:700;}',
+            '#hdr-tune-panel .hdr-row{margin:0 0 10px;}',
+            '#hdr-tune-panel label{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;color:#d1d5db;}',
+            '#hdr-tune-panel label b{color:#fff;font-variant-numeric:tabular-nums;}',
+            '#hdr-tune-panel input[type=range]{width:100%;accent-color:#38bdf8;}',
+            '#hdr-tune-panel .hdr-actions{display:flex;gap:8px;margin-top:12px;}',
+            '#hdr-tune-panel .hdr-actions button{flex:1;border:0;border-radius:10px;padding:10px 8px;cursor:pointer;',
+            'font:700 13px Heebo,Arial,sans-serif;}',
+            '#hdr-tune-save{background:#0ea5e9;color:#fff;}',
+            '#hdr-tune-reset{background:#374151;color:#fff;}',
+            '#hdr-tune-status{margin-top:8px;min-height:1.2em;color:#93c5fd;font-size:12px;}',
+            '@media(max-width:480px){#hdr-tune-toggle,#hdr-tune-panel{left:72px;}}'
+        ].join(''));
+        document.head.appendChild(style);
+
+        const btn = el('button', { id: 'hdr-tune-toggle', type: 'button', title: 'כוונון HDRI' }, 'HDRI');
+        const panel = el('div', { id: 'hdr-tune-panel' });
+        panel.innerHTML = [
+            '<h3>כוונון השתקפות HDRI</h3>',
+            row('exposure', 'חשיפה', 0.2, 3, 0.01),
+            row('scale', 'זום (קטן=רחוק יותר)', 0.2, 1.5, 0.01),
+            row('rotation', 'מיקום אופקי מול המראה', 0, 1, 0.01),
+            row('offsetV', 'מיקום אנכי מול המראה', -0.45, 0.45, 0.01),
+            row('compress', 'דחיסת בהירויות', 0, 1, 0.01),
+            row('gamma', 'גמא / אמצע', 0.6, 1.4, 0.01),
+            row('mirror', 'עוצמת מראה', 0, 3, 0.01),
+            row('glass', 'עוצמת זכוכית', 0, 2, 0.01),
+            row('profile', 'עוצמת פרופיל', 0, 3, 0.01),
+            row('mirrorRoughness', 'חספוס מראה', 0, 0.25, 0.005),
+            '<div class="hdr-actions">',
+            '<button type="button" id="hdr-tune-save">שמור הגדרות</button>',
+            '<button type="button" id="hdr-tune-reset">איפוס</button>',
+            '</div>',
+            '<div id="hdr-tune-status"></div>'
+        ].join('');
+        document.body.appendChild(btn);
+        document.body.appendChild(panel);
+
+        btn.addEventListener('click', function() {
+            panel.classList.toggle('open');
+            if (panel.classList.contains('open')) window._syncHdrPanelUI();
+        });
+
+        const defaults = {
+            exposure: 1.11, scale: 0.29, rotation: 0.22, offsetV: 0.01,
+            compress: 0.25, gamma: 0.94,
+            mirror: 1.16, glass: 0.56, profile: 1.1, mirrorRoughness: 0,
+            source: 'images/hdri-new-room.jpg'
+        };
+
+        panel.querySelectorAll('input[type=range]').forEach(function(inp) {
+            inp.addEventListener('input', function() {
+                const key = inp.getAttribute('data-key');
+                const val = parseFloat(inp.value);
+                const lab = panel.querySelector('label[data-key="' + key + '"] b');
+                if (lab) lab.textContent = fmt(val);
+                const patch = {};
+                patch[key] = val;
+                window._applyHdrSettings(patch, { skipRebuild: true });
+                if (typeof window._syncHdrMirrorMaterials === 'function') window._syncHdrMirrorMaterials();
+                if (key === 'profile' || key === 'mirrorRoughness') {
+                    if (typeof buildCabinet === 'function') {
+                        if (window._hdrMatTimer) clearTimeout(window._hdrMatTimer);
+                        window._hdrMatTimer = setTimeout(function() { buildCabinet(); }, 80);
+                    }
+                } else if (key !== 'mirror' && key !== 'glass') {
+                    window._scheduleHdrRebuild();
+                }
+            });
+        });
+
+        panel.querySelector('#hdr-tune-reset').addEventListener('click', function() {
+            window._applyHdrSettings(defaults);
+            window._syncHdrPanelUI();
+            setStatus('אופסו לברירת מחדל');
+        });
+
+        panel.querySelector('#hdr-tune-save').addEventListener('click', async function() {
+            setStatus('שומר…');
+            const res = await window._saveHdrSettings();
+            if (res.posted) setStatus('נשמר ל־hdr-settings.json');
+            else setStatus('נשמר מקומית + הורדה');
+        });
+
+        window._syncHdrPanelUI = function() {
+            const s = window._getHdrSettings();
+            Object.keys(s).forEach(function(key) {
+                const inp = panel.querySelector('input[data-key="' + key + '"]');
+                if (!inp) return;
+                inp.value = s[key];
+                const lab = panel.querySelector('label[data-key="' + key + '"] b');
+                if (lab) lab.textContent = fmt(s[key]);
+            });
+        };
+        window._syncHdrPanelUI();
+
+        function setStatus(msg) {
+            const st = document.getElementById('hdr-tune-status');
+            if (st) st.textContent = msg || '';
+        }
+        function fmt(v) {
+            const n = +v;
+            if (!isFinite(n)) return String(v);
+            return (Math.abs(n) >= 10) ? n.toFixed(1) : n.toFixed(2);
+        }
+        function row(key, label, min, max, step) {
+            return '<div class="hdr-row">' +
+                '<label data-key="' + key + '"><span>' + label + '</span><b>0</b></label>' +
+                '<input type="range" data-key="' + key + '" min="' + min + '" max="' + max + '" step="' + step + '" value="0">' +
+                '</div>';
+        }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
+    else mount();
 })();
 
 // ---- Room group (floor + walls) — rebuilt in _buildRoom() on each buildCabinet call ----
