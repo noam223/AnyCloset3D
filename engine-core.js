@@ -4458,7 +4458,7 @@ window._rotateBed = function() {
         return;
     }
     const loader = new THREE.GLTFLoader();
-    loader.load('images/bed.glb', function(gltf) {
+    loader.load('images/model-bed.glb', function(gltf) {
         const grp = gltf.scene;
         grp.traverse(function(child) {
             if (child.isMesh) {
@@ -4473,7 +4473,7 @@ window._rotateBed = function() {
         const size = new THREE.Vector3();
         box.getSize(size);
         const maxDim = Math.max(size.x, size.z); // longest horizontal dimension
-        console.log('[bed.glb] raw size:', size.x.toFixed(3), size.y.toFixed(3), size.z.toFixed(3));
+        console.log('[model-bed.glb] raw size:', size.x.toFixed(3), size.y.toFixed(3), size.z.toFixed(3));
         if (maxDim > 0) {
             const targetCm = 200;
             window._bedAutoScale = targetCm / maxDim;
@@ -4482,14 +4482,14 @@ window._rotateBed = function() {
         }
         // Shorter horizontal axis = bed width (for width-only scaling)
         window._bedWidthAxis = size.x <= size.z ? 'x' : 'z';
-        console.log('[bed.glb] autoScale:', window._bedAutoScale.toFixed(3));
+        console.log('[model-bed.glb] autoScale:', window._bedAutoScale.toFixed(3));
 
         window._bedGroup = grp;
         // Trigger a room rebuild so the bed appears immediately if room is visible
         if (window._roomVisible && typeof _buildRoom === 'function') _buildRoom();
         if (typeof window._updateBedHandles === 'function') window._updateBedHandles();
     }, undefined, function(err) {
-        console.warn('bed.glb load error:', err);
+        console.warn('model-bed.glb load error:', err);
     });
 })();
 
