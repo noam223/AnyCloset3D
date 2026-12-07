@@ -759,20 +759,46 @@ window._hdrReflectionMap = function() {
     return window._hdrEnvMapSharp || window._hdrEnvMap || null;
 };
 
-/** Copy a HalfFloat bake RT into a real Float DataTexture so r128 can cube-convert without texImage2D errors. */
+/** Copy bake RT → Uint8 DataTexture (tonemap already in bake). Uint8 equirect is what the old sharp path used. */
 window._hdrRtToDataTexture = function(rt) {
     const w = rt.width, h = rt.height;
-    const pixels = new Float32Array(w * h * 4);
-    renderer.readRenderTargetPixels(rt, 0, 0, w, h, pixels);
-    // readRenderTargetPixels is bottom-up
-    const flipped = new Float32Array(w * h * 4);
+    // Re-blit HalfFloat bake into an 8-bit target — readback is reliable and cube-convert works
+    const rt8 = new THREE.WebGLRenderTarget(w, h, {
+        type: THREE.UnsignedByteType,
+        format: THREE.RGBAFormat,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        generateMipmaps: false,
+        depthBuffer: false,
+        stencilBuffer: false
+    });
+    const scene2 = new THREE.Scene();
+    const cam2 = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const mat2 = new THREE.MeshBasicMaterial({ map: rt.texture });
+    // MeshBasicMaterial + HDR HalfFloat can blow out; clamp in a tiny shader
+    const matClamp = new THREE.ShaderMaterial({
+        uniforms: { map: { value: rt.texture } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position,1.0); }',
+        fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main(){ vec3 c=texture2D(map,vUv).rgb; gl_FragColor=vec4(clamp(c,0.0,1.0),1.0); }'
+    });
+    scene2.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), matClamp));
+    renderer.setRenderTarget(rt8);
+    renderer.render(scene2, cam2);
+    renderer.setRenderTarget(null);
+    matClamp.dispose(); mat2.dispose();
+
+    const pixels = new Uint8Array(w * h * 4);
+    renderer.readRenderTargetPixels(rt8, 0, 0, w, h, pixels);
+    const flipped = new Uint8Array(w * h * 4);
     const stride = w * 4;
     for (let y = 0; y < h; y++) {
         flipped.set(pixels.subarray(y * stride, (y + 1) * stride), (h - 1 - y) * stride);
     }
-    const tex = new THREE.DataTexture(flipped, w, h, THREE.RGBAFormat, THREE.FloatType);
+    rt8.dispose();
+
+    const tex = new THREE.DataTexture(flipped, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
     tex.mapping = THREE.EquirectangularReflectionMapping;
-    tex.encoding = THREE.LinearEncoding;
+    tex.encoding = THREE.sRGBEncoding;
     tex.minFilter = THREE.LinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = false;
