@@ -736,18 +736,18 @@ window._hdrEnvMap = null;
 window._hdrRawTexture = null;   // raw equirectangular texture kept alive for rotation
 window._hdrPmremGen = null;
 window._hdrRotation = 0.08;    // slight yaw so the seaview isn't dead-center
-window._hdrScale = 0.34;       // <1 = zoom out — show more of the suite in reflections
+window._hdrScale = 0.55;       // <1 = zoom out; too low stretches poles and softens detail
 window._hdrIsRadiance = false; // true when source is .hdr (linear), false for sRGB jpg
-window._hdrExposure = 0.42;    // bake exposure into rotate pass for real HDR (prevents burned mirrors)
-window._hdrIntensity = {        // real HDR is already bright — keep intensities modest
-    profile: 1.0,
-    mirror: 0.82,
-    glass: 0.22
+// Soft Reinhard in rotate shader; 0.42 was lamps-only. 8K source + 4K process verified on hdr-preview.
+window._hdrExposure = 1.0;
+window._hdrIntensity = {
+    profile: 1.1,
+    mirror: 1.0,
+    glass: 0.3
 };
 
-/** Env map for mirrors/glass: PMREM for real HDR (smooth), sharp equirect for legacy JPG. */
+/** Env map for mirrors/glass: prefer sharp 4K equirect (PMREM looks soft on large mirror planes). */
 window._hdrReflectionMap = function() {
-    if (window._hdrIsRadiance) return window._hdrEnvMap || window._hdrEnvMapSharp || null;
     return window._hdrEnvMapSharp || window._hdrEnvMap || null;
 };
 
@@ -759,8 +759,8 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure) {
     const img = srcTex.image;
     let w = (img && img.width)  ? img.width  : 2048;
     let h = (img && img.height) ? img.height : 1024;
-    // Cap process size — full 4K HalfFloat + PMREM is heavy and looks blocky on mirrors
-    const maxW = 2048;
+    // Cap process size — 4K keeps mirror detail; full 8K HalfFloat RT is too heavy for many GPUs
+    const maxW = 4096;
     if (w > maxW) {
         h = Math.max(1, Math.round(h * (maxW / w)));
         w = maxW;
@@ -798,8 +798,12 @@ window._rotateEquirect = function(srcTex, offsetU, scale, exposure) {
             void main(){
                 vec2 centered = (vUv - 0.5) / scale + 0.5;
                 vec2 uv = vec2(fract(centered.x + offsetU), clamp(centered.y, 0.0, 1.0));
-                vec4 c = texture2D(map, uv);
-                gl_FragColor = vec4(c.rgb * exposure, 1.0);
+                vec3 c = texture2D(map, uv).rgb * exposure;
+                // Soft Reinhard: keep furniture/walls readable without lamp blowouts
+                float peak = max(c.r, max(c.g, c.b));
+                c *= (1.0 + peak * 0.08) / (1.0 + peak);
+                c = pow(max(c, vec3(0.0)), vec3(0.92));
+                gl_FragColor = vec4(c, 1.0);
             }`
     });
     scene2.add(new THREE.Mesh(geo2, mat2));
@@ -850,7 +854,7 @@ window._rebuildHdrEnvMap = function() {
     const pmremGen = new THREE.PMREMGenerator(renderer);
     pmremGen.compileEquirectangularShader();
     window._hdrPmremGen = pmremGen;
-    const hdrUrl = 'images/relax_inn_seaview_suite_4k.hdr?v=20261207hdr1';
+    const hdrUrl = 'images/relax_inn_seaview_suite_8k.hdr?v=20261207hdr8k1';
     const onReady = function(hdrTexture, isRadiance) {
         window._hdrIsRadiance = !!isRadiance;
         window._hdrRawTexture = hdrTexture; // keep alive for rotation re-generation
@@ -7542,7 +7546,7 @@ window._doorLeafMirror = _doorLeafMirror;
 
 function _mirrorMaterial() {
     const intensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 2.8;
-    const rough = window._hdrIsRadiance ? 0.06 : 0.0;
+    const rough = window._hdrIsRadiance ? 0.035 : 0.0;
     const m = new THREE.MeshStandardMaterial({
         color: 0x888888, metalness: 1.0, roughness: rough,
         envMapIntensity: intensity, side: THREE.FrontSide
@@ -10636,7 +10640,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             const _mirrorIntensity = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 2.8;
                             const mirrorMat = new THREE.MeshStandardMaterial({
                                 color: 0x888888, metalness: 1.0,
-                                roughness: window._hdrIsRadiance ? 0.06 : 0.0,
+                                roughness: window._hdrIsRadiance ? 0.035 : 0.0,
                                 envMapIntensity: _mirrorIntensity, side: THREE.FrontSide
                             });
                             const _mirrorMap = (typeof window._hdrReflectionMap === 'function')
@@ -11627,7 +11631,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         const mirrorMat = new THREE.MeshStandardMaterial({
                             color: 0x888888,
                             metalness: 1.0,
-                            roughness: window._hdrIsRadiance ? 0.06 : 0.0,
+                            roughness: window._hdrIsRadiance ? 0.035 : 0.0,
                             envMapIntensity: _mirrorIntensity,
                             side: THREE.FrontSide
                         });
