@@ -26,8 +26,104 @@ const MAX_GLOBAL_HEIGHT = 370;
 window.MAX_GLOBAL_HEIGHT = MAX_GLOBAL_HEIGHT;
 const MAX_OVERLAY_DOOR_HEIGHT = 270;
 window.MAX_OVERLAY_DOOR_HEIGHT = MAX_OVERLAY_DOOR_HEIGHT;
+/** Melamine frame doors (מסגרת מלמין / חזיתות פרופיל) — hard max leaf height. */
+const MAX_FRAMED_MELAMINE_DOOR_HEIGHT = 240;
+window.MAX_FRAMED_MELAMINE_DOOR_HEIGHT = MAX_FRAMED_MELAMINE_DOOR_HEIGHT;
 const MAX_COLUMNS = 10;
 window.MAX_COLUMNS = MAX_COLUMNS;
+
+window._framedMelamineMaxH = function() {
+    return (typeof MAX_FRAMED_MELAMINE_DOOR_HEIGHT !== 'undefined') ? MAX_FRAMED_MELAMINE_DOOR_HEIGHT : 240;
+};
+
+/** true = blocked (too tall). Shows an error toast/alert. */
+window._rejectFramedMelamineHeight = function(doorH) {
+    const maxH = window._framedMelamineMaxH();
+    if (!(doorH > maxH + 0.05)) return false;
+    const msg = 'דלת מסגרת מלמין מוגבלת עד ' + maxH + ' ס"מ גובה (גובה נוכחי: ' + Math.round(doorH) + ' ס"מ)';
+    if (typeof _showToast === 'function') _showToast(msg, 4500);
+    else alert(msg);
+    return true;
+};
+
+/** Tallest overlay / FC door that is (or would be) framed melamine on this wing. */
+window._tallestFramedMelamineDoorCm = function(wing, opts) {
+    opts = opts || {};
+    const w = wing || (typeof getWing === 'function' ? getWing() : null) || state;
+    if (!w) return 0;
+    const treatAllAsFramed = !!opts.treatAllAsFramed || (w.frontFaceStyle || 'solid') === 'profile';
+    let maxH = 0;
+    (w.columns || []).forEach(function(col) {
+        if (!col) return;
+        (col.doors || []).forEach(function(door) {
+            if (!door) return;
+            if (!treatAllAsFramed && door.style !== 'framed_melamine') return;
+            const h = (typeof overlayDoorHeightCm === 'function')
+                ? overlayDoorHeightCm(col, door.startRow, door.endRow)
+                : 0;
+            if (h > maxH) maxH = h;
+        });
+        (col.compartments || []).forEach(function(comp, r) {
+            if (!comp) return;
+            const cellH = (typeof _compartmentBounds === 'function')
+                ? (function() {
+                    const b = _compartmentBounds(col, r, w);
+                    return b ? Math.max(0, b.h != null ? b.h : (b.topY - b.bottomY)) : 0;
+                })()
+                : 0;
+            if (treatAllAsFramed || comp.doorStyle === 'framed_melamine') {
+                if (cellH > maxH) maxH = cellH;
+            }
+            if (Array.isArray(comp.zoneDoorGroups)) {
+                comp.zoneDoorGroups.forEach(function(g) {
+                    if (!g) return;
+                    if (!treatAllAsFramed && g.style !== 'framed_melamine') return;
+                    if (cellH > maxH) maxH = cellH;
+                });
+            }
+            if (Array.isArray(comp.subCells)) {
+                comp.subCells.forEach(function(sub) {
+                    if (!sub || !Array.isArray(sub.zonesDoorStyle)) return;
+                    for (let i = 0; i < sub.zonesDoorStyle.length; i++) {
+                        if (!treatAllAsFramed && sub.zonesDoorStyle[i] !== 'framed_melamine') continue;
+                        if (cellH > maxH) maxH = cellH;
+                    }
+                });
+            }
+        });
+    });
+    const fc = w.fullCorner;
+    if (fc && Array.isArray(fc.compartments)) {
+        const t = w.thickness || 1.7;
+        const allY = [(w.plinthHeight || 7) + t].concat(fc.shelvesY || []).concat([(w.globalHeight || 240) - t]);
+        let spanStart = -1;
+        let spanStyle = null;
+        const flush = function(endR) {
+            if (spanStart < 0) return;
+            if (!treatAllAsFramed && spanStyle !== 'framed_melamine') return;
+            const y0 = allY[spanStart];
+            const y1 = allY[endR + 1];
+            if (y0 != null && y1 != null && (y1 - y0) > maxH) maxH = y1 - y0;
+        };
+        for (let r = 0; r < fc.compartments.length; r++) {
+            const c = fc.compartments[r] || {};
+            const door = c.door !== undefined ? c.door
+                : (c.type === 'door_regular' || c.type === 'door_glass' ? 'right' : 'empty');
+            const style = c.doorStyle || 'solid';
+            const on = door && door !== 'empty';
+            if (on) {
+                if (spanStart < 0) { spanStart = r; spanStyle = style; }
+                else if (style !== spanStyle) { flush(r - 1); spanStart = r; spanStyle = style; }
+            } else {
+                flush(r - 1);
+                spanStart = -1;
+                spanStyle = null;
+            }
+        }
+        flush(fc.compartments.length - 1);
+    }
+    return maxH;
+};
 
 // ---- Wing factory ----
 /** Infer plinthStyle from legacy cabinetModel / columns when field missing. */
@@ -1130,6 +1226,17 @@ window.updateFullCornerDoorStyle = function(rows, style) {
     if (!w || !w.fullCorner) return;
     const fc = w.fullCorner;
     const rowArr = Array.isArray(rows) ? rows : [rows];
+    if (style === 'framed_melamine' && rowArr.length) {
+        const t = w.thickness || 1.7;
+        const allY = [(w.plinthHeight || 7) + t].concat(fc.shelvesY || []).concat([(w.globalHeight || 240) - t]);
+        const startR = Math.min.apply(null, rowArr);
+        const endR = Math.max.apply(null, rowArr);
+        const y0 = allY[startR];
+        const y1 = allY[endR + 1];
+        const doorH = (y0 != null && y1 != null) ? Math.max(0, y1 - y0) : 0;
+        if (typeof window._rejectFramedMelamineHeight === 'function' &&
+            window._rejectFramedMelamineHeight(doorH)) return;
+    }
     rowArr.forEach(r => {
         if (!fc.compartments[r]) fc.compartments[r] = {};
         _fcMigrateComp(fc.compartments[r]);
@@ -5892,6 +5999,22 @@ window.updateDim = function(dim, delta, absoluteValue = null) {
         document.getElementById('inp-num-height').value = val;
         // Rescale shelf positions proportionally instead of redistributing from scratch
         _rescaleColumnHeights(val);
+        // Melamine frame doors cannot grow past 240 cm
+        if (val > oldHeight && typeof window._tallestFramedMelamineDoorCm === 'function' &&
+            typeof window._rejectFramedMelamineHeight === 'function') {
+            const wing = (typeof getWing === 'function') ? getWing() : state;
+            const tallest = window._tallestFramedMelamineDoorCm(wing);
+            if (window._rejectFramedMelamineHeight(tallest)) {
+                state.globalHeight = oldHeight;
+                document.getElementById('inp-height').value = oldHeight;
+                document.getElementById('inp-num-height').value = oldHeight;
+                _rescaleColumnHeights(oldHeight);
+                _syncDimPills();
+                if (typeof window._syncAllRangeFills === 'function') window._syncAllRangeFills();
+                buildCabinetDebounced(); updateCameraView(); calculatePrice();
+                return;
+            }
+        }
         checkSplits();
     }
     else if (dim === 'depth') {

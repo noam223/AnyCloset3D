@@ -1241,6 +1241,22 @@ function applyDoorsToAllColumns(style) {
     if (!state.columns) return;
     state.hasDoors = true;
     var doorStyle = (state.frontFaceStyle === 'profile' || style === 'framed_melamine') ? 'framed_melamine' : (style || 'solid');
+    if (doorStyle === 'framed_melamine') {
+        var tooTall = false;
+        state.columns.forEach(function (col) {
+            if (!col || tooTall) return;
+            var rows = (col.compartments && col.compartments.length) ? col.compartments.length : 1;
+            var endRow = Math.max(0, rows - 1);
+            var h = (typeof overlayDoorHeightCm === 'function') ? overlayDoorHeightCm(col, 0, endRow) : 0;
+            if (typeof window._rejectFramedMelamineHeight === 'function' && window._rejectFramedMelamineHeight(h)) {
+                tooTall = true;
+            }
+        });
+        if (tooTall) {
+            doorStyle = 'solid';
+            _lastApplyNotes.push('מסגרת מלמין מוגבלת עד 240 ס"מ — הותקנו דלתות מלמין רגילות');
+        }
+    }
     state.columns.forEach(function (col) {
         if (!col) return;
         var rows = (col.compartments && col.compartments.length) ? col.compartments.length : 1;
@@ -1682,9 +1698,19 @@ function applyDoorsForPlan(slots, hasDoors) {
 
 function applyFrontStyles(slots) {
     if (slots.frontFaceStyle === 'profile') {
-        state.frontFaceStyle = 'profile';
-        if (typeof window._applyDoorStyleToAllFronts === 'function') {
-            window._applyDoorStyleToAllFronts(typeof getWing === 'function' ? getWing() : state, 'framed_melamine');
+        var wing = typeof getWing === 'function' ? getWing() : state;
+        var tallest = (typeof window._tallestFramedMelamineDoorCm === 'function')
+            ? window._tallestFramedMelamineDoorCm(wing, { treatAllAsFramed: true })
+            : 0;
+        if (typeof window._rejectFramedMelamineHeight === 'function' &&
+            window._rejectFramedMelamineHeight(tallest)) {
+            _lastApplyNotes.push('חזיתות פרופיל / מסגרת מלמין מוגבלות עד 240 ס"מ גובה דלת');
+            slots.frontFaceStyle = null;
+        } else {
+            state.frontFaceStyle = 'profile';
+            if (typeof window._applyDoorStyleToAllFronts === 'function') {
+                window._applyDoorStyleToAllFronts(wing, 'framed_melamine');
+            }
         }
     } else if (slots.frontFaceStyle === 'solid') {
         state.frontFaceStyle = 'solid';

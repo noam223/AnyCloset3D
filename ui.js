@@ -7541,16 +7541,22 @@ window.applyDoor = function(type) {
     }
 
     // Overlay doors are independent of the internal קושרת — they may span upper and
-    // lower units together. The only limit is a 270 cm maximum door height.
+    // lower units together. Melamine frame doors max 240; other doors max 270.
     if (type !== 'empty') {
         const col = state.columns[c];
         const doorH = (typeof overlayDoorHeightCm === 'function')
             ? overlayDoorHeightCm(col, startR, endR)
             : (endR - startR + 1) * 30;
-        const maxDoorH = (typeof MAX_OVERLAY_DOOR_HEIGHT !== 'undefined') ? MAX_OVERLAY_DOOR_HEIGHT : 270;
-        if (doorH > maxDoorH + 0.05) {
-            alert(`לא ניתן להתקין דלת מעל ${maxDoorH} ס"מ (גובה נוכחי: ${Math.round(doorH)} ס"מ).`);
-            return;
+        const willBeFramed = (state.frontFaceStyle || 'solid') === 'profile';
+        if (willBeFramed) {
+            if (typeof window._rejectFramedMelamineHeight === 'function' &&
+                window._rejectFramedMelamineHeight(doorH)) return;
+        } else {
+            const maxDoorH = (typeof MAX_OVERLAY_DOOR_HEIGHT !== 'undefined') ? MAX_OVERLAY_DOOR_HEIGHT : 270;
+            if (doorH > maxDoorH + 0.05) {
+                alert(`לא ניתן להתקין דלת מעל ${maxDoorH} ס"מ (גובה נוכחי: ${Math.round(doorH)} ס"מ).`);
+                return;
+            }
         }
     }
 
@@ -7690,6 +7696,16 @@ window.applyDoorStyle = function(style) {
         const r = state.selection.rows[0];
         const comp = col.compartments[r];
         if (!comp || !comp.partition) return;
+        if (style === 'framed_melamine') {
+            const cellH = (typeof _compartmentBounds === 'function')
+                ? (function() {
+                    const b = _compartmentBounds(col, r);
+                    return b ? Math.max(0, b.h != null ? b.h : (b.topY - b.bottomY)) : 0;
+                })()
+                : 0;
+            if (typeof window._rejectFramedMelamineHeight === 'function' &&
+                window._rejectFramedMelamineHeight(cellH)) return;
+        }
         const selectedKeys = _sortedSubKeys(_activeSubCellIdxs);
         const mergedGroup = _findZoneDoorGroup(comp, selectedKeys);
         if (mergedGroup && _subKeysEqual(mergedGroup.keys, selectedKeys)) {
@@ -7718,6 +7734,13 @@ window.applyDoorStyle = function(style) {
         return state.selection.rows.some(r => r >= door.startRow && r <= door.endRow);
     });
     if (!door) return;
+    if (style === 'framed_melamine') {
+        const doorH = (typeof overlayDoorHeightCm === 'function')
+            ? overlayDoorHeightCm(col, door.startRow, door.endRow)
+            : 0;
+        if (typeof window._rejectFramedMelamineHeight === 'function' &&
+            window._rejectFramedMelamineHeight(doorH)) return;
+    }
     door.style = style;
     // Clear selection BEFORE buildCabinet so the render has no highlight
     state.selection = { colIndex: -1, rows: [] };
@@ -10967,6 +10990,16 @@ function bindUI() {
             const wasProfile = (state.frontFaceStyle || 'solid') === 'profile';
 
             if (v === 'profile') {
+                const tallest = (typeof window._tallestFramedMelamineDoorCm === 'function')
+                    ? window._tallestFramedMelamineDoorCm(w || state, { treatAllAsFramed: true })
+                    : 0;
+                if (typeof window._rejectFramedMelamineHeight === 'function' &&
+                    window._rejectFramedMelamineHeight(tallest)) {
+                    e.target.value = wasProfile ? 'profile' : (state.frontStyle || 'external');
+                    const mFsBad = document.getElementById('mobile-inp-front-style');
+                    if (mFsBad) mFsBad.value = e.target.value;
+                    return;
+                }
                 state.frontFaceStyle = 'profile';
                 if (w) w.frontFaceStyle = 'profile';
                 // Keep mounting (external/internal); legs stay internal
