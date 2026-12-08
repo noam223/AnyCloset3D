@@ -2564,7 +2564,7 @@ window.ORDER_OPTS_DEFAULT = {
     shelfThickness: 17
 };
 window.CLOSURES_PRICE_CUSTOMER = 750;
-window.CLOSURES_PRICE_INSTALL = 300;
+window.CLOSURES_PRICE_INSTALL = 500;
 
 /** Effective order options for a wings object (defaults filled in). */
 window._orderOpts = function(wings) {
@@ -2751,7 +2751,7 @@ window._syncOrderOptsUI = function() {
         const closuresCust = Math.round(Number(ex.closuresCustomer != null ? ex.closuresCustomer
             : (window.CLOSURES_PRICE_CUSTOMER != null ? window.CLOSURES_PRICE_CUSTOMER : 750)) || 750);
         const closuresInst = Math.round(Number(ex.closuresInstall != null ? ex.closuresInstall
-            : (window.CLOSURES_PRICE_INSTALL != null ? window.CLOSURES_PRICE_INSTALL : 300)) || 300);
+            : (window.CLOSURES_PRICE_INSTALL != null ? window.CLOSURES_PRICE_INSTALL : 500)) || 500);
         const backCost = Number(ex.backPanelClearanceCost != null ? ex.backPanelClearanceCost : 350) || 350;
         const backCust = Math.round(backCost * profitMult);
         const closuresHint = document.getElementById('order-closures-price-hint');
@@ -6533,7 +6533,7 @@ var DEFAULT_PRICING_CONFIG = {
         customSizeMel: 1200, customSizeSandwich: 1500, customSizeMdf: 1400,
         c9RecessedSurcharge: 150, c9LegsSurcharge: 250,
         topPanelPerCm: 8,
-        closuresCustomer: 750, closuresInstall: 300,
+        closuresCustomer: 750, closuresInstall: 500,
         backPanelClearanceCost: 350
     },
     customExtras: [],
@@ -7233,7 +7233,7 @@ function calculatePrice() {
     const orderOptsLive = window._orderOpts(state.wings);
     const hasClosures = orderOptsLive.closures === 'yes';
     const closuresInstall = _priceNum(ex.closuresInstall,
-        (window.CLOSURES_PRICE_INSTALL != null ? window.CLOSURES_PRICE_INSTALL : 300));
+        (window.CLOSURES_PRICE_INSTALL != null ? window.CLOSURES_PRICE_INSTALL : 500));
     const closuresCustomer = _priceNum(ex.closuresCustomer,
         (window.CLOSURES_PRICE_CUSTOMER != null ? window.CLOSURES_PRICE_CUSTOMER : 750));
     if (hasClosures) totalInstall += closuresInstall;
