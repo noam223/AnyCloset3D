@@ -523,13 +523,26 @@
                     if (window.CabinetChat && typeof window.CabinetChat.reload === 'function') {
                         try { window.CabinetChat.reload(); } catch (eChat) { console.warn('[Load] cabinet chat:', eChat); }
                     }
-                    saveHistoryState();
+                    if (typeof window._normalizeCartUids === 'function') window._normalizeCartUids();
+                    // Drop the previous project's stacks before seeding / loading this one
+                    if (typeof window._resetHistoryBags === 'function') window._resetHistoryBags();
+                    if (typeof window._switchHistoryToCabinet === 'function') {
+                        window._switchHistoryToCabinet(window._cartUidAt(state.editingCartIndex));
+                    } else {
+                        saveHistoryState();
+                    }
                     // Continue the project's saved undo history; otherwise start fresh from the loaded state
                     var _hasSavedHistory = !_thumbOnly && typeof window._loadPersistedUndoHistory === 'function' &&
                         await window._loadPersistedUndoHistory(proj.id);
                     if (!_hasSavedHistory && state.history.length > 1) {
                         state.history = state.history.slice(-1);
                         state.historyIndex = 0;
+                        if (state._historyActiveUid && state._historyByUid) {
+                            state._historyByUid[state._historyActiveUid] = {
+                                history: state.history,
+                                historyIndex: state.historyIndex
+                            };
+                        }
                         if (typeof updateUndoRedoUI === 'function') updateUndoRedoUI();
                     }
                 }

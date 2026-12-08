@@ -18141,7 +18141,13 @@ window._bootstrapDefaultCabinet = function() {
     const cc = document.getElementById('cart-count');
     if (cc) cc.innerText = '1';
     updateLeftSidebar();
-    if (typeof saveHistoryState === 'function') saveHistoryState();
+    if (typeof window._normalizeCartUids === 'function') window._normalizeCartUids();
+    if (typeof window._resetHistoryBags === 'function') window._resetHistoryBags();
+    if (typeof window._switchHistoryToCabinet === 'function') {
+        window._switchHistoryToCabinet(window._cartUidAt(0));
+    } else if (typeof saveHistoryState === 'function') {
+        saveHistoryState();
+    }
     if (typeof window._markCurrentCabinetClean === 'function') window._markCurrentCabinetClean();
 };
 
@@ -18881,7 +18887,14 @@ window._editCartItemNow = function(index) {
     // Restore preset UI (button highlights, wing tabs, section visibility)
     if (typeof window._restorePresetUI === 'function') window._restorePresetUI();
     if (typeof window._syncSpacePairTabs === 'function') window._syncSpacePairTabs();
-    buildCabinet(); updateCameraView(); calculatePrice(); updateLeftSidebar({ scrollToActive: true }); saveHistoryState();
+    buildCabinet(); updateCameraView(); calculatePrice(); updateLeftSidebar({ scrollToActive: true });
+    // Undo/redo is per displayed cabinet — swap stacks instead of appending a shared step
+    if (typeof window._switchHistoryToCabinet === 'function') {
+        window._normalizeCartUids();
+        window._switchHistoryToCabinet(window._cartUidAt(index));
+    } else if (typeof saveHistoryState === 'function') {
+        saveHistoryState();
+    }
     if (typeof window._markCurrentCabinetClean === 'function') window._markCurrentCabinetClean();
     if (window._pendingPrintCamResetIndex === index) {
         window._pendingPrintCamResetIndex = null;
@@ -18942,7 +18955,12 @@ window.startNewCabinet = function() {
     if (typeof buildCabinet === 'function') buildCabinet();
     if (typeof updateCameraView === 'function') updateCameraView();
     if (typeof calculatePrice === 'function') calculatePrice();
-    if (typeof saveHistoryState === 'function') saveHistoryState();
+    if (typeof window._normalizeCartUids === 'function') window._normalizeCartUids();
+    if (typeof window._switchHistoryToCabinet === 'function') {
+        window._switchHistoryToCabinet(window._cartUidAt(newIdx));
+    } else if (typeof saveHistoryState === 'function') {
+        saveHistoryState();
+    }
     if (typeof window._markCurrentCabinetClean === 'function') window._markCurrentCabinetClean();
 }
 

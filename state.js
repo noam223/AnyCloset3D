@@ -399,6 +399,9 @@ const state = {
     currentCostPrice: 0,
     history: [],
     historyIndex: -1,
+    /** Per-cabinet undo stacks keyed by rawState.cartUid. state.history is the active bag. */
+    _historyByUid: {},
+    _historyActiveUid: null,
     isRestoring: false,
     // ---- Per-part color overrides (part-paint mode): fullPartId → colorKey ----
     partColors: {},
@@ -2895,7 +2898,7 @@ window.applyUpperUnitMaterial = function(matKey) {
 };
 
 // ==========================================
-// History
+// History (per displayed cabinet)
 // ==========================================
 const MAX_HISTORY = 50;
 
@@ -2925,6 +2928,89 @@ window._cartIndexOfUid = function(uid) {
     return (state.orderCart || []).findIndex(function(it) {
         return it && it.rawState && it.rawState.cartUid === uid;
     });
+};
+
+/** cartUid of the cabinet currently in the editor (or null before first cart item). */
+window._historyUidNow = function() {
+    window._normalizeCartUids();
+    return window._cartUidAt(state.editingCartIndex) || null;
+};
+
+function _ensureHistoryBags() {
+    if (!state._historyByUid || typeof state._historyByUid !== 'object') state._historyByUid = {};
+}
+
+/** Write the live stack into the bag for the cabinet it belongs to. */
+function _packActiveHistoryBag() {
+    _ensureHistoryBags();
+    const uid = state._historyActiveUid;
+    if (!uid) return;
+    state._historyByUid[uid] = {
+        history: state.history || [],
+        historyIndex: (typeof state.historyIndex === 'number') ? state.historyIndex : -1
+    };
+}
+
+function _seedHistoryBag(uid, label) {
+    const snap = _makeHistorySnapshot();
+    snap.cartUid = uid || snap.cartUid;
+    snap._historyLabel = label || 'מצב התחלתי';
+    state.history = [snap];
+    state.historyIndex = 0;
+    state._historyActiveUid = uid || snap.cartUid || state._historyActiveUid;
+    _packActiveHistoryBag();
+    updateUndoRedoUI();
+}
+
+/**
+ * Activate the undo stack for `uid` (the cabinet on screen).
+ * Call when switching cabinets — not on every edit.
+ */
+window._switchHistoryToCabinet = function(uid) {
+    if (!uid) {
+        _packActiveHistoryBag();
+        state._historyActiveUid = null;
+        state.history = [];
+        state.historyIndex = -1;
+        updateUndoRedoUI();
+        return;
+    }
+    _ensureHistoryBags();
+    if (state._historyActiveUid && state._historyActiveUid !== uid) {
+        _packActiveHistoryBag();
+    } else if (state._historyActiveUid === uid) {
+        updateUndoRedoUI();
+        if (document.getElementById('history-panel') &&
+            document.getElementById('history-panel').classList.contains('open')) {
+            _updateHistoryPanelUI();
+        }
+        return;
+    }
+    const bag = state._historyByUid[uid];
+    state._historyActiveUid = uid;
+    if (bag && Array.isArray(bag.history) && bag.history.length) {
+        state.history = bag.history;
+        state.historyIndex = Math.min(
+            Math.max(Number(bag.historyIndex) || 0, 0),
+            state.history.length - 1
+        );
+        updateUndoRedoUI();
+    } else {
+        _seedHistoryBag(uid);
+    }
+    if (document.getElementById('history-panel') &&
+        document.getElementById('history-panel').classList.contains('open')) {
+        _updateHistoryPanelUI();
+    }
+};
+
+/** Drop every per-cabinet stack (new project / replace-all cart). */
+window._resetHistoryBags = function() {
+    state._historyByUid = {};
+    state._historyActiveUid = null;
+    state.history = [];
+    state.historyIndex = -1;
+    updateUndoRedoUI();
 };
 
 /** Content types that hold a drawer count (comp.count / zonesDrawerCount). */
@@ -3031,17 +3117,30 @@ function _makeHistorySnapshot() {
 
 function saveHistoryState(optionalLabel) {
     if (state.isRestoring) return;
+    const uid = window._historyUidNow();
+    if (uid && state._historyActiveUid !== uid) {
+        // Editor moved to another cabinet without a switch hook — bind the stack first
+        window._switchHistoryToCabinet(uid);
+    } else if (uid && !state._historyActiveUid) {
+        state._historyActiveUid = uid;
+    }
+    if (!Array.isArray(state.history)) state.history = [];
     if (state.historyIndex < state.history.length - 1) {
         state.history = state.history.slice(0, state.historyIndex + 1);
     }
 
     const prevSnap = state.historyIndex >= 0 ? state.history[state.historyIndex] : null;
     const snapshot = _makeHistorySnapshot();
+    if (uid) snapshot.cartUid = uid;
     snapshot._historyLabel = optionalLabel || _computeHistoryLabel(prevSnap, snapshot);
     
     state.history.push(snapshot);
-    if (state.history.length > MAX_HISTORY) state.history.shift();
+    if (state.history.length > MAX_HISTORY) {
+        state.history.shift();
+        if (state.historyIndex > 0) state.historyIndex--;
+    }
     state.historyIndex = state.history.length - 1;
+    _packActiveHistoryBag();
     updateUndoRedoUI();
 }
 
@@ -3173,14 +3272,58 @@ function _cartOpOf(snap) {
 // ---- Persisted history: saved per project in public.project_history ----
 const _CART_OP_LIVE_FIELDS = ['item', 'items', 'original', 'placeholder'];
 
-function _serializeHistory() {
-    const history = state.history.map(function(snap) {
-        if (!snap._cartOp) return snap;
+function _sanitizeHistorySnaps(list) {
+    return (list || []).map(function(snap) {
+        if (!snap || !snap._cartOp) return snap;
         const op = Object.assign({}, snap._cartOp);
         _CART_OP_LIVE_FIELDS.forEach(function(f) { delete op[f]; });
         return Object.assign({}, snap, { _cartOp: op });
     });
-    return JSON.stringify({ v: 1, index: state.historyIndex, history: history });
+}
+
+function _serializeHistory() {
+    _packActiveHistoryBag();
+    _ensureHistoryBags();
+    const bags = {};
+    Object.keys(state._historyByUid).forEach(function(uid) {
+        const bag = state._historyByUid[uid];
+        if (!bag || !Array.isArray(bag.history) || !bag.history.length) return;
+        bags[uid] = {
+            history: _sanitizeHistorySnaps(bag.history),
+            historyIndex: (typeof bag.historyIndex === 'number') ? bag.historyIndex : bag.history.length - 1
+        };
+    });
+    return JSON.stringify({
+        v: 2,
+        activeUid: state._historyActiveUid || null,
+        bags: bags
+    });
+}
+
+/** Split a legacy single-stack payload into per-cabinet bags. */
+function _migrateHistoryPayloadV1(payload) {
+    const bags = {};
+    let activeUid = null;
+    (payload.history || []).forEach(function(snap, i) {
+        const uid = (snap && snap.cartUid) || '_unknown';
+        if (!bags[uid]) bags[uid] = { history: [], historyIndex: -1 };
+        bags[uid].history.push(snap);
+        if (i === payload.index) {
+            activeUid = uid;
+            bags[uid].historyIndex = bags[uid].history.length - 1;
+        }
+    });
+    Object.keys(bags).forEach(function(uid) {
+        if (bags[uid].historyIndex < 0) {
+            bags[uid].historyIndex = bags[uid].history.length - 1;
+        }
+        if (bags[uid].history.length > MAX_HISTORY) {
+            const drop = bags[uid].history.length - MAX_HISTORY;
+            bags[uid].history = bags[uid].history.slice(drop);
+            bags[uid].historyIndex = Math.max(0, bags[uid].historyIndex - drop);
+        }
+    });
+    return { v: 2, activeUid: activeUid, bags: bags };
 }
 
 async function _gzipBase64(text) {
@@ -3211,7 +3354,12 @@ let _lastPersistAt = 0;
 /** Uploads the undo history if it changed. Without `force`, uploads at most every 30s. */
 window._persistUndoHistory = async function(projectId, opts) {
     opts = opts || {};
-    if (!projectId || !state.history.length || typeof Projects === 'undefined' || !Projects.saveHistory) return;
+    _packActiveHistoryBag();
+    const hasBags = state._historyByUid && Object.keys(state._historyByUid).some(function(uid) {
+        const b = state._historyByUid[uid];
+        return b && Array.isArray(b.history) && b.history.length;
+    });
+    if (!projectId || (!state.history.length && !hasBags) || typeof Projects === 'undefined' || !Projects.saveHistory) return;
     if (!opts.force && Date.now() - _lastPersistAt < 30000) return;
     let text;
     try { text = _serializeHistory(); } catch (e) { console.warn('[History] serialize failed:', e); return; }
@@ -3242,19 +3390,41 @@ window._loadPersistedUndoHistory = async function(projectId) {
         console.warn('[History] load failed:', e);
         return false;
     }
-    if (!payload || !Array.isArray(payload.history) || !payload.history.length) return false;
-    let history = payload.history;
-    let index = Math.min(Math.max(Number(payload.index) || 0, 0), history.length - 1);
-    if (history.length > MAX_HISTORY) {
-        const drop = history.length - MAX_HISTORY;
-        history = history.slice(drop);
-        index = Math.max(0, index - drop);
+    if (!payload) return false;
+
+    let bagsPayload = null;
+    if (payload.v >= 2 && payload.bags && typeof payload.bags === 'object') {
+        bagsPayload = payload;
+    } else if (Array.isArray(payload.history) && payload.history.length) {
+        bagsPayload = _migrateHistoryPayloadV1(payload);
+    } else {
+        return false;
     }
-    state.history = history;
-    state.historyIndex = index;
+
+    _ensureHistoryBags();
+    state._historyByUid = {};
+    Object.keys(bagsPayload.bags).forEach(function(uid) {
+        const bag = bagsPayload.bags[uid];
+        if (!bag || !Array.isArray(bag.history) || !bag.history.length) return;
+        let history = bag.history;
+        let index = Math.min(Math.max(Number(bag.historyIndex) || 0, 0), history.length - 1);
+        if (history.length > MAX_HISTORY) {
+            const drop = history.length - MAX_HISTORY;
+            history = history.slice(drop);
+            index = Math.max(0, index - drop);
+        }
+        state._historyByUid[uid] = { history: history, historyIndex: index };
+    });
+    if (!Object.keys(state._historyByUid).length) return false;
+
+    const liveUid = window._historyUidNow() || bagsPayload.activeUid || Object.keys(state._historyByUid)[0];
+    state._historyActiveUid = null;
+    window._switchHistoryToCabinet(liveUid);
     _lastPersistedHistory = _serializeHistory();
+
+    const curIdx = state.historyIndex;
     const current = _makeHistorySnapshot();
-    if (_sameHistoryState(state.history[index], current)) {
+    if (state.history[curIdx] && _sameHistoryState(state.history[curIdx], current)) {
         updateUndoRedoUI();
     } else {
         // Project changed after the history was last stored — record the loaded state as a new step
@@ -3340,20 +3510,15 @@ function restoreHistoryState() {
     state.isRestoring = true;
     const snapshot = JSON.parse(JSON.stringify(state.history[state.historyIndex]));
 
-    // A step recorded on another cabinet must be applied to that cabinet, not the open one
-    if (snapshot.cartUid && snapshot.cartUid !== window._cartUidAt(state.editingCartIndex)) {
-        const targetIdx = window._cartIndexOfUid(snapshot.cartUid);
-        if (targetIdx < 0) {
-            updateUndoRedoUI();
-            setTimeout(() => state.isRestoring = false, 50);
-            if (typeof _showToast === 'function') _showToast('הארון של שלב זה כבר לא קיים בפרויקט', 2600);
-            return;
+    // History is per displayed cabinet — never jump to another cart item from undo/redo
+    const liveUid = window._cartUidAt(state.editingCartIndex);
+    if (snapshot.cartUid && liveUid && snapshot.cartUid !== liveUid) {
+        updateUndoRedoUI();
+        setTimeout(function() { state.isRestoring = false; }, 50);
+        if (typeof _showToast === 'function') {
+            _showToast('שלב ההיסטוריה שייך לארון אחר — עבור אליו כדי לבטל שם', 2800);
         }
-        if (state.editingCartIndex >= 0 && state.orderCart[state.editingCartIndex] &&
-            typeof window._isCurrentCabinetDirty === 'function' && window._isCurrentCabinetDirty()) {
-            window._commitCurrentCabinetToCart({ flash: false });
-        }
-        window._editCartItemNow(targetIdx);
+        return;
     }
     
     // Always exit wing edit mode when restoring history (prevents stale wingEditMode)
