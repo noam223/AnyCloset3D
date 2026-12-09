@@ -18,12 +18,14 @@ var _channel = null;
 var _applyingRemote = false;
 var _hooksInstalled = false;
 var _stateSyncTimer = null;
+var _uiSyncTimer = null;
 var _lastCursorSent = 0;
 var _lastCamSent = 0;
 var _cursorEl = null;
 var _bannerEl = null;
 var _highlightEl = null;
 var _adminConnected = false;
+var _uiHooksInstalled = false;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function esc(s) {
@@ -221,24 +223,135 @@ function showRemoteClick(payload) {
     }
 }
 
+// ── UI chrome (side rail / color tabs) ──────────────────────────────────────
+function captureLiveUi() {
+    var ui = {};
+    try {
+        var layout = document.getElementById('sb-rail-layout');
+        if (layout) ui.sbRail = layout.getAttribute('data-active') || null;
+        if (typeof state !== 'undefined') {
+            var w = (typeof getWing === 'function') ? getWing() : null;
+            ui.colorPart = (w && w.activeColorPart) || state.activeColorPart || null;
+            ui.activeWing = state.activeWing || null;
+        }
+        var wingBtn = document.querySelector('.wing-tab-btn.active');
+        if (wingBtn) ui.wingTab = wingBtn.getAttribute('data-wing') || ui.activeWing;
+        var edit = document.getElementById('sidebar-edit-content');
+        if (edit) ui.editingSidebar = edit.style.display !== 'none';
+        var leftOpen = document.getElementById('left-sidebar');
+        if (leftOpen) ui.leftSidebarOpen = !leftOpen.classList.contains('collapsed');
+    } catch (e) { /* ignore */ }
+    return ui;
+}
+
+function applyLiveUi(ui) {
+    if (!ui || typeof ui !== 'object') return;
+    var prevApplying = _applyingRemote;
+    _applyingRemote = true;
+    try {
+        if (ui.sbRail && typeof window._sbRailSelect === 'function') {
+            window._sbRailSelect(ui.sbRail, { silent: true });
+        }
+        if (ui.colorPart) {
+            if (typeof window._activateColorPartTab === 'function') {
+                window._activateColorPartTab(ui.colorPart);
+            } else if (typeof window._selectColorPart === 'function') {
+                window._selectColorPart(ui.colorPart);
+            }
+            if (typeof state !== 'undefined') state.activeColorPart = ui.colorPart;
+        }
+        var wingId = ui.wingTab || ui.activeWing;
+        if (wingId && typeof state !== 'undefined' && state.activeWing !== wingId &&
+            typeof window.switchWing === 'function') {
+            window.switchWing(wingId);
+        }
+        if (typeof window._sbRailRefresh === 'function') window._sbRailRefresh();
+        if (typeof window._syncPartTabDots === 'function') window._syncPartTabDots();
+    } catch (e) {
+        console.warn('[live-support] apply UI error:', e);
+    } finally {
+        // Keep remote flag if a parent applyLiveSnapshot still owns it
+        if (!prevApplying) {
+            setTimeout(function () { _applyingRemote = false; }, 80);
+        } else {
+            _applyingRemote = true;
+        }
+    }
+}
+
+function broadcastUiDebounced() {
+    if (!_role || !_channel || _applyingRemote) return;
+    // Customer only broadcasts UI after the agent has joined
+    if (_role === 'customer' && !_adminConnected) return;
+    clearTimeout(_uiSyncTimer);
+    _uiSyncTimer = setTimeout(function () {
+        if (!_role || !_channel || _applyingRemote) return;
+        if (_role === 'customer' && !_adminConnected) return;
+        _channel.send({
+            type: 'broadcast',
+            event: 'ui_sync',
+            payload: { ui: captureLiveUi(), from: _role, ts: Date.now() }
+        });
+    }, 90);
+}
+
+function _wrapUiFn(name, flag) {
+    flag = flag || '_lsWrapped';
+    var fn = window[name];
+    if (typeof fn !== 'function' || fn[flag]) return;
+    window[name] = function () {
+        var res = fn.apply(this, arguments);
+        if (!_applyingRemote) broadcastUiDebounced();
+        return res;
+    };
+    window[name][flag] = true;
+}
+
+function onUiChromeClick(e) {
+    if (_applyingRemote || !_role || !_channel) return;
+    if (_role === 'customer' && !_adminConnected) return;
+    var t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('.sb-rail-btn') || t.closest('.part-tab-btn') || t.closest('.wing-tab-btn') ||
+        t.closest('[data-sbtab]') || t.closest('#sb-rail')) {
+        // Let the click handler finish updating data-active / active classes first
+        setTimeout(broadcastUiDebounced, 0);
+    }
+}
+
+function installUiSyncHooks() {
+    // Re-try wraps: some helpers (_selectColorPart) are assigned after first paint
+    _wrapUiFn('_sbRailSelect');
+    _wrapUiFn('_activateColorPartTab');
+    _wrapUiFn('_selectColorPart');
+    _wrapUiFn('switchWing', '_lsUiWrapped');
+
+    if (_uiHooksInstalled) return;
+    _uiHooksInstalled = true;
+    document.addEventListener('click', onUiChromeClick, true);
+}
+
 // ── State Snapshot & Restore ────────────────────────────────────────────────
 function buildLiveSnapshot() {
     if (typeof state === 'undefined') return null;
     try {
+        var snap;
         if (typeof window._buildProjectSnap === 'function') {
-            var snap = window._buildProjectSnap();
+            snap = window._buildProjectSnap();
             snap._liveViewMode = state.viewMode;
             snap._liveActiveWing = state.activeWing;
-            return snap;
+        } else {
+            snap = JSON.parse(JSON.stringify({
+                wings: state.wings,
+                activeWing: state.activeWing,
+                presetId: state.presetId,
+                viewMode: state.viewMode,
+                orderCart: state.orderCart || [],
+                editingCartIndex: state.editingCartIndex
+            }));
         }
-        return JSON.parse(JSON.stringify({
-            wings: state.wings,
-            activeWing: state.activeWing,
-            presetId: state.presetId,
-            viewMode: state.viewMode,
-            orderCart: state.orderCart || [],
-            editingCartIndex: state.editingCartIndex
-        }));
+        snap._liveUi = captureLiveUi();
+        return snap;
     } catch (e) {
         console.warn('[live-support] snapshot error:', e);
         return null;
@@ -275,6 +388,8 @@ function applyLiveSnapshot(snap) {
         if (typeof buildCabinet === 'function') buildCabinet();
         if (typeof calculatePrice === 'function') calculatePrice();
         if (typeof updateLeftSidebar === 'function') updateLeftSidebar({ scrollToActive: false });
+        // Side menus / color tabs — after rebuild so panels exist
+        applyLiveUi(snap._liveUi);
     } catch (e) {
         console.warn('[live-support] apply snapshot error:', e);
     } finally {
@@ -414,6 +529,13 @@ function removeAdminHooks() {
     if (window.controls && typeof window.controls.removeEventListener === 'function') {
         window.controls.removeEventListener('change', onAdminCameraChange);
     }
+}
+
+function removeUiSyncHooks() {
+    if (!_uiHooksInstalled) return;
+    _uiHooksInstalled = false;
+    document.removeEventListener('click', onUiChromeClick, true);
+    clearTimeout(_uiSyncTimer);
 }
 
 // ── Banners ─────────────────────────────────────────────────────────────────
@@ -614,7 +736,8 @@ function connectChannel(token, role, meta) {
                 _adminConnected = true;
                 renderCustomerBanner(meta.joinUrl, meta.waUrl, true);
                 ensureCursorDOM();
-                // Push current live editor snapshot so admin sees exact current state
+                installUiSyncHooks();
+                // Push current live editor snapshot so admin sees exact current state + open tabs
                 var snap = buildLiveSnapshot();
                 if (snap) {
                     _channel.send({
@@ -623,6 +746,7 @@ function connectChannel(token, role, meta) {
                         payload: { snap: snap }
                     });
                 }
+                broadcastUiDebounced();
             })
             .on('broadcast', { event: 'cursor' }, function (msg) {
                 if (msg && msg.payload) showRemoteCursor(msg.payload);
@@ -633,6 +757,11 @@ function connectChannel(token, role, meta) {
             .on('broadcast', { event: 'state_sync' }, function (msg) {
                 if (msg && msg.payload && msg.payload.snap) {
                     applyLiveSnapshot(msg.payload.snap);
+                }
+            })
+            .on('broadcast', { event: 'ui_sync' }, function (msg) {
+                if (msg && msg.payload && msg.payload.ui && msg.payload.from !== _role) {
+                    applyLiveUi(msg.payload.ui);
                 }
             })
             .on('broadcast', { event: 'camera_sync' }, function (msg) {
@@ -655,6 +784,11 @@ function connectChannel(token, role, meta) {
                     applyLiveSnapshot(msg.payload.snap);
                 }
             })
+            .on('broadcast', { event: 'ui_sync' }, function (msg) {
+                if (msg && msg.payload && msg.payload.ui && msg.payload.from !== _role) {
+                    applyLiveUi(msg.payload.ui);
+                }
+            })
             .on('broadcast', { event: 'session_ended' }, function () {
                 alert('הלקוח ניתק את שיתוף המסך.');
                 endSession(false);
@@ -666,8 +800,14 @@ function connectChannel(token, role, meta) {
     });
 
     _channel.subscribe(function (status) {
-        if (status === 'SUBSCRIBED' && role === 'admin') {
-            _channel.send({ type: 'broadcast', event: 'admin_joined', payload: { ts: Date.now() } });
+        if (status === 'SUBSCRIBED') {
+            installUiSyncHooks();
+            if (role === 'admin') {
+                _channel.send({ type: 'broadcast', event: 'admin_joined', payload: { ts: Date.now() } });
+            } else if (role === 'customer') {
+                // Push current side-menu tab as soon as the channel is ready
+                broadcastUiDebounced();
+            }
         }
     });
 }
@@ -688,6 +828,7 @@ async function startCustomerSession(note) {
     _adminConnected = false;
 
     renderCustomerBanner(res.joinUrl, res.waUrl, false);
+    installUiSyncHooks();
     connectChannel(res.token, 'customer', { joinUrl: res.joinUrl, waUrl: res.waUrl });
     return res;
 }
@@ -710,6 +851,7 @@ async function joinAdminSession(token) {
         renderAdminBanner(res.session);
         ensureAdminChatPanel();
         installAdminHooks();
+        installUiSyncHooks();
         connectChannel(token, 'admin', {});
     } catch (e) {
         var msg = String(e && e.message || e);
@@ -735,6 +877,7 @@ async function endSession(notifyRemote) {
     }
     _channel = null;
     removeAdminHooks();
+    removeUiSyncHooks();
     removeCursorDOM();
     removeBanner();
     removeAdminChatPanel();
