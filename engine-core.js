@@ -365,7 +365,7 @@ window._renderMain = function() {
     } finally {
         window._inMainRender = false;
         _floorRefl.strength.value = 0;
-        if (_mirrorRoomRefl) _mirrorRoomRefl.strength.value = 0;
+        _clearAllMirrorRoomStrength();
     }
 };
 
@@ -754,8 +754,9 @@ function _renderFloorReflection() {
 
 // ---- Room planar reflection for wardrobe mirror doors (HDRI fallback when room off) ----
 const _mirrorRoomRefl = {
-    rt: null,
+    rts: [],
     cam: new THREE.PerspectiveCamera(),
+    // Legacy shared refs kept for older materials; new mats own their uniforms.
     map: { value: null },
     mtx: { value: new THREE.Matrix4() },
     strength: { value: 0 }
@@ -765,6 +766,8 @@ window._mirrorRoomReflectOff = false;
 const _mrPos = new THREE.Vector3(), _mrTarget = new THREE.Vector3(), _mrUp = new THREE.Vector3();
 const _mrN = new THREE.Vector3(), _mrP = new THREE.Vector3(), _mrTmp = new THREE.Vector3();
 const _mrRot = new THREE.Matrix4();
+const _mrMtxTmp = new THREE.Matrix4();
+const _MAX_MIRROR_PLANES = 2;
 
 window._registerRoomMirrorMesh = function(mesh) {
     if (!mesh || !mesh.isMesh) return;
@@ -777,22 +780,89 @@ window._clearRoomMirrorMeshes = function() {
     window._roomMirrorMeshes = [];
 };
 
-function _pickRoomMirrorMesh() {
+function _mirrorMeshFullyVisible(m) {
+    if (!m || !m.parent) return false;
+    let p = m;
+    while (p) {
+        if (!p.visible) return false;
+        p = p.parent;
+    }
+    return true;
+}
+
+function _clearAllMirrorRoomStrength() {
+    if (_mirrorRoomRefl) _mirrorRoomRefl.strength.value = 0;
     const list = window._roomMirrorMeshes;
-    if (!list || !list.length) return null;
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+        const mat = list[i] && list[i].material;
+        if (mat && mat.uniforms && mat.uniforms.roomReflStrength) {
+            mat.uniforms.roomReflStrength.value = 0;
+        }
+    }
+}
+
+function _ensureMirrorRoomRT(index, w, h) {
+    if (!_mirrorRoomRefl.rts) _mirrorRoomRefl.rts = [];
+    let rt = _mirrorRoomRefl.rts[index];
+    if (!rt) {
+        rt = new THREE.WebGLRenderTarget(w, h, {
+            minFilter: THREE.LinearFilter,
+            magFilter: THREE.LinearFilter,
+            generateMipmaps: false
+        });
+        _mirrorRoomRefl.rts[index] = rt;
+    } else if (rt.width !== w || rt.height !== h) {
+        rt.setSize(w, h);
+    }
+    if (index === 0) _mirrorRoomRefl.rt = rt;
+    return rt;
+}
+
+/** World-space mirror face (local +Z) facing the camera; null if unusable. */
+function _mirrorFaceTowardCamera(mirror) {
+    mirror.updateWorldMatrix(true, false);
+    const depth = (mirror.geometry && mirror.geometry.parameters && mirror.geometry.parameters.depth != null)
+        ? mirror.geometry.parameters.depth
+        : 1.8;
+    const P = new THREE.Vector3(0, 0, depth * 0.5);
+    mirror.localToWorld(P);
+    const N = new THREE.Vector3(0, 0, 1).transformDirection(mirror.matrixWorld).normalize();
+    _mrTmp.copy(camera.position).sub(P);
+    if (N.dot(_mrTmp) < 0) N.negate();
+    if (N.dot(_mrTmp) < 0.5) return null;
+    return { P: P, N: N, d: N.dot(P), interior: !!(mirror.userData && mirror.userData.interiorMirror) };
+}
+
+/** Coplanar clusters so door sheets share one RT; desk niche gets its own. */
+function _collectMirrorPlanes() {
+    const list = window._roomMirrorMeshes;
+    if (!list || !list.length) return [];
+    camera.updateMatrixWorld();
+    const planes = [];
     for (let i = 0; i < list.length; i++) {
         const m = list[i];
-        if (!m || !m.parent) continue;
-        // Interior desk / niche mirrors use HDRI — they are not door-front planes.
-        if (m.userData && m.userData.interiorMirror) continue;
-        let ok = true, p = m;
-        while (p) {
-            if (!p.visible) { ok = false; break; }
-            p = p.parent;
+        if (!_mirrorMeshFullyVisible(m)) continue;
+        const face = _mirrorFaceTowardCamera(m);
+        if (!face) continue;
+        let cluster = null;
+        for (let p = 0; p < planes.length; p++) {
+            const pl = planes[p];
+            if (pl.N.dot(face.N) > 0.98 && Math.abs(pl.d - face.d) < 3) {
+                cluster = pl;
+                break;
+            }
         }
-        if (ok) return m;
+        if (!cluster) {
+            cluster = { N: face.N.clone(), P: face.P.clone(), d: face.d, interior: face.interior, meshes: [] };
+            planes.push(cluster);
+        }
+        cluster.meshes.push(m);
+        if (face.interior) cluster.interior = true;
     }
-    return null;
+    // Prefer door-front planes first, then interior desk niches (cap at _MAX_MIRROR_PLANES).
+    planes.sort(function(a, b) { return (a.interior ? 1 : 0) - (b.interior ? 1 : 0); });
+    return planes.slice(0, _MAX_MIRROR_PLANES);
 }
 
 function _ensureRoomGeometryForMirror() {
@@ -812,57 +882,10 @@ function _ensureRoomGeometryForMirror() {
 
 const _mrClipPlane = new THREE.Plane();
 
-function _renderMirrorRoomReflection() {
-    _mirrorRoomRefl.strength.value = 0;
-    if (window._mirrorRoomReflectOff || window._aoAutoOff) return;
-    if (!window._roomGroup) return;
-    // Room may be toggled off in the editor — still reflect it in the mirrors.
-    if (!_ensureRoomGeometryForMirror()) return;
-    const mirror = _pickRoomMirrorMesh();
-    if (!mirror) return;
+function _renderOneMirrorPlane(plane, rt) {
+    _mrN.copy(plane.N);
+    _mrP.copy(plane.P);
 
-    const roomWasVisible = window._roomGroup.visible;
-    window._roomGroup.visible = true;
-
-    mirror.updateWorldMatrix(true, false);
-    camera.updateMatrixWorld();
-
-    // Front face of door box is local +Z
-    const depth = (mirror.geometry && mirror.geometry.parameters && mirror.geometry.parameters.depth != null)
-        ? mirror.geometry.parameters.depth
-        : 1.8;
-    _mrP.set(0, 0, depth * 0.5);
-    mirror.localToWorld(_mrP);
-    _mrN.set(0, 0, 1).transformDirection(mirror.matrixWorld).normalize();
-    // Face the camera
-    _mrTmp.copy(camera.position).sub(_mrP);
-    if (_mrN.dot(_mrTmp) < 0) _mrN.negate();
-    // Camera behind the plane → nothing useful to reflect
-    if (_mrN.dot(_mrTmp) < 0.5) {
-        window._roomGroup.visible = roomWasVisible;
-        return;
-    }
-
-    _syncRoomBackdrop(camera);
-    window._roomGroup.visible = true;
-
-    renderer.getDrawingBufferSize(_frSize);
-    const div = window._isIPhoneDevice ? 4 : 2;
-    const w = Math.max(1, Math.floor(_frSize.x / div));
-    const h = Math.max(1, Math.floor(_frSize.y / div));
-    if (!_mirrorRoomRefl.rt) {
-        _mirrorRoomRefl.rt = new THREE.WebGLRenderTarget(w, h, {
-            minFilter: THREE.LinearFilter,
-            magFilter: THREE.LinearFilter,
-            generateMipmaps: false
-        });
-    } else if (_mirrorRoomRefl.rt.width !== w || _mirrorRoomRefl.rt.height !== h) {
-        _mirrorRoomRefl.rt.setSize(w, h);
-    }
-
-    // Reflect the camera basis across the mirror (Householder). A plane reflection
-    // flips handedness, so negate X. Write into rc.matrix — render() rebuilds
-    // matrixWorld from matrix, so setting only matrixWorld is overwritten.
     const rc = _mirrorRoomRefl.cam;
     function reflectDir(out, v) {
         out.copy(v).addScaledVector(_mrN, -2 * _mrN.dot(v));
@@ -888,9 +911,8 @@ function _renderMirrorRoomReflection() {
     rc.position.copy(_mrPos);
     rc.projectionMatrix.copy(camera.projectionMatrix);
     rc.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
-    _mirrorRoomRefl.mtx.value.copy(_frBias).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
+    _mrMtxTmp.copy(_frBias).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
 
-    // Hide wardrobe + UI so the reflected camera (behind the doors) can see the room
     const hidden = [];
     const sideRestore = [];
     const openingShown = [];
@@ -928,8 +950,6 @@ function _renderMirrorRoomReflection() {
         }
     }
 
-    // Only hide the wall the wardrobe sits on (inward normal ≈ mirror N). Other walls + doors
-    // must stay — including walls the main camera culls with FrontSide when standing outside.
     const rgMtx = window._roomGroup.matrixWorld;
     window._roomGroup.traverse(function(o) {
         if (!o.isMesh) return;
@@ -937,11 +957,9 @@ function _renderMirrorRoomReflection() {
         if (!wallId) return;
         const ln = _roomWallNormal(wallId);
         _mrTmp.set(ln.x, 0, ln.z).transformDirection(rgMtx).normalize();
-        // Same direction as mirror normal → wall behind the wardrobe
         if (_mrTmp.dot(_mrN) > 0.5) hideObj(o);
     });
 
-    // Doors/windows hidden for the main camera outside a wall — force them on in the mirror.
     [window._roomDoorMeshes, window._roomWindowMeshes].forEach(function(arr) {
         if (!arr) return;
         for (let i = 0; i < arr.length; i++) {
@@ -952,8 +970,6 @@ function _renderMirrorRoomReflection() {
         }
     });
 
-    // Side/front walls the main camera "walks through" (FrontSide culled) still need to draw
-    // from the reflected eye — DoubleSide only for walls we did NOT hide above.
     window._roomGroup.traverse(function(o) {
         if (!o.isMesh || !o.visible || !o.material) return;
         if (o.userData && o.userData.roomWall) {
@@ -968,7 +984,6 @@ function _renderMirrorRoomReflection() {
     });
     window._roomGroup.visible = true;
 
-    // Clip anything still behind the mirror plane (N faces the real camera / room side).
     _mrClipPlane.setFromNormalAndCoplanarPoint(_mrN, _mrP);
     const prevRT = renderer.getRenderTarget();
     const prevClip = renderer.clippingPlanes;
@@ -977,7 +992,7 @@ function _renderMirrorRoomReflection() {
     try {
         renderer.clippingPlanes = [_mrClipPlane];
         renderer.localClippingEnabled = true;
-        renderer.setRenderTarget(_mirrorRoomRefl.rt);
+        renderer.setRenderTarget(rt);
         renderer.clear();
         renderer.render(scene, rc);
     } finally {
@@ -988,14 +1003,55 @@ function _renderMirrorRoomReflection() {
         hidden.forEach(function(o) { o.visible = true; });
         sideRestore.forEach(function(e) { e.mat.side = e.side; });
         openingShown.forEach(function(o) { o.visible = false; });
+    }
+    return _mrMtxTmp;
+}
+
+function _renderMirrorRoomReflection() {
+    _clearAllMirrorRoomStrength();
+    if (window._mirrorRoomReflectOff || window._aoAutoOff) return;
+    if (!window._roomGroup) return;
+    if (!_ensureRoomGeometryForMirror()) return;
+    const planes = _collectMirrorPlanes();
+    if (!planes.length) return;
+
+    const roomWasVisible = window._roomGroup.visible;
+    window._roomGroup.visible = true;
+    _syncRoomBackdrop(camera);
+    window._roomGroup.visible = true;
+
+    renderer.getDrawingBufferSize(_frSize);
+    const div = window._isIPhoneDevice ? 4 : 2;
+    const w = Math.max(1, Math.floor(_frSize.x / div));
+    const h = Math.max(1, Math.floor(_frSize.y / div));
+
+    try {
+        for (let pi = 0; pi < planes.length; pi++) {
+            const plane = planes[pi];
+            const rt = _ensureMirrorRoomRT(pi, w, h);
+            const mtx = _renderOneMirrorPlane(plane, rt);
+            for (let mi = 0; mi < plane.meshes.length; mi++) {
+                const mesh = plane.meshes[mi];
+                const mat = mesh.material;
+                if (!mat || !mat.uniforms) continue;
+                if (mat.uniforms.roomReflMap) mat.uniforms.roomReflMap.value = rt.texture;
+                if (mat.uniforms.roomReflMtx) mat.uniforms.roomReflMtx.value.copy(mtx);
+                if (mat.uniforms.roomReflStrength) mat.uniforms.roomReflStrength.value = 1.0;
+            }
+            // Keep legacy shared refs pointing at the door-front (first) plane.
+            if (pi === 0) {
+                _mirrorRoomRefl.map.value = rt.texture;
+                _mirrorRoomRefl.mtx.value.copy(mtx);
+                _mirrorRoomRefl.strength.value = 1.0;
+            }
+        }
+    } finally {
         if (!window._roomVisible && window._roomGroup) window._roomGroup.visible = false;
         else {
             window._roomGroup.visible = roomWasVisible;
             _syncRoomBackdrop(camera);
         }
     }
-    _mirrorRoomRefl.map.value = _mirrorRoomRefl.rt.texture;
-    _mirrorRoomRefl.strength.value = 1.0;
 }
 
 // ---- HDR Environment Map (mirrors / glass / metal reflections) ----
@@ -1041,9 +1097,8 @@ window._createHdrMirrorMaterial = function(opts) {
 
     const kind = opts.kind || 'mirror';
     const useRoomRefl = (kind !== 'glass');
-    // Door-front mirrors: planar room only (no HDRI photo). Interior desk mirrors and
-    // glass keep equirect fallback — the planar pass often misses niches inside the carcass.
-    const mirrorOnly = useRoomRefl && !opts.allowHdri;
+    // Mirrors (door + desk): planar room reflection only — never the HDRI photo. Glass keeps equirect.
+    const mirrorOnly = useRoomRefl;
 
     if (!map && !mirrorOnly) {
         return new THREE.MeshStandardMaterial({
@@ -1072,9 +1127,10 @@ window._createHdrMirrorMaterial = function(opts) {
             compress: { value: (window._hdrCompress != null) ? window._hdrCompress : 0.2 },
             tint: { value: tint.clone ? tint.clone() : new THREE.Color(tint) },
             opacity: { value: opacity },
-            roomReflMap: _mirrorRoomRefl.map,
-            roomReflMtx: _mirrorRoomRefl.mtx,
-            roomReflStrength: _mirrorRoomRefl.strength,
+            // Per-material room refl — door front and desk niche are different planes.
+            roomReflMap: { value: null },
+            roomReflMtx: { value: new THREE.Matrix4() },
+            roomReflStrength: { value: 0 },
             useRoomRefl: { value: useRoomRefl ? 1.0 : 0.0 },
             noHdri: { value: mirrorOnly ? 1.0 : 0.0 }
         },
@@ -10816,12 +10872,8 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
                 const backFaceZ = col.deskHoneycomb
                     ? (-bodyD / 2 + t / 2 + 0.6 + t / 2 + 0.2)
                     : (_colBack.z + (colBackT / 2) + 0.2);
-                // Interior niche: allow HDRI so it still reads as a mirror when planar room RT misses it
-                const _deskMirI = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.16;
-                const deskMirMat = (typeof window._createHdrMirrorMaterial === 'function')
-                    ? window._createHdrMirrorMaterial({ intensity: _deskMirI, kind: 'mirror', allowHdri: true })
-                    : _mirrorMaterial();
-                const sheet = new THREE.Mesh(new THREE.BoxGeometry(mW, mH, 0.4), deskMirMat);
+                // Same planar room reflection as door mirrors (no HDRI photo).
+                const sheet = new THREE.Mesh(new THREE.BoxGeometry(mW, mH, 0.4), _mirrorMaterial());
                 sheet.position.set(colCenterX, col.deskHeight + col.deskClearance / 2, backFaceZ);
                 sheet.userData.interiorMirror = true;
                 if (typeof window._registerRoomMirrorMesh === 'function') window._registerRoomMirrorMesh(sheet);
