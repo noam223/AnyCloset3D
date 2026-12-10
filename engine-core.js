@@ -783,6 +783,8 @@ function _pickRoomMirrorMesh() {
     for (let i = 0; i < list.length; i++) {
         const m = list[i];
         if (!m || !m.parent) continue;
+        // Interior desk / niche mirrors use HDRI — they are not door-front planes.
+        if (m.userData && m.userData.interiorMirror) continue;
         let ok = true, p = m;
         while (p) {
             if (!p.visible) { ok = false; break; }
@@ -1039,8 +1041,9 @@ window._createHdrMirrorMaterial = function(opts) {
 
     const kind = opts.kind || 'mirror';
     const useRoomRefl = (kind !== 'glass');
-    // Mirrors: planar room only — no HDRI image. Glass keeps the equirect fallback.
-    const mirrorOnly = useRoomRefl;
+    // Door-front mirrors: planar room only (no HDRI photo). Interior desk mirrors and
+    // glass keep equirect fallback — the planar pass often misses niches inside the carcass.
+    const mirrorOnly = useRoomRefl && !opts.allowHdri;
 
     if (!map && !mirrorOnly) {
         return new THREE.MeshStandardMaterial({
@@ -10805,15 +10808,22 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
                 _ppPartId = '';
             }
             if (!isBP && col.deskMirror) {
-                // Mirror sheet on the back of the knee space (in front of back panel / honeycomb lining)
+                // Mirror sheet on the back of the knee space — must sit in FRONT of the back panel /
+                // honeycomb lining (those boards used to cover the sheet when Z used thick alone).
                 const inset = col.deskHoneycomb ? t + 0.4 : 1.5;
                 const mW = Math.max(4, col.width - inset * 2);
                 const mH = Math.max(4, col.deskClearance - inset * 2);
                 const backFaceZ = col.deskHoneycomb
                     ? (-bodyD / 2 + t / 2 + 0.6 + t / 2 + 0.2)
-                    : (-bodyD / 2 + colBackT + 0.2);
-                const sheet = new THREE.Mesh(new THREE.BoxGeometry(mW, mH, 0.4), _mirrorMaterial());
+                    : (_colBack.z + (colBackT / 2) + 0.2);
+                // Interior niche: allow HDRI so it still reads as a mirror when planar room RT misses it
+                const _deskMirI = (window._hdrIntensity && window._hdrIntensity.mirror != null) ? window._hdrIntensity.mirror : 1.16;
+                const deskMirMat = (typeof window._createHdrMirrorMaterial === 'function')
+                    ? window._createHdrMirrorMaterial({ intensity: _deskMirI, kind: 'mirror', allowHdri: true })
+                    : _mirrorMaterial();
+                const sheet = new THREE.Mesh(new THREE.BoxGeometry(mW, mH, 0.4), deskMirMat);
                 sheet.position.set(colCenterX, col.deskHeight + col.deskClearance / 2, backFaceZ);
+                sheet.userData.interiorMirror = true;
                 if (typeof window._registerRoomMirrorMesh === 'function') window._registerRoomMirrorMesh(sheet);
                 _buildGroup.add(sheet);
                 _ppRegisterMesh(sheet, `desk_mirror_c${c}`);
