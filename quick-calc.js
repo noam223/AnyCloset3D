@@ -31,7 +31,7 @@ var _QC_DEFAULT_PRICING = {
     },
     extras: {
         internalDrawer: 150, shoeDrawer: 150, externalDrawer: 200, openCell: 400, partition: 150,
-        shelfFreePerMeter: 3, extraShelfMel: 60, extraShelfNonMel: 80, deskUnit: 900,
+        shelfFreePerMeter: 3, extraShelfMel: 60, extraShelfNonMel: 80, shelf28mm: 60, deskUnit: 900,
         doorGlassMel: 400, doorGlassBlack: 600, nickelLegPrice: 100, ledPair: 650,
         sorbet: 170, touchHandle: 30,
         slidingBase: 800, slidingDoor: 350, slidingGlass: 200, slidingMirror: 350,

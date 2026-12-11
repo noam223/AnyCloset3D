@@ -2379,7 +2379,7 @@ var _PP_DEFAULTS = {
         maya:    {melamine:{40:675,80:1050,120:1462,160:1658,200:2073,240:2487},nonMelamine:{40:830,80:1360,120:1900,160:2155,200:2700,240:3233}}
     },
     extras:{internalDrawer:150,shoeDrawer:150,externalDrawer:200,openCell:400,openCell34:600,openCell5:800,partition:150,shelfFreePerMeter:3,
-        extraShelfMel:60,extraShelfNonMel:80,deskUnit:900,doorFramedMel:80,doorGlassMel:400,
+        extraShelfMel:60,extraShelfNonMel:80,shelf28mm:60,deskUnit:900,doorFramedMel:80,doorGlassMel:400,
         doorGlassBlack:600,doorMirror:350,deskMirror:400,upperUnit160:600,upperUnit240:900,upperUnitPerCm:3.75,
         cornerDrawers3:832,cornerDrawers4:907,cornerDrawerExtra:200,cornerDesk:900,
         fullCornerBase:2800,fullCornerShelf:120,wingConnection:400,sideCabMel:12,sideCabNonMel:15,
@@ -3664,6 +3664,7 @@ function _fillPricingPanel(cfg) {
     _ppSet('pp-shelfFreePerMeter', _ppNum(ex.shelfFreePerMeter, dx.shelfFreePerMeter));
     _ppSet('pp-extraShelfMel', _ppNum(ex.extraShelfMel, dx.extraShelfMel));
     _ppSet('pp-extraShelfNonMel', _ppNum(ex.extraShelfNonMel, dx.extraShelfNonMel));
+    _ppSet('pp-shelf28mm', _ppNum(ex.shelf28mm, dx.shelf28mm != null ? dx.shelf28mm : 60));
     _ppSet('pp-deskUnit', _ppNum(ex.deskUnit, dx.deskUnit));
     _ppSet('pp-doorFramedMel', _ppNum(ex.doorFramedMel, dx.doorFramedMel));
     _ppSet('pp-doorGlassMel', _ppNum(ex.doorGlassMel, dx.doorGlassMel));
@@ -3736,6 +3737,7 @@ function _readPricingPanel() {
             shelfFreePerMeter: _ppNum(_ppVal('pp-shelfFreePerMeter'), dx.shelfFreePerMeter),
             extraShelfMel: _ppNum(_ppVal('pp-extraShelfMel'), dx.extraShelfMel),
             extraShelfNonMel: _ppNum(_ppVal('pp-extraShelfNonMel'), dx.extraShelfNonMel),
+            shelf28mm: _ppNum(_ppVal('pp-shelf28mm'), dx.shelf28mm != null ? dx.shelf28mm : 60),
             deskUnit: _ppNum(_ppVal('pp-deskUnit'), dx.deskUnit),
             doorFramedMel: _ppNum(_ppVal('pp-doorFramedMel'), dx.doorFramedMel),
             doorGlassMel: _ppNum(_ppVal('pp-doorGlassMel'), dx.doorGlassMel),

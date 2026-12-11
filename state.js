@@ -2638,7 +2638,16 @@ window._toggleShelfThicknessMm = function(colIndex, shelfIdx) {
     const cur = window._shelfThicknessMmAt(col, si);
     const next = cur === 28 ? 17 : 28;
     col.shelfThicknessMm[si] = next;
-    if (typeof _showToast === 'function') _showToast('עובי מדף: ' + next + ' מ"מ', 2000);
+    if (typeof _showToast === 'function') {
+        let add = '';
+        if (next === 28) {
+            const cfg = (typeof window._pricingConfig !== 'undefined' && window._pricingConfig)
+                || (typeof DEFAULT_PRICING_CONFIG !== 'undefined' ? DEFAULT_PRICING_CONFIG : null);
+            const fee = _priceNum(cfg && cfg.extras && cfg.extras.shelf28mm, 60);
+            add = fee > 0 ? (' (+' + fee + ' ₪)') : '';
+        }
+        _showToast('עובי מדף: ' + next + ' מ"מ' + add, 2000);
+    }
     if (typeof saveHistoryState === 'function') saveHistoryState();
     if (typeof buildCabinet === 'function') buildCabinet();
     if (typeof calculatePrice === 'function') calculatePrice();
@@ -6518,6 +6527,7 @@ var DEFAULT_PRICING_CONFIG = {
         internalDrawer: 150, shoeDrawer: 150, externalDrawer: 200,
         openCell: 400, openCell34: 600, openCell5: 800, partition: 150,
         shelfFreePerMeter: 3, extraShelfMel: 60, extraShelfNonMel: 80,
+        shelf28mm: 60,
         deskUnit: 900,
         doorFramedMel: 80, doorGlassMel: 400, doorGlassBlack: 600, doorMirror: 350,
         deskMirror: 400,
@@ -6879,6 +6889,19 @@ function _calcWingCost(cfg, wing, opts) {
         wing.columns.forEach(col => { actualShelves += (col.shelves||0); });
         if (!skipWoodExtras && actualShelves > allowedShelves)
         finalCost += (actualShelves-allowedShelves) * (wMelamine ? _priceNum(ex.extraShelfMel, 60) : _priceNum(ex.extraShelfNonMel, 80));
+
+        // Per-shelf upgrade to 28 mm (flat adder on top of base / nest)
+        {
+            let n28 = 0;
+            (wing.columns || []).forEach(function(col) {
+                const n = Array.isArray(col && col.shelvesY) ? col.shelvesY.length : (col && col.shelves) || 0;
+                for (let i = 0; i < n; i++) {
+                    if (typeof window._shelfThicknessMmAt === 'function' &&
+                        window._shelfThicknessMmAt(col, i) === 28) n28++;
+                }
+            });
+            if (n28 > 0) finalCost += n28 * _priceNum(ex.shelf28mm, 60);
+        }
 
         let hasAnyDesk = (wing.desk && wing.desk.side !== 'none') || wing.columns.some(col => col.type === 'desk');
     if (hasAnyDesk) finalCost += _priceNum(ex.deskUnit, 900);

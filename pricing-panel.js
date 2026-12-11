@@ -432,6 +432,7 @@ function _structureExtrasHtml() {
             _field('shelfFreePerMeter', 'מדפים חינם למטר', 'min="0" step="0.5"') +
             _field('extraShelfMel', 'מדף נוסף — מלמין (₪)', 'min="0" step="5"') +
             _field('extraShelfNonMel', 'מדף נוסף — לא מלמין (₪)', 'min="0" step="5"') +
+            _field('shelf28mm', 'מדף 28 מ״מ — תוספת לעובי (₪)', 'min="0" step="5"') +
             _field('deskUnit', 'שולחן צד (₪)', 'min="0" step="50"') +
         '</div>';
     return _detailsCard('מגירות, תאים ומדפים', 'fa-plus-circle', body, true);
@@ -2014,6 +2015,7 @@ function fill(cfg) {
     _set('shelfFreePerMeter',_num(ex.shelfFreePerMeter, dx.shelfFreePerMeter || 3));
     _set('extraShelfMel',   _num(ex.extraShelfMel, dx.extraShelfMel || 60));
     _set('extraShelfNonMel',_num(ex.extraShelfNonMel, dx.extraShelfNonMel || 80));
+    _set('shelf28mm',       _num(ex.shelf28mm, dx.shelf28mm != null ? dx.shelf28mm : 60));
     _set('deskUnit',        _num(ex.deskUnit, dx.deskUnit || 900));
     _set('doorFramedMel',   _num(ex.doorFramedMel, dx.doorFramedMel || 80));
     _set('doorGlassMel',    _num(ex.doorGlassMel, dx.doorGlassMel || 400));
@@ -2064,7 +2066,7 @@ function read() {
     _syncStockMaterialsFromDom();
     var ex = {};
     ['internalDrawer','externalDrawer','shoeDrawer','openCell','openCell34','openCell5','partition','shelfFreePerMeter',
-     'extraShelfMel','extraShelfNonMel','deskUnit',
+     'extraShelfMel','extraShelfNonMel','shelf28mm','deskUnit',
      'doorFramedMel','doorGlassMel','doorGlassBlack','doorMirror','deskMirror','ledPair','sorbet','touchHandle',
      'upperUnit160','upperUnit240','upperUnitPerCm',
      'cornerDrawers3','cornerDrawers4','cornerDrawerExtra','cornerDesk',
