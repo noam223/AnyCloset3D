@@ -9596,6 +9596,51 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         return mesh;
     }
 
+    function _shoeShelfAlumMat() {
+        if (!window._shoeShelfAlumMat) {
+            window._shoeShelfAlumMat = new THREE.MeshStandardMaterial({
+                color: 0xc5ccd4, metalness: 0.88, roughness: 0.28
+            });
+        }
+        return window._shoeShelfAlumMat;
+    }
+
+    /**
+     * Slant a shelf for shoes (~20°) with rear edge as pivot, and add a front aluminum lip
+     * so shoes don't slide out. Front is +Z.
+     */
+    function _applyShoeShelfTransform(shelfMesh, boardW, shelfThick, boardD, boardX, shelfY, boardZ) {
+        if (!shelfMesh || isBP) return;
+        const angDeg = (window._SHOE_SHELF_ANGLE_DEG != null) ? window._SHOE_SHELF_ANGLE_DEG : 20;
+        const ang = angDeg * Math.PI / 180;
+        const rearZ = boardZ - boardD / 2;
+        shelfMesh.position.set(
+            boardX,
+            shelfY - Math.sin(ang) * (boardD / 2),
+            rearZ + Math.cos(ang) * (boardD / 2)
+        );
+        shelfMesh.rotation.x = ang;
+        shelfMesh.userData.isShoeShelf = true;
+
+        // Remove previous lip if rebuild reused a mesh (shouldn't) — keep one child lip
+        for (let i = shelfMesh.children.length - 1; i >= 0; i--) {
+            const ch = shelfMesh.children[i];
+            if (ch && ch.userData && ch.userData.isShoeShelfLip) shelfMesh.remove(ch);
+        }
+        const lipH = 3.2;
+        const lipD = 0.95;
+        const lip = new THREE.Mesh(
+            new THREE.BoxGeometry(Math.max(2, boardW - 0.6), lipH, lipD),
+            _shoeShelfAlumMat()
+        );
+        // Local: sit on the top-front edge of the board (anti-slip fence)
+        lip.position.set(0, shelfThick / 2 + lipH / 2 - 0.12, boardD / 2 - lipD / 2);
+        lip.castShadow = false;
+        lip.receiveShadow = false;
+        lip.userData.isShoeShelfLip = true;
+        shelfMesh.add(lip);
+    }
+
     /** Invisible taller proxy so thin shelf boards are easy to hover/click from front view.
      *  Depth is inset toward the back so the proxy stays behind closed door faces. */
     function _registerShelfPickMesh(visualMesh, boardW, boardH, boardD) {
@@ -9605,8 +9650,9 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
         window.shelfPickMeshes.push(visualMesh);
         // Fat in Y for easier picking; keep Z shorter + pulled back so doors win the ray.
         // Slightly narrower than the board so side-wall rays hit the wall first.
-        const pickH = Math.max(boardH * 3.5, 5);
-        const pickD = Math.max(Math.min(boardD * 0.5, boardD - 6), 8);
+        const isShoe = !!(visualMesh.userData && visualMesh.userData.isShoeShelf);
+        const pickH = Math.max(boardH * 3.5, isShoe ? 10 : 5);
+        const pickD = Math.max(Math.min(boardD * (isShoe ? 0.85 : 0.5), boardD - (isShoe ? 2 : 6)), 8);
         const pickW = Math.max(boardW - 3.5, boardW * 0.88, 1);
         const pickMat = new THREE.MeshBasicMaterial({
             transparent: true,
@@ -9619,8 +9665,11 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
             pickMat
         );
         proxy.position.copy(visualMesh.position);
+        proxy.rotation.copy(visualMesh.rotation);
         // Cabinet front is +Z; pull proxy toward the back so it cannot outrank door panels
-        proxy.position.z -= Math.max(0, (boardD - pickD) * 0.5);
+        if (!isShoe) {
+            proxy.position.z -= Math.max(0, (boardD - pickD) * 0.5);
+        }
         proxy.userData.shelfRef = visualMesh.userData.shelfRef;
         proxy.userData.shelfVisual = visualMesh;
         proxy.userData.isShelfPickProxy = true;
@@ -11097,6 +11146,11 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
             _applyShelfUV(shelfMesh, boardW, boardD, div.idx + c * 100);
                 // Merged: the corner desk's board continues into the column here — keep only the pick target
                 if (_cuDeskMat && shelfMesh) shelfMesh.visible = false;
+                const _isShoeShelf = !isBP && !_cuDeskMat && div.type === 'shelf' &&
+                    typeof window._isShoeShelf === 'function' && window._isShoeShelf(col, div.idx);
+                if (_isShoeShelf && shelfMesh) {
+                    _applyShoeShelfTransform(shelfMesh, boardW, shelfThick, boardD, boardX, div.y, boardZ);
+                }
                 if (!isBP && shelfMesh) {
                     const _isStretch = !!(col.stretcherShelfIdxs && col.stretcherShelfIdxs.indexOf(div.idx) >= 0);
                     shelfMesh.userData.cncStretcher = _isStretch;

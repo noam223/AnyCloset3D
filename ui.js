@@ -2884,6 +2884,7 @@ function _serializeColumnForClipboard(col) {
         shelves:      col.shelves,
         shelvesY:     col.shelvesY,
         shelfThicknessMm: Array.isArray(col.shelfThicknessMm) ? col.shelfThicknessMm.slice() : [],
+        shelfShoe: Array.isArray(col.shelfShoe) ? col.shelfShoe.map(Boolean) : [],
         stretcherShelfIdxs: Array.isArray(col.stretcherShelfIdxs) ? col.stretcherShelfIdxs.slice() : [],
         compartments: col.compartments,
         doors:        col.doors,
@@ -2932,6 +2933,7 @@ function _applyColumnClipboard(target, src) {
     target.doors        = srcCopy.doors;
     target.leds         = srcCopy.leds || [];
     target.shelfThicknessMm = Array.isArray(srcCopy.shelfThicknessMm) ? srcCopy.shelfThicknessMm.slice() : [];
+    target.shelfShoe = Array.isArray(srcCopy.shelfShoe) ? srcCopy.shelfShoe.map(Boolean) : [];
     target.stretcherShelfIdxs = Array.isArray(srcCopy.stretcherShelfIdxs) ? srcCopy.stretcherShelfIdxs.slice() : [];
     target.type         = srcCopy.type;
     target.floorOffset  = srcCopy.floorOffset;

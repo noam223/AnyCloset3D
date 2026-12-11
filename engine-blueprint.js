@@ -847,6 +847,18 @@ function _bpShelfBoardTCm() {
     return (typeof window._shelfThicknessCm === 'function') ? window._shelfThicknessCm(_bpShelfTCm()) : _bpShelfTCm();
 }
 
+/** Front-view cue for an angled shoe shelf: silver lip strip + label. */
+function _bpAnnotateShoeShelf(p, x1, sy, x2, sc, tCm) {
+    if (!p || !(x2 - x1 > 8)) return;
+    const tPx = Math.max(1.2, (tCm != null ? tCm : _bpShelfBoardTCm()) * sc);
+    const lipH = Math.max(3.5, 2.8 * sc);
+    const y0 = sy + tPx / 2;
+    p.push(`<rect x="${(+x1).toFixed(1)}" y="${y0.toFixed(1)}" width="${(x2 - x1).toFixed(1)}" height="${lipH.toFixed(1)}" fill="#c5ccd4" stroke="#64748b" stroke-width="0.8"/>`);
+    if (x2 - x1 > 28) {
+        p.push(`<text x="${((x1 + x2) / 2).toFixed(1)}" y="${(y0 + lipH / 2 + 3).toFixed(1)}" text-anchor="middle" font-family="${_BP_FONT}" font-size="8" fill="#475569">נעליים</text>`);
+    }
+}
+
 /** Per-shelf thickness in cm (falls back to cabinet default). */
 function _bpShelfTAtCol(col, shelfIdx) {
     if (typeof window._shelfThicknessCmAt === 'function') {
@@ -2704,7 +2716,12 @@ window._generateMultiViewBlueprintSVG = function() {
                 if (_splitYOld > 0 && syAdjusted >= _splitYOld && syAdjusted <= _splitYOld + _splitTOld) return;
                 if (_bpIsHoneycombInternalShelf(_hcBlocksOld, rowBoundsEarly, syAdjusted)) return;
                 if (syAdjusted > 0 && syAdjusted < _visibleH) {
-                    shelfLine(colX, _colBotY - syAdjusted*sc, colX + colW, sc, _bpShelfTAtCol(col, sIdx));
+                    const _tShoe = _bpShelfTAtCol(col, sIdx);
+                    const _syShoe = _colBotY - syAdjusted * sc;
+                    shelfLine(colX, _syShoe, colX + colW, sc, _tShoe);
+                    if (typeof window._isShoeShelf === 'function' && window._isShoeShelf(col, sIdx)) {
+                        _bpAnnotateShoeShelf(p, colX, _syShoe, colX + colW, sc, _tShoe);
+                    }
                 }
             });
             // Structural top + bottom boards (17mm) — already in cell math, now visible
@@ -3746,7 +3763,12 @@ window._generateMultiViewBlueprintPages = function() {
                 if (_splitY2 > 0 && syAdj >= _splitY2 && syAdj <= _splitY2 + _splitT2) return;
                 if (_bpIsHoneycombInternalShelf(_hcBlocks, rowBounds, syAdj)) return;
                 if (syAdj > 0 && syAdj < _visibleH2) {
-                    makeShelfLine(p, colX, _colBotSvgY - syAdj*sc, colX + colW, sc, _bpShelfTAtCol(col, sIdx));
+                    const _tShoe2 = _bpShelfTAtCol(col, sIdx);
+                    const _syShoe2 = _colBotSvgY - syAdj * sc;
+                    makeShelfLine(p, colX, _syShoe2, colX + colW, sc, _tShoe2);
+                    if (typeof window._isShoeShelf === 'function' && window._isShoeShelf(col, sIdx)) {
+                        _bpAnnotateShoeShelf(p, colX, _syShoe2, colX + colW, sc, _tShoe2);
+                    }
                 }
             });
             // Structural top + bottom boards (17mm) — already in cell math, now visible

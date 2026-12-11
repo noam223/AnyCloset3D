@@ -2654,6 +2654,63 @@ window._toggleShelfThicknessMm = function(colIndex, shelfIdx) {
     return true;
 };
 
+/** Keep col.shelfShoe aligned with shelvesY (true = slanted shoe shelf). */
+window._syncShelfShoe = function(col) {
+    if (!col) return;
+    const n = Array.isArray(col.shelvesY) ? col.shelvesY.length : 0;
+    if (!Array.isArray(col.shelfShoe)) col.shelfShoe = [];
+    while (col.shelfShoe.length < n) col.shelfShoe.push(false);
+    if (col.shelfShoe.length > n) col.shelfShoe.length = n;
+};
+
+window._isShoeShelf = function(col, shelfIdx) {
+    const i = shelfIdx | 0;
+    return !!(col && Array.isArray(col.shelfShoe) && col.shelfShoe[i]);
+};
+
+window._remapShelfShoeAfterRemove = function(col, removedIdx) {
+    if (!col || !Array.isArray(col.shelfShoe)) return;
+    col.shelfShoe.splice(removedIdx | 0, 1);
+    window._syncShelfShoe(col);
+};
+
+window._remapShelfShoeAfterInsert = function(col, insertAt) {
+    if (!col) return;
+    window._syncShelfShoe(col);
+    if (!Array.isArray(col.shelfShoe)) col.shelfShoe = [];
+    col.shelfShoe.splice(insertAt | 0, 0, false);
+    window._syncShelfShoe(col);
+};
+
+/**
+ * Toggle a regular shelf ↔ angled shoe shelf (≈20°, aluminum front lip).
+ * Recommended pitch for wardrobe shoe shelves is ~20° (15–30° range).
+ */
+window._toggleShoeShelf = function(colIndex, shelfIdx) {
+    const w = (typeof getWing === 'function') ? getWing() : null;
+    const cols = (w && w.columns) || ((typeof state !== 'undefined' && state.columns) ? state.columns : null);
+    if (!cols || colIndex < 0 || colIndex >= cols.length) return false;
+    const col = cols[colIndex];
+    if (!col || !Array.isArray(col.shelvesY)) return false;
+    const si = shelfIdx | 0;
+    if (si < 0 || si >= col.shelvesY.length) return false;
+    window._syncShelfShoe(col);
+    const next = !col.shelfShoe[si];
+    col.shelfShoe[si] = next;
+    if (typeof _showToast === 'function') {
+        _showToast(next
+            ? 'מדף נעליים (זווית ' + (window._SHOE_SHELF_ANGLE_DEG || 20) + '°) + פרופיל אלומיניום'
+            : 'מדף רגיל', 2200);
+    }
+    if (typeof saveHistoryState === 'function') saveHistoryState();
+    if (typeof buildCabinet === 'function') buildCabinet();
+    if (typeof calculatePrice === 'function') calculatePrice();
+    return true;
+};
+
+/** Recommended wardrobe shoe-shelf pitch (degrees). */
+window._SHOE_SHELF_ANGLE_DEG = 20;
+
 /**
  * Count 17 mm vs 28 mm shelves across wings (or flat columns).
  * @returns {{ n17: number, n28: number, total: number, mixed: boolean }}
@@ -3196,6 +3253,9 @@ function _computeHistoryLabel(prevSnap, nextSnap) {
             const ps = (pc.shelvesY || []).length;
             const ns = (nc.shelvesY || []).length;
             if (ps !== ns) return ns > ps ? 'הוספת מדף' : 'הסרת מדף';
+            if (JSON.stringify(pc.shelfShoe || []) !== JSON.stringify(nc.shelfShoe || [])) {
+                return 'שינוי מדף נעליים';
+            }
             for (let ri = 0; ri < (nc.compartments || []).length; ri++) {
                 const pComp = (pc.compartments || [])[ri];
                 const nComp = (nc.compartments || [])[ri];
@@ -4662,6 +4722,9 @@ function _insertPhysicalShelfAtY(col, newY, wingData) {
     if (typeof window._remapShelfThicknessAfterInsert === 'function') {
         window._remapShelfThicknessAfterInsert(col, insertAt);
     }
+    if (typeof window._remapShelfShoeAfterInsert === 'function') {
+        window._remapShelfShoeAfterInsert(col, insertAt);
+    }
 
     while (col.compartments.length <= hostRow) col.compartments.push(_emptyCompartment());
     col.compartments.splice(hostRow + 1, 0, _emptyCompartment());
@@ -4890,6 +4953,9 @@ window.deleteShelfAt = function(colIndex, shelfIdx) {
     }
     if (typeof window._remapShelfThicknessAfterRemove === 'function') {
         window._remapShelfThicknessAfterRemove(col, si);
+    }
+    if (typeof window._remapShelfShoeAfterRemove === 'function') {
+        window._remapShelfShoeAfterRemove(col, si);
     }
 
     if (typeof _syncCompartmentCount === 'function') _syncCompartmentCount(col, baseY, t);
@@ -5636,6 +5702,9 @@ function _blankColumn(width, template) {
             : [],
         shelfThicknessMm: Array.isArray(template && template.shelfThicknessMm)
             ? template.shelfThicknessMm.slice()
+            : [],
+        shelfShoe: Array.isArray(template && template.shelfShoe)
+            ? template.shelfShoe.map(Boolean)
             : []
     };
     distributeShelves(col);

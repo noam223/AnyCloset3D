@@ -483,10 +483,15 @@
 
     function _ensureShelfBar() {
         let bar = document.getElementById('sp-shelf-bar');
+        // Rebuild if an older bar without the shoe-shelf control is still mounted
+        if (bar && !bar.querySelector('#sp-shelf-shoe')) {
+            if (bar.parentNode) bar.parentNode.removeChild(bar);
+            bar = null;
+        }
         if (bar) return bar;
 
         // Remove legacy separate buttons if still in the DOM
-        ['sp-shelf-trash', 'sp-shelf-stretcher', 'sp-shelf-thick'].forEach(function (id) {
+        ['sp-shelf-trash', 'sp-shelf-stretcher', 'sp-shelf-thick', 'sp-shelf-shoe'].forEach(function (id) {
             const old = document.getElementById(id);
             if (old && old.parentNode) old.parentNode.removeChild(old);
         });
@@ -505,6 +510,9 @@
             '</button>' +
             '<button type="button" class="sp-shelf-bar__seg sp-shelf-bar__thick" id="sp-shelf-thick" title="החלף עובי מדף בין 17 מ&quot;מ ל-28 מ&quot;מ">' +
                 '<i class="fa-solid fa-ruler-vertical"></i><span>17 מ״מ</span>' +
+            '</button>' +
+            '<button type="button" class="sp-shelf-bar__seg sp-shelf-bar__shoe" id="sp-shelf-shoe" title="מדף נעליים בזווית עם פרופיל אלומיניום">' +
+                '<i class="fa-solid fa-shoe-prints"></i><span>נעליים</span>' +
             '</button>';
 
         bar.querySelector('#sp-shelf-trash').addEventListener('click', function (e) {
@@ -532,6 +540,16 @@
             _syncShelfBarState();
             e.currentTarget.blur();
         });
+        bar.querySelector('#sp-shelf-shoe').addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!_selectedRef || _selectedRef.isSub) return;
+            if (typeof window._toggleShoeShelf === 'function') {
+                window._toggleShoeShelf(_selectedRef.colIndex, _selectedRef.shelfIdx);
+            }
+            _syncShelfBarState();
+            e.currentTarget.blur();
+        });
 
         document.body.appendChild(bar);
         return bar;
@@ -543,8 +561,10 @@
         bar.classList.toggle('is-sub', isSub);
         const stretchBtn = bar.querySelector('#sp-shelf-stretcher');
         const thickBtn = bar.querySelector('#sp-shelf-thick');
+        const shoeBtn = bar.querySelector('#sp-shelf-shoe');
         if (stretchBtn) stretchBtn.hidden = isSub;
         if (thickBtn) thickBtn.hidden = isSub;
+        if (shoeBtn) shoeBtn.hidden = isSub;
         bar.style.display = 'inline-flex';
         _syncShelfBarState();
     }
@@ -559,9 +579,11 @@
         if (!bar || !_selectedRef) return;
         const stretchBtn = bar.querySelector('#sp-shelf-stretcher');
         const thickBtn = bar.querySelector('#sp-shelf-thick');
+        const shoeBtn = bar.querySelector('#sp-shelf-shoe');
         if (_selectedRef.isSub) {
             if (stretchBtn) stretchBtn.hidden = true;
             if (thickBtn) thickBtn.hidden = true;
+            if (shoeBtn) shoeBtn.hidden = true;
             return;
         }
         const w = (typeof getWing === 'function') ? getWing() : null;
@@ -595,6 +617,17 @@
             thickBtn.title = is28
                 ? 'עובי מדף 28 מ"מ — לחץ להחלפה ל-17 מ"מ'
                 : 'עובי מדף 17 מ"מ — לחץ להחלפה ל-28 מ"מ';
+        }
+
+        if (shoeBtn) {
+            shoeBtn.hidden = false;
+            const on = typeof window._isShoeShelf === 'function' &&
+                window._isShoeShelf(col, _selectedRef.shelfIdx);
+            shoeBtn.classList.toggle('is-on', !!on);
+            const ang = (window._SHOE_SHELF_ANGLE_DEG != null) ? window._SHOE_SHELF_ANGLE_DEG : 20;
+            shoeBtn.title = on
+                ? 'מדף נעליים פעיל (זווית ' + ang + '° + פרופיל אלומיניום) — לחץ להחזרה למדף רגיל'
+                : 'הפוך למדף נעליים בזווית ' + ang + '° עם פרופיל אלומיניום למניעת החלקה';
         }
     }
 
