@@ -14315,6 +14315,190 @@ window._captureCabinetPreviewImages = function() {
     }
 };
 
+/** Wait for N animation frames so door visibility / materials settle before capture. */
+function _waitAnimFrames(n) {
+    n = Math.max(1, n | 0);
+    return new Promise(function(resolve) {
+        function step() {
+            if (--n <= 0) resolve();
+            else requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+    });
+}
+
+function _loadImageFromUrl(url) {
+    return new Promise(function(resolve, reject) {
+        const img = new Image();
+        img.onload = function() { resolve(img); };
+        img.onerror = reject;
+        img.src = url;
+    });
+}
+
+function _snapshotRendererToCanvas(ren, cam, scn) {
+    ren.render(scn, cam);
+    ren.render(scn, cam);
+    const src = ren.domElement;
+    const c = document.createElement('canvas');
+    c.width = src.width;
+    c.height = src.height;
+    c.getContext('2d').drawImage(src, 0, 0);
+    return c;
+}
+
+function _cabinetCompareFileName() {
+    const wing = (state.wings && state.wings.center) || {};
+    const raw = (wing.cabinetName || state.cabinetName || 'ארון').toString().trim() || 'ארון';
+    const safe = raw.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 40);
+    const d = new Date();
+    const stamp = [d.getFullYear(),
+        String(d.getMonth() + 1).padStart(2, '0'),
+        String(d.getDate()).padStart(2, '0'),
+        '-',
+        String(d.getHours()).padStart(2, '0'),
+        String(d.getMinutes()).padStart(2, '0')].join('');
+    return safe + '-עם-ובלי-דלתות-' + stamp + '.png';
+}
+
+function _downloadDataUrl(dataUrl, filename) {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = filename || 'cabinet.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+}
+
+/**
+ * Compose one PNG: with-doors + without-doors from the live camera.
+ * Side-by-side when cabinet width ≤ 160 cm; stacked when wider.
+ */
+async function _composeDoorsCompareImage(canvasDoors, canvasOpen, sideBySide) {
+    const urlD = _cropCanvasToContent(canvasDoors, 28);
+    const urlO = _cropCanvasToContent(canvasOpen, 28);
+    const imgD = await _loadImageFromUrl(urlD);
+    const imgO = await _loadImageFromUrl(urlO);
+    const gap = 18;
+    const pad = 22;
+    const labelH = 30;
+    const out = document.createElement('canvas');
+    const g = out.getContext('2d');
+    const maxTileW = sideBySide
+        ? Math.max(imgD.width, imgO.width)
+        : Math.max(imgD.width, imgO.width);
+    const scaleD = maxTileW / imgD.width;
+    const scaleO = maxTileW / imgO.width;
+    const dW = Math.round(imgD.width * scaleD);
+    const dH = Math.round(imgD.height * scaleD);
+    const oW = Math.round(imgO.width * scaleO);
+    const oH = Math.round(imgO.height * scaleO);
+
+    if (sideBySide) {
+        out.width = pad * 2 + dW + gap + oW;
+        out.height = pad * 2 + labelH + Math.max(dH, oH);
+    } else {
+        out.width = pad * 2 + Math.max(dW, oW);
+        out.height = pad * 2 + labelH + dH + gap + labelH + oH;
+    }
+
+    g.fillStyle = '#f4f6f8';
+    g.fillRect(0, 0, out.width, out.height);
+    g.font = '700 16px Heebo, Rubik, Arial, sans-serif';
+    g.fillStyle = '#1e3a5f';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+
+    function drawTile(img, x, y, tw, th, label) {
+        g.fillStyle = '#ffffff';
+        g.strokeStyle = '#dbe3ee';
+        g.lineWidth = 1;
+        const boxY = y + labelH;
+        g.fillRect(x - 6, boxY - 6, tw + 12, th + 12);
+        g.strokeRect(x - 6.5, boxY - 6.5, tw + 13, th + 13);
+        g.drawImage(img, x, boxY, tw, th);
+        g.fillStyle = '#1e3a5f';
+        g.fillText(label, x + tw / 2, y + labelH / 2);
+    }
+
+    if (sideBySide) {
+        drawTile(imgD, pad, pad, dW, dH, 'עם דלתות');
+        drawTile(imgO, pad + dW + gap, pad, oW, oH, 'בלי דלתות');
+    } else {
+        drawTile(imgD, pad + Math.round((out.width - pad * 2 - dW) / 2), pad, dW, dH, 'עם דלתות');
+        drawTile(imgO, pad + Math.round((out.width - pad * 2 - oW) / 2), pad + labelH + dH + gap, oW, oH, 'בלי דלתות');
+    }
+    return out.toDataURL('image/png');
+}
+
+/**
+ * Floating-camera action: one downloadable image with current-angle
+ * with-doors + without-doors (≤160 cm side-by-side, otherwise stacked).
+ */
+window.captureCabinetDoorsCompare = async function() {
+    const ren = window.renderer;
+    const cam = window.camera;
+    const scn = window.scene;
+    const ctrl = window.controls;
+    if (!ren || !cam || !scn) return;
+
+    const btn = document.getElementById('btn-capture-doors-compare');
+    if (btn) {
+        btn.disabled = true;
+        btn.classList.add('capturing');
+        const span = btn.querySelector('span');
+        if (span) span.textContent = 'מצלם…';
+    }
+
+    const savedDoors = window._doorsVisible !== false;
+    const prevShowRoom = window._captureShowRoom;
+    const savedCamAnim = window._camAnim;
+    window._camAnim = null;
+
+    try {
+        if (ctrl && typeof ctrl.update === 'function') ctrl.update();
+
+        // Keep room in the shot when the editor room toggle is on
+        if (window._roomVisible) {
+            window._captureShowRoom = true;
+            if (typeof window._syncRoomBackdrop === 'function') window._syncRoomBackdrop(cam);
+            if (window._roomGroup) window._roomGroup.visible = true;
+        }
+
+        if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(true);
+        await _waitAnimFrames(2);
+        const canvasDoors = _snapshotRendererToCanvas(ren, cam, scn);
+
+        if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(false);
+        await _waitAnimFrames(2);
+        const canvasOpen = _snapshotRendererToCanvas(ren, cam, scn);
+
+        const wing = (state.wings && state.wings.center) || {};
+        const widthCm = Number(wing.width || state.width || 160) || 160;
+        const sideBySide = widthCm <= 160;
+        const dataUrl = await _composeDoorsCompareImage(canvasDoors, canvasOpen, sideBySide);
+        _downloadDataUrl(dataUrl, _cabinetCompareFileName());
+    } catch (e) {
+        console.warn('[captureCabinetDoorsCompare]', e);
+        if (typeof window.showToast === 'function') window.showToast('שגיאה בצילום התמונה', 'error');
+        else alert('שגיאה בצילום התמונה');
+    } finally {
+        window._captureShowRoom = prevShowRoom;
+        window._camAnim = savedCamAnim;
+        if (typeof window._setDoorsVisible === 'function') window._setDoorsVisible(savedDoors);
+        if (!window._roomVisible && window._roomGroup) window._roomGroup.visible = false;
+        else if (typeof window._syncRoomBackdrop === 'function') window._syncRoomBackdrop(cam);
+        if (typeof window._requestRender === 'function') window._requestRender(true);
+        else ren.render(scn, cam);
+        if (btn) {
+            btn.disabled = false;
+            btn.classList.remove('capturing');
+            const span = btn.querySelector('span');
+            if (span) span.textContent = 'צלם';
+        }
+    }
+};
+
 function _cartImageValid(src) {
     return src && typeof src === 'string' && src.startsWith('data:image');
 }

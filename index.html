@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="style-base.css?v=20261130colToolsHit1">
     <link rel="stylesheet" href="style-mobile.css?v=20261203mobViewOnly1">
     <link rel="stylesheet" href="style-extras.css?v=20261206wallSill1">
-    <link rel="stylesheet" href="style.css?v=20261206priceHist1">
+    <link rel="stylesheet" href="style.css?v=20261211doorsCompare">
     <link rel="stylesheet" href="quick-calc.css?v=20260929qc">
     <style>
         html.thumb-only-mode #left-sidebar,
@@ -1721,6 +1721,12 @@
 
 <!-- ===== CANVAS CONTAINER ===== -->
 <div id="canvas-container" class="front-mode">
+    <button type="button" id="btn-capture-doors-compare" class="canvas-capture-fab"
+            title="צלם תמונה מהזווית הנוכחית — עם דלתות ובלי דלתות בקובץ אחד"
+            onclick="window.captureCabinetDoorsCompare && window.captureCabinetDoorsCompare()">
+        <i class="fa-solid fa-camera"></i>
+        <span>צלם</span>
+    </button>
     <div id="dimensions-layer"></div>
     <div id="buttons-layer"></div>
     <div id="drag-handles-layer"></div>
@@ -3513,7 +3519,7 @@
 <script src="bluran-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="formex-color-picker.js?v=20261116sdDoorTabs1"></script>
 <script src="room-finishes.js?v=20261110gloss"></script>
-<script src="ui.js?v=20261208framedMel240"></script>
+<script src="ui.js?v=20261211doorsCompare"></script>
 <script src="mirror-cabinet.js?v=20261110doormirror"></script>
 <script src="mobile.js?v=20261203mobViewOnly1"></script>
 <script src="part-paint.js?v=20261104egger"></script>
