@@ -708,6 +708,9 @@ function _bpPushCellDimLabel(p, viewKey, cellKey, x, y, heightVal, hitBox, cellT
     }
     if (!_bpCellDimIsShown(viewKey, cellKey)) return;
     const isDrawer = _isDrawerType(cellType);
+    const labelPaint = isDrawer
+        ? 'paint-order="stroke fill" stroke="#fff" stroke-width="3" stroke-opacity="0.95" stroke-linejoin="round"'
+        : 'opacity="0.75"';
     const off = _bpCellDimOffset(viewKey, cellKey);
     // A cell can be repurposed after its drawer label was moved off a divider.
     if (!isDrawer) off.y = 0;
@@ -715,7 +718,7 @@ function _bpPushCellDimLabel(p, viewKey, cellKey, x, y, heightVal, hitBox, cellT
     p.push(
         `<g class="bp-cell-dim-draggable" data-dim="v"${isDrawer ? ' data-drag-xy="true"' : ''} data-cell-dim-key="${cellKey}" data-view-key="${viewKey || 'center'}"${tf} style="cursor:${isDrawer ? 'move' : 'ew-resize'}">` +
         `<rect class="bp-cell-dim-hit" x="${(x - 32).toFixed(1)}" y="${(y - 10).toFixed(1)}" width="64" height="12" fill="transparent"/>` +
-        `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-family="${_BP_FONT}" font-size="${_BP_CELL_DIM_FONT}" fill="${_BP_STROKE}" opacity="0.75" pointer-events="none">↕ ${heightVal}</text></g>`
+        `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-family="${_BP_FONT}" font-size="${_BP_CELL_DIM_FONT}" fill="${_BP_STROKE}" ${labelPaint} pointer-events="none">↕ ${heightVal}</text></g>`
     );
 }
 
