@@ -700,17 +700,20 @@ function _bpPushColWidthToggleHit(p, viewKey, colKey, x1, x2, y) {
  * Push internal cell height label when visible; always emit a click hit (hitBox or small label area).
  * hitBox: optional { x, y, w, h } covering the cell/zone for click-to-toggle.
  */
-function _bpPushCellDimLabel(p, viewKey, cellKey, x, y, heightVal, hitBox) {
+function _bpPushCellDimLabel(p, viewKey, cellKey, x, y, heightVal, hitBox, cellType) {
     if (hitBox && hitBox.w > 2 && hitBox.h > 2) {
         _bpPushCellDimToggleHit(p, viewKey, cellKey, hitBox.x, hitBox.y, hitBox.w, hitBox.h);
     } else {
         _bpPushCellDimToggleHit(p, viewKey, cellKey, x - 28, y - 18, 56, 28);
     }
     if (!_bpCellDimIsShown(viewKey, cellKey)) return;
+    const isDrawer = _isDrawerType(cellType);
     const off = _bpCellDimOffset(viewKey, cellKey);
+    // A cell can be repurposed after its drawer label was moved off a divider.
+    if (!isDrawer) off.y = 0;
     const tf = (off.x || off.y) ? ` transform="translate(${off.x.toFixed(1)},${off.y.toFixed(1)})"` : '';
     p.push(
-        `<g class="bp-cell-dim-draggable" data-dim="v" data-cell-dim-key="${cellKey}" data-view-key="${viewKey || 'center'}"${tf} style="cursor:ew-resize">` +
+        `<g class="bp-cell-dim-draggable" data-dim="v"${isDrawer ? ' data-drag-xy="true"' : ''} data-cell-dim-key="${cellKey}" data-view-key="${viewKey || 'center'}"${tf} style="cursor:${isDrawer ? 'move' : 'ew-resize'}">` +
         `<rect class="bp-cell-dim-hit" x="${(x - 32).toFixed(1)}" y="${(y - 10).toFixed(1)}" width="64" height="12" fill="transparent"/>` +
         `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-family="${_BP_FONT}" font-size="${_BP_CELL_DIM_FONT}" fill="${_BP_STROKE}" opacity="0.75" pointer-events="none">↕ ${heightVal}</text></g>`
     );
@@ -2134,7 +2137,7 @@ function _bpDrawPartitionCell(p, ctx) {
                 _bpMaybePushHoneycombInnerHeight(p, x1, zSvgTop, zSvgBot, zBotCm, zTopCm, sc, tShelf, viewKey, `c${ci}r${ri}p${zi}z${z}hcH`);
             } else if (zSvgH > 14 && zHcmRound > 0) {
                 _bpPushCellDimLabel(p, viewKey, `c${ci}r${ri}p${zi}z${z}`, subZoneCX, zSvgCY + 4, zHcmRound,
-                    { x: x1, y: zSvgTop, w: x2 - x1, h: zSvgH });
+                    { x: x1, y: zSvgTop, w: x2 - x1, h: zSvgH }, zoneType);
             }
         }
     }
@@ -2894,7 +2897,7 @@ window._generateMultiViewBlueprintSVG = function() {
                     const lblCX = colX + colW / 2;
                     const lblCY = (cellY1 + cellY2) / 2 + 4;
                     _bpPushCellDimLabel(p, _bpViewKey, `c${ci}r${ri}`, lblCX, lblCY, cellHeightLabel,
-                        { x: colX, y: cellY1, w: colW, h: cellH });
+                        { x: colX, y: cellY1, w: colW, h: cellH }, cellType);
                 }
             }
             const _hcCtxOld = {
@@ -3930,7 +3933,7 @@ window._generateMultiViewBlueprintPages = function() {
                     const lblCX = colX + colW / 2;
                     const lblCY = (cellY1 + cellY2) / 2 + 4;
                     _bpPushCellDimLabel(p, _bpViewKey, `c${ci}r${ri}`, lblCX, lblCY, cellHeightLabel,
-                        { x: colX, y: cellY1, w: colW, h: cellH });
+                        { x: colX, y: cellY1, w: colW, h: cellH }, cellType);
                 }
             }
             const _hcCtx = {
@@ -4517,7 +4520,7 @@ window._generateMultiViewBlueprintPages = function() {
                     const lblCX = colX + colW / 2;
                     const lblCY = (cellY1 + cellY2) / 2 + 4;
                     _bpPushCellDimLabel(p, _bpViewKey, `c${ci}r${ri}`, lblCX, lblCY, cellHeightLabel,
-                        { x: colX, y: cellY1, w: colW, h: cellH });
+                        { x: colX, y: cellY1, w: colW, h: cellH }, cellType);
                 }
             }
             _bpDrawColLeds(p, col, rowBounds, colX, colW, oy + dH, sc, FONT);
@@ -4799,7 +4802,7 @@ window._generateMultiViewBlueprintPages = function() {
                             _bpMaybePushHoneycombInnerHeight(p, colX, cellY1, cellY2, rowBotCm, rowTopCm, scScale, _tBotSC, _bpViewKey, `c${ci}r${ri}hcH`);
                         } else if (cellHeightLabel > 0 && cellH > 14 && !_isSplitBandSC && !_hasPartSC) {
                             _bpPushCellDimLabel(p, _bpViewKey, `c${ci}r${ri}`, cellCX, (cellY1 + cellY2) / 2 + 4, cellHeightLabel,
-                                { x: colX, y: cellY1, w: colW, h: cellH });
+                                { x: colX, y: cellY1, w: colW, h: cellH }, cellType);
                         }
                     }
                     _bpDrawColLeds(p, col, rowBounds, colX, colW, oy + dH, scScale, FONT);
@@ -4962,7 +4965,7 @@ window._generateMultiViewBlueprintPages = function() {
                         _bpMaybePushHoneycombInnerHeight(p, ox, cellY1, cellY2, rowBotCm, rowTopCm, scScale, _tBotSC2, _bpViewKey, `svc0r${ri}hcH`);
                     } else if (cellHeightLabel > 0 && cellH > 14 && !_isSplitBandSC) {
                         _bpPushCellDimLabel(p, _bpViewKey, `svc0r${ri}`, cellCX, (cellY1 + cellY2) / 2 + 4, cellHeightLabel,
-                            { x: ox, y: cellY1, w: dW, h: cellH });
+                            { x: ox, y: cellY1, w: dW, h: cellH }, cellType);
                     }
                 }
 
@@ -5259,7 +5262,7 @@ window._generateMultiViewBlueprintPages = function() {
                     _bpMaybePushHoneycombInnerHeight(p, colX, cellY1, cellY2, rowBotCm, rowTopCm, sc, _tBotUU, _bpViewKey, `c${ci}r${ri}hcH`);
                 } else if (cellHeightLabel > 0 && cellH > 14 && !(comp && comp.partition && Array.isArray(comp.subCells) && comp.subCells.length)) {
                     _bpPushCellDimLabel(p, _bpViewKey, `c${ci}r${ri}`, cellCX, (cellY1 + cellY2) / 2 + 4, cellHeightLabel,
-                        { x: colX, y: cellY1, w: colW, h: cellH });
+                        { x: colX, y: cellY1, w: colW, h: cellH }, cellType);
                 }
             }
             _bpDrawColLeds(p, col, rowBounds, colX, colW, oy + dH, sc, FONT);
