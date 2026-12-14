@@ -23265,7 +23265,6 @@ window._mvbpBindCellDimDrag = function() {
         g._cellDimDragBound = true;
 
         const axis = g.getAttribute('data-dim') || 'v';
-        const dragXY = g.hasAttribute('data-drag-xy');
         let dragging = false;
         let startX = 0, startY = 0, curTx = 0, curTy = 0;
 
@@ -23288,8 +23287,8 @@ window._mvbpBindCellDimDrag = function() {
             const dx = (clientX - startX) / sc;
             const dy = (clientY - startY) / sc;
             let tx = curTx, ty = curTy;
-            if (axis === 'h' || dragXY) ty += dy;
-            if (axis !== 'h' || dragXY) tx += dx;
+            if (axis === 'h') ty = curTy + dy;
+            else tx = curTx + dx;
             g.setAttribute('transform', 'translate(' + tx.toFixed(1) + ',' + ty.toFixed(1) + ')');
         }
 

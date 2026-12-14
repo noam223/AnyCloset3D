@@ -696,6 +696,21 @@ function _bpPushColWidthToggleHit(p, viewKey, colKey, x1, x2, y) {
     );
 }
 
+// Keep the drawer height readable between the two arrowheads, even on a divider.
+function _bpDrawerHeightArrows(x, box) {
+    const mid = box.y + box.h / 2;
+    const gap = _BP_CELL_DIM_FONT / 2 + 2;
+    // The shared markers extend one unit past the line ends.
+    const top = (box.y + 1).toFixed(1);
+    const bottom = (box.y + box.h - 1).toFixed(1);
+    const compact = box.h < 2 * (gap + 6);
+    const ax = (compact ? x + 21 : x).toFixed(1);
+    const d = compact
+        ? `M${ax},${top}V${bottom}`
+        : `M${ax},${top}V${(mid - gap).toFixed(1)} M${ax},${(mid + gap).toFixed(1)}V${bottom}`;
+    return `<path class="bp-drawer-height" d="${d}" fill="none" stroke="${_BP_STROKE}" stroke-width="1" marker-start="url(#as)" marker-end="url(#ae)"/>`;
+}
+
 /**
  * Push internal cell height label when visible; always emit a click hit (hitBox or small label area).
  * hitBox: optional { x, y, w, h } covering the cell/zone for click-to-toggle.
@@ -707,18 +722,19 @@ function _bpPushCellDimLabel(p, viewKey, cellKey, x, y, heightVal, hitBox, cellT
         _bpPushCellDimToggleHit(p, viewKey, cellKey, x - 28, y - 18, 56, 28);
     }
     if (!_bpCellDimIsShown(viewKey, cellKey)) return;
-    const isDrawer = _isDrawerType(cellType);
+    const isDrawer = !!hitBox && _isDrawerType(cellType);
     const labelPaint = isDrawer
-        ? 'paint-order="stroke fill" stroke="#fff" stroke-width="3" stroke-opacity="0.95" stroke-linejoin="round"'
+        ? 'dominant-baseline="central" paint-order="stroke fill" stroke="#fff" stroke-width="3" stroke-opacity="0.95" stroke-linejoin="round"'
         : 'opacity="0.75"';
-    const off = _bpCellDimOffset(viewKey, cellKey);
-    // A cell can be repurposed after its drawer label was moved off a divider.
-    if (!isDrawer) off.y = 0;
-    const tf = (off.x || off.y) ? ` transform="translate(${off.x.toFixed(1)},${off.y.toFixed(1)})"` : '';
+    const labelY = isDrawer ? hitBox.y + hitBox.h / 2 : y;
+    // Ignore vertical offsets saved when drawer labels could move off center.
+    const dx = _bpCellDimOffset(viewKey, cellKey).x;
+    const tf = dx ? ` transform="translate(${dx.toFixed(1)},0)"` : '';
     p.push(
-        `<g class="bp-cell-dim-draggable" data-dim="v"${isDrawer ? ' data-drag-xy="true"' : ''} data-cell-dim-key="${cellKey}" data-view-key="${viewKey || 'center'}"${tf} style="cursor:${isDrawer ? 'move' : 'ew-resize'}">` +
+        `<g class="bp-cell-dim-draggable" data-dim="v" data-cell-dim-key="${cellKey}" data-view-key="${viewKey || 'center'}"${tf} style="cursor:ew-resize">` +
+        (isDrawer ? _bpDrawerHeightArrows(x, hitBox) : '') +
         `<rect class="bp-cell-dim-hit" x="${(x - 32).toFixed(1)}" y="${(y - 10).toFixed(1)}" width="64" height="12" fill="transparent"/>` +
-        `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-family="${_BP_FONT}" font-size="${_BP_CELL_DIM_FONT}" fill="${_BP_STROKE}" ${labelPaint} pointer-events="none">↕ ${heightVal}</text></g>`
+        `<text x="${x.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-family="${_BP_FONT}" font-size="${_BP_CELL_DIM_FONT}" fill="${_BP_STROKE}" ${labelPaint} pointer-events="none">${isDrawer ? '' : '↕ '}${heightVal}</text></g>`
     );
 }
 
