@@ -4720,8 +4720,11 @@ function _buildRoom() {
     rg.position.set(0, 0, 0);
     rg.rotation.set(0, 0, 0);
     rg.updateMatrixWorld(true);
+    // Fit the shared space first, then snap closure gaps against the walls that fit produced.
+    if (typeof window._fitRoomHostAfterRoomResize === 'function') window._fitRoomHostAfterRoomResize();
     window._applyAutoClosurePose();
     if (typeof window._fitRoomHostAfterRoomResize === 'function') window._fitRoomHostAfterRoomResize();
+    if (typeof window._syncRoomWidthMinUI === 'function') window._syncRoomWidthMinUI();
     const _rect = window._getRoomRect();
     const _hostPose = window._getRoomHostPose();
     const roomD = _rect.frontZ - _rect.backZ;
