@@ -2936,6 +2936,25 @@ window._fitRoomHostAfterRoomResize = function() {
     g.poses[String(h)] = next;
 };
 
+/** Keep the shared-space cabinets inside the room without snapping a closure gap shut. */
+window._fitSpaceUnionInsideRoom = function() {
+    if (!window._roomVisible) return;
+    const cur = window._getRoomHostPose();
+    const union = _spaceRoomUnionAt(cur);
+    if (!union || typeof window._roomFitShift !== 'function') return;
+    const s = window._roomFitShift(union, 0, window._getRoomRect());
+    if (Math.abs(s.dx) <= 0.05 && Math.abs(s.dz) <= 0.05) return;
+    const next = { x: cur.x + s.dx, z: cur.z + s.dz, rotation: cur.rotation };
+    const h = state.editingCartIndex;
+    if (typeof h !== 'number' || h < 0) {
+        window._roomLooseHostPose = next;
+        return;
+    }
+    let g = _rlGroupOf(h);
+    if (!g) { g = { poses: {} }; window._roomLinks.push(g); }
+    g.poses[String(h)] = next;
+};
+
 window._moveRoomHost = function(x, z) {
     const cur = window._getRoomHostPose();
     window._setRoomHostPose(window._clampRoomHostPose({ x: x, z: z, rotation: cur.rotation }));
@@ -4720,10 +4739,11 @@ function _buildRoom() {
     rg.position.set(0, 0, 0);
     rg.rotation.set(0, 0, 0);
     rg.updateMatrixWorld(true);
-    // Fit the shared space first, then snap closure gaps against the walls that fit produced.
+    // Fit the shared space first, then snap closure gaps. A second magnet fit would pull
+    // the 5 cm closure gap flush to the wall and leave the strip outside the room.
     if (typeof window._fitRoomHostAfterRoomResize === 'function') window._fitRoomHostAfterRoomResize();
     window._applyAutoClosurePose();
-    if (typeof window._fitRoomHostAfterRoomResize === 'function') window._fitRoomHostAfterRoomResize();
+    if (typeof window._fitSpaceUnionInsideRoom === 'function') window._fitSpaceUnionInsideRoom();
     if (typeof window._syncRoomWidthMinUI === 'function') window._syncRoomWidthMinUI();
     const _rect = window._getRoomRect();
     const _hostPose = window._getRoomHostPose();
