@@ -10087,8 +10087,7 @@ function _buildWingGeometryCore(targetGroup, _offsetX, _offsetY, _offsetZ, isAct
                 _ppPartId = 'wd_drawer_side_right';
                 createBoard(t, drawerH, bodyD, legRightX, drawerCenterY, 0, matBody);
             }
-            _ppPartId = 'wd_drawer_bottom';
-            if (!isBP) createBoard(innerWidth, deskT, bodyD - 2, (innerLeft + innerRight) / 2, drawerBottomY + deskT / 2, 0, matBody);
+            // No bottom rail under the drawer — the front hangs from the desktop only
             _ppPartId = '';
             for (let i = 0; i < numDrawers; i++) {
                 const dx = innerLeft + gap + drawerWidth / 2 + i * (drawerWidth + gap);

@@ -215,7 +215,9 @@ function _bpDrawWritingDeskFrontParts(p, wd, ox, oy, dW, dH, sc, fill, STROKE, S
             p.push(`<line x1="${hndX.toFixed(1)}" y1="${hndY.toFixed(1)}" x2="${(hndX + hndW).toFixed(1)}" y2="${hndY.toFixed(1)}" stroke="${STROKE}" stroke-width="1.8"/>`);
         }
         dimVFn(ox + dW + 14, drawerSvgY, drawerSvgY + drawerSvgH, `${_bpMm(drawerHcm)}`);
-        dimVFn(ox + dW + 48, drawerSvgY + drawerSvgH, deskBotY, `${_bpMm((dHeight - deskSurfCm - drawerHcm))}`);
+        // Floor → underside of the drawer front (desktop thickness + drawer height below the top)
+        const floorToDrawerCm = Math.max(0, dHeight - deskSurfCm - drawerHcm);
+        dimVFn(ox + dW + 48, drawerSvgY + drawerSvgH, deskBotY, `${_bpMm(floorToDrawerCm)}`);
     } else {
         drawRect(innerLeft, deskTopY + deskSurfT, innerSvgW, dH - deskSurfT, 'white', STROKE_THIN || STROKE, 0.5);
     }
@@ -259,9 +261,11 @@ function _bpDrawWritingDeskSideParts(p, wd, ox, oy, dW, dH, sc, fill, STROKE, ST
         const drawerFrontW = legT;
         drawRect(ox, drawerSvgY + 1, drawerFrontW, drawerSvgH - 2, 'rgba(255,255,255,0.7)', STROKE_THIN || STROKE, 0.8);
         dimVLeftFn(ox - 14, drawerSvgY, drawerSvgY + drawerSvgH, `${_bpMm(drawerHcm)}`);
+        const floorToDrawerCm = Math.max(0, dHeight - deskSurfCm - drawerHcm);
+        dimVLeftFn(ox - 50, drawerSvgY + drawerSvgH, deskBotY, `${_bpMm(floorToDrawerCm)}`);
     }
     dimHFn(ox, ox + dW, deskBotY + 36, `${_bpMm(dDepth)}`);
-    dimVLeftFn(ox - 14, deskTopY, deskBotY, `${_bpMm(dHeight)}`);
+    dimVLeftFn(ox - 86, deskTopY, deskBotY, `${_bpMm(dHeight)}`);
     p.push(`<text x="${(ox + dW / 2).toFixed(1)}" y="${(deskTopY + dH / 2 + 4).toFixed(1)}" text-anchor="middle" font-family="${FONT || 'Rubik,Tahoma,sans-serif'}" font-size="11" fill="${STROKE}" opacity="0.7">מבט צד</text>`);
 }
 
