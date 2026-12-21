@@ -2296,25 +2296,14 @@ window._getRoomRect = function() {
             });
         }
     }
-    // Shared space: grow auto room so companion cabinets aren't outside the walls
-    const info = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
-    if (info && info.count >= 2 && typeof window._spaceCabinetFootprint === 'function') {
-        let minX = Infinity, maxX = -Infinity, maxFront = 0;
-        info.members.forEach(function(m) {
-            const fp = window._spaceCabinetFootprint(m.slot) || { w: 160, d: 54, cx: 0, cz: 0 };
-            const off = (typeof window._spaceOffsetForSlot === 'function')
-                ? window._spaceOffsetForSlot(m.slot) : { x: 0, y: 0, z: 0 };
-            const cx = (off.x || 0) + (fp.cx || 0);
-            const cz = (off.z || 0) + (fp.cz || 0);
-            minX = Math.min(minX, cx - (fp.w || 160) / 2);
-            maxX = Math.max(maxX, cx + (fp.w || 160) / 2);
-            maxFront = Math.max(maxFront, cz + (fp.d || 54) / 2);
-        });
-        if (Number.isFinite(minX) && Number.isFinite(maxX)) {
-            W = Math.max(W, (maxX - minX) + 120);
-        }
-        if (!(window._roomDepth > 0) && maxFront > 0) {
-            D = Math.max(D, Math.ceil(maxFront + 80));
+    // Shared space: an auto room keeps a margin around every cabinet. A width the user set
+    // may shrink down to the combined span — never below it, or a cabinet would cross a wall.
+    const spaceBox = _spaceSceneBounds();
+    if (spaceBox) {
+        if (window._roomWidth > 0) W = Math.max(W, Math.ceil(spaceBox.spanX - 0.01));
+        else W = Math.max(W, spaceBox.spanX + 120);
+        if (!(window._roomDepth > 0) && spaceBox.maxFront > 0) {
+            D = Math.max(D, Math.ceil(spaceBox.maxFront + 80));
         }
     }
     return { leftX: -W / 2, rightX: W / 2, backZ: 0, frontZ: D, height: H };
@@ -2343,6 +2332,68 @@ window._getRoomHostPose = function() {
     }
     return _roomDefaultHostPose();
 };
+
+/** Scene offset of the open cabinet. Shared-space units are not drawn at the origin. */
+function _roomHostSceneOffset() {
+    const info = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
+    if (!info || info.count < 2) return { x: 0, z: 0, rotation: 0 };
+    if (typeof cabinetGroup !== 'undefined' && cabinetGroup) {
+        return {
+            x: cabinetGroup.position.x || 0,
+            z: cabinetGroup.position.z || 0,
+            rotation: _rlNormRot((cabinetGroup.rotation.y || 0) * 180 / Math.PI)
+        };
+    }
+    const off = (typeof window._spaceOffsetForSlot === 'function')
+        ? (window._spaceOffsetForSlot(info.activeSlot) || {}) : {};
+    return { x: off.x || 0, z: off.z || 0, rotation: _rlNormRot(-(off.rot || 0)) };
+}
+
+/** Room pose of the open cabinet itself (host pose composed with its scene offset). */
+window._roomHostEffectivePose = function() {
+    return _rlCompose(window._getRoomHostPose(), _roomHostSceneOffset());
+};
+
+/** Host pose that puts the open cabinet at `eff` in the room. */
+function _roomHostPoseFromEffective(eff) {
+    return _rlCompose(eff, _rlInverse(_roomHostSceneOffset()));
+}
+
+/** Scene AABB of every cabinet in the open shared space, or null when there is no pair. */
+function _spaceSceneBounds() {
+    const info = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
+    if (!info || info.count < 2 || typeof window._spaceCabinetFootprint !== 'function') return null;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, maxFront = 0;
+    info.members.forEach(function(m) {
+        const fp = window._spaceCabinetFootprint(m.slot) || { w: 160, d: 54, cx: 0, cz: 0 };
+        const off = (typeof window._spaceOffsetForSlot === 'function')
+            ? window._spaceOffsetForSlot(m.slot) : { x: 0, y: 0, z: 0 };
+        const cx = (off.x || 0) + (fp.cx || 0);
+        const cz = (off.z || 0) + (fp.cz || 0);
+        minX = Math.min(minX, cx - (fp.w || 160) / 2);
+        maxX = Math.max(maxX, cx + (fp.w || 160) / 2);
+        minZ = Math.min(minZ, cz - (fp.d || 54) / 2);
+        maxZ = Math.max(maxZ, cz + (fp.d || 54) / 2);
+        maxFront = Math.max(maxFront, cz + (fp.d || 54) / 2);
+    });
+    if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null;
+    return { minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ, maxFront: maxFront, spanX: maxX - minX };
+}
+
+/** Room-space AABB of the shared-space cabinets for a host pose. */
+function _spaceRoomUnionAt(pose) {
+    const b = _spaceSceneBounds();
+    if (!b) return null;
+    const pts = [[b.minX, b.minZ], [b.maxX, b.minZ], [b.minX, b.maxZ], [b.maxX, b.maxZ]].map(function(p) {
+        return _rlCompose(pose, { x: p[0], z: p[1], rotation: 0 });
+    });
+    const xs = pts.map(function(p) { return p.x; });
+    const zs = pts.map(function(p) { return p.z; });
+    return {
+        minX: Math.min.apply(null, xs), maxX: Math.max.apply(null, xs),
+        minZ: Math.min.apply(null, zs), maxZ: Math.max.apply(null, zs)
+    };
+}
 
 window._setRoomHostPose = function(pose) {
     const p = { x: Number(pose.x) || 0, z: Number(pose.z) || 0, rotation: _rlNormRot(pose.rotation) };
@@ -2409,13 +2460,15 @@ function _autoClosureNiche(pose, rect, fp) {
 
 function _writeAutoClosurePose(p, pose) {
     if (Math.abs(p.x - pose.x) <= 0.05 && Math.abs(p.z - pose.z) <= 0.05) return;
+    // `p` is the cabinet's room pose; the stored host pose is the scene origin.
+    const stored = _roomHostPoseFromEffective(p);
     const h = state.editingCartIndex;
     if (typeof h !== 'number' || h < 0) {
-        window._roomLooseHostPose = p;
+        window._roomLooseHostPose = stored;
     } else {
         let g = _rlGroupOf(h);
         if (!g) { g = { poses: {} }; window._roomLinks.push(g); }
-        g.poses[String(h)] = p;
+        g.poses[String(h)] = stored;
     }
 }
 
@@ -2458,7 +2511,7 @@ window._applyAutoClosurePose = function() {
     const fp = _roomHostFootprint();
     const preset = state.presetId || 'linear';
     const rw = (preset === 'linear' || preset === 'sliding') ? (window._roomWall || state.roomWall || 'center') : 'center';
-    const pose = window._getRoomHostPose();
+    const pose = window._roomHostEffectivePose();
     let rect = window._getRoomRect();
     const inNiche = _applyAutoClosureNiche(pose, rect, fp);
     if (inNiche) return (window._autoClosureLayout = inNiche);
@@ -2520,7 +2573,7 @@ function _buildAutoClosureStrips(rg, roomH) {
     const lay = window._autoClosureLayout;
     if (!lay) return;
     const fp = _roomHostFootprint();
-    const pose = window._getRoomHostPose();
+    const pose = window._roomHostEffectivePose();
     const cabH = _autoClosureCabHeight();
     const _fs = state.frontStyle || (typeof window._inferFrontStyle === 'function' ? window._inferFrontStyle(state) : 'external');
     const inset = _fs === 'internal' || state.cabinetModel === 'ab2' || state.cabinetModel === 'ab2_nohoney';
@@ -2847,8 +2900,10 @@ window._clampRoomHostPose = function(pose) {
     return out;
 };
 
-/** Footprint span of the open cabinet along room X (cm) — used as min room width. */
+/** Footprint span along room X (cm) — used as min room width. Shared space uses every cabinet. */
 window._cabinetRoomSpanX = function() {
+    const union = _spaceRoomUnionAt(window._getRoomHostPose());
+    if (union) return Math.max(1, Math.ceil(union.maxX - union.minX - 0.01));
     const fp = _roomHostFootprint();
     const rot = _rlNormRot((window._getRoomHostPose() || {}).rotation);
     // 90° / 270°: depth faces the side walls
@@ -2863,7 +2918,13 @@ window._cabinetRoomSpanX = function() {
 window._fitRoomHostAfterRoomResize = function() {
     if (!window._roomVisible) return;
     const cur = window._getRoomHostPose();
-    const next = window._clampRoomHostPose(cur);
+    let next = window._clampRoomHostPose(cur);
+    const union = _spaceRoomUnionAt(next);
+    if (union && typeof window._roomFitShift === 'function') {
+        const b = window._getRoomRect();
+        const s = window._roomFitShift(union, 0, b);
+        next = { x: next.x + s.dx, z: next.z + s.dz, rotation: next.rotation };
+    }
     if (Math.abs(next.x - cur.x) <= 0.05 && Math.abs(next.z - cur.z) <= 0.05) return;
     const h = state.editingCartIndex;
     if (typeof h !== 'number' || h < 0) {
@@ -4660,6 +4721,7 @@ function _buildRoom() {
     rg.rotation.set(0, 0, 0);
     rg.updateMatrixWorld(true);
     window._applyAutoClosurePose();
+    if (typeof window._fitRoomHostAfterRoomResize === 'function') window._fitRoomHostAfterRoomResize();
     const _rect = window._getRoomRect();
     const _hostPose = window._getRoomHostPose();
     const roomD = _rect.frontZ - _rect.backZ;
