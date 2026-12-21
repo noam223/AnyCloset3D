@@ -2567,11 +2567,128 @@ window._applyAutoClosurePose = function() {
     return window._autoClosureLayout;
 };
 
+/** Local footprint of a saved cabinet, same convention as the open-cabinet footprint. */
+function _closureFootprintFromRaw(rs) {
+    const wings = (rs && rs.wings) || {};
+    const cw = wings.center ? wings.center.width : ((rs && rs.width) || 160);
+    const cabD = wings.center ? (wings.center.depth || 54) : ((rs && rs.depth) || 54);
+    function outer(side) {
+        const w = wings[side];
+        if (!w) return null;
+        const pos = w.wingPosition || 'side';
+        const edge = cw / 2;
+        if (pos === 'full_corner') return edge + ((w.fullCorner && w.fullCorner.size) || 100);
+        if (pos === 'side') return edge + (w.depth || 0);
+        if (pos === 'front') return edge;
+        return null;
+    }
+    const r = outer('right'), l = outer('left');
+    return {
+        minX: l != null ? -l : -cw / 2,
+        maxX: r != null ? r : cw / 2,
+        depth: cabD
+    };
+}
+
+function _closureHeightFromRaw(rs) {
+    let h = 0;
+    const wings = (rs && rs.wings) || {};
+    const scan = function(cols) { (cols || []).forEach(function(c) { h = Math.max(h, Number(c && c.height) || 0); }); };
+    ['center', 'left', 'right'].forEach(function(s) { if (wings[s]) scan(wings[s].columns); });
+    scan(rs && rs.columns);
+    return h || (wings.center && wings.center.globalHeight) || (rs && rs.globalHeight) || 240;
+}
+
+/** Side gaps of a cabinet that stays where it is. Nearby walls get a strip across the real gap. */
+function _closureLayoutAtPose(pose, fp) {
+    const rect = window._getRoomRect();
+    const sides = _autoClosureSides(pose, rect, fp);
+    const gaps = { left: 0, right: 0 };
+    ['left', 'right'].forEach(function(k) {
+        const s = sides[k];
+        if (s && s.gap <= _AUTO_CLOSURE_NEAR && s.gap > 0.3) gaps[k] = s.gap;
+    });
+    return gaps;
+}
+
+function _appendClosureStripRecord(strips, pose, frontZ, baseMat) {
+    strips.forEach(function(s) {
+        const a = _rlCompose(pose, { x: s.x0, z: frontZ - _AUTO_CLOSURE_T, rotation: 0 });
+        const b = _rlCompose(pose, { x: s.x1, z: frontZ, rotation: 0 });
+        window._autoClosureStrips.push({
+            kind: s.kind,
+            minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x),
+            minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z),
+            color: baseMat && baseMat.color ? '#' + baseMat.color.getHexString() : '#b8a888'
+        });
+    });
+}
+
+/** Closures of the other cabinets in the shared space. The open cabinet is drawn separately. */
+function _buildCompanionClosureStrips(rg, roomH) {
+    const info = (typeof window._getSpacePairInfo === 'function') ? window._getSpacePairInfo() : null;
+    if (!info || info.count < 2 || !info.others || !info.others.length) return;
+    const hostPose = window._getRoomHostPose();
+    info.others.forEach(function(member) {
+        const item = state.orderCart && state.orderCart[member.index];
+        const rs = item && item.rawState;
+        if (!rs) return;
+        const opts = window._orderOpts(rs.wings || {});
+        if (opts.closures !== 'yes') return;
+        const fp = _closureFootprintFromRaw(rs);
+        const off = (typeof window._spaceOffsetForSlot === 'function')
+            ? (window._spaceOffsetForSlot(member.slot) || {}) : {};
+        const pose = _rlCompose(hostPose, {
+            x: off.x || 0,
+            z: off.z || 0,
+            rotation: _rlNormRot(-(off.rot || 0))
+        });
+        const lay = _closureLayoutAtPose(pose, fp);
+        const cabH = _closureHeightFromRaw(rs);
+        const frontStyle = rs.frontStyle || (typeof window._inferFrontStyle === 'function' ? window._inferFrontStyle(rs) : 'external');
+        const inset = frontStyle === 'internal' || rs.cabinetModel === 'ab2' || rs.cabinetModel === 'ab2_nohoney';
+        const frontZ = fp.depth / 2 + (inset ? 0 : 1.8);
+        const zc = frontZ - _AUTO_CLOSURE_T / 2;
+        const c = rs.wings && rs.wings.center;
+        const matKey = (c && (c.materialBody || c.boardMaterial)) || rs.materialBody || rs.boardMaterial;
+        const baseMat = (typeof materials !== 'undefined' && materials && materials[matKey]) ? materials[matKey] : null;
+        const mat = baseMat ? baseMat.clone() : new THREE.MeshStandardMaterial({ color: 0xd4c5b0, roughness: 0.7 });
+        const grp = new THREE.Group();
+        grp.position.set(pose.x, 0, pose.z);
+        grp.rotation.y = (pose.rotation || 0) * Math.PI / 180;
+        grp.userData._roomOwned = true;
+        const strips = [];
+        const add = function(kind, x0, x1, y0, y1) {
+            if (x1 - x0 < 0.3 || y1 - y0 < 0.3) return;
+            const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, _AUTO_CLOSURE_T), mat);
+            m.position.set((x0 + x1) / 2, (y0 + y1) / 2, zc);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            m.userData._roomOwned = true;
+            m.userData.roomPart = 'closure';
+            m.userData.closureKind = kind;
+            grp.add(m);
+            strips.push({ kind: kind, x0: x0, x1: x1 });
+        };
+        if (lay.left > 0) add('left', fp.minX - lay.left, fp.minX, 0, cabH);
+        if (lay.right > 0) add('right', fp.maxX, fp.maxX + lay.right, 0, cabH);
+        if (opts.closureCeiling !== 'no') {
+            add('top', fp.minX - lay.left, fp.maxX + lay.right, cabH, roomH);
+        }
+        if (!grp.children.length) { mat.dispose(); return; }
+        rg.add(grp);
+        _appendClosureStripRecord(strips, pose, frontZ, baseMat);
+    });
+}
+
 /** Closure strips in the room group (room coordinates), after _applyAutoClosurePose. */
 function _buildAutoClosureStrips(rg, roomH) {
     window._autoClosureStrips = [];
     const lay = window._autoClosureLayout;
-    if (!lay) return;
+    if (!lay) {
+        _buildCompanionClosureStrips(rg, roomH);
+        return;
+    }
     const fp = _roomHostFootprint();
     const pose = window._roomHostEffectivePose();
     const cabH = _autoClosureCabHeight();
@@ -2606,20 +2723,13 @@ function _buildAutoClosureStrips(rg, roomH) {
     if (window._orderOpts(state.wings).closureCeiling !== 'no') {
         add('top', fp.minX - lay.left, fp.maxX + lay.right, cabH, roomH);
     }
-    if (!grp.children.length) { mat.dispose(); return; }
-    rg.add(grp);
-
-    // Room-coordinate footprints for the 2D plan
-    window._autoClosureStrips = strips.map(function(s) {
-        const a = _rlCompose(pose, { x: s.x0, z: frontZ - _AUTO_CLOSURE_T, rotation: 0 });
-        const b = _rlCompose(pose, { x: s.x1, z: frontZ, rotation: 0 });
-        return {
-            kind: s.kind,
-            minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x),
-            minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z),
-            color: baseMat && baseMat.color ? '#' + baseMat.color.getHexString() : '#b8a888'
-        };
-    });
+    if (!grp.children.length) { mat.dispose(); }
+    else {
+        rg.add(grp);
+        // Room-coordinate footprints for the 2D plan
+        _appendClosureStripRecord(strips, pose, frontZ, baseMat);
+    }
+    _buildCompanionClosureStrips(rg, roomH);
 }
 
 /** Scene (open cabinet frame) → room coordinates. */

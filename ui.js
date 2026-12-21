@@ -17014,6 +17014,7 @@ window.enterSpaceIsolateMode = function(opts) {
     } else if (!already && typeof updateCameraView === 'function') {
         updateCameraView();
     }
+    if (typeof window.updateLeftSidebar === 'function') window.updateLeftSidebar();
     return true;
 };
 
@@ -17043,6 +17044,26 @@ window.exitSpaceIsolateMode = function() {
     if (typeof buildCabinet === 'function') buildCabinet();
     if (typeof updateCameraView === 'function') updateCameraView();
     if (typeof window._syncSpacePairTabs === 'function') window._syncSpacePairTabs();
+    if (typeof window.updateLeftSidebar === 'function') window.updateLeftSidebar();
+};
+
+/** Open a shared-space group as the whole room, with the group marked in the project list. */
+window._showSpaceGroupOverview = function(pairId) {
+    const members = [];
+    (state.orderCart || []).forEach(function(it, i) {
+        if (typeof window._spacePairIdOf === 'function' && window._spacePairIdOf(it) === pairId) members.push(i);
+    });
+    if (members.length < 2) return;
+    const inGroup = members.indexOf(state.editingCartIndex) >= 0;
+    if (!inGroup) {
+        if (typeof window.editCartItem === 'function') window.editCartItem(members[0]);
+        return;
+    }
+    if (window._spaceIsolateMode && typeof window.exitSpaceIsolateMode === 'function') {
+        window.exitSpaceIsolateMode();
+        return;
+    }
+    if (typeof window.updateLeftSidebar === 'function') window.updateLeftSidebar();
 };
 
 /** Place exit banner just under the floating top menu (desktop or mobile). */
@@ -19586,7 +19607,7 @@ window.updateLeftSidebar = function(opts) {
             totalInstallPrice += itemInstall;
         }
 
-        const isEditing = state.editingCartIndex === index;
+        const isEditing = state.editingCartIndex === index && (!nested || !!window._spaceIsolateMode);
         const activeClass = isEditing ? 'active-editing' : '';
         const heldClass = held ? ' on-hold' : '';
         const nestedClass = nested ? ' cart-mini-card-nested' : '';
@@ -19630,7 +19651,16 @@ window.updateLeftSidebar = function(opts) {
         const card = document.createElement('div');
         card.className = `cart-mini-card ${activeClass}${heldClass}${nestedClass}`;
         card.dataset.cartIndex = String(index);
-        card.onclick = () => { if (state.editingCartIndex !== index) editCartItem(index); };
+        card.onclick = () => {
+            if (nested && typeof window._spacePairSlotOf === 'function' && typeof window.switchSpaceCabinet === 'function') {
+                const slot = window._spacePairSlotOf(itemObj);
+                if (slot != null) {
+                    window.switchSpaceCabinet(slot);
+                    return;
+                }
+            }
+            if (state.editingCartIndex !== index) editCartItem(index);
+        };
 
         // Top: thumb + title/dims; bottom: action buttons in a 2-column grid
         card.innerHTML = `
@@ -19694,7 +19724,9 @@ window.updateLeftSidebar = function(opts) {
         const group = document.createElement('div');
         group.className = 'cart-space-group';
         const anyEditing = entry.members.some(function(m) { return state.editingCartIndex === m.index; });
-        if (anyEditing) group.classList.add('has-editing');
+        const groupOverview = anyEditing && !window._spaceIsolateMode;
+        if (groupOverview) group.classList.add('has-editing', 'is-overview');
+        else if (anyEditing) group.classList.add('has-editing');
         const groupHeld = typeof window._spaceGroupAllOnHold === 'function'
             && window._spaceGroupAllOnHold(entry.pairId);
         if (groupHeld) group.classList.add('on-hold');
@@ -19756,6 +19788,14 @@ window.updateLeftSidebar = function(opts) {
             </div>
             <div class="cart-space-group-body"></div>
         `;
+        const headerEl = group.querySelector('.cart-space-group-header');
+        if (headerEl) {
+            headerEl.title = 'הצג את כל הארונות במרחב';
+            headerEl.onclick = function(ev) {
+                if (ev.target && ev.target.closest && ev.target.closest('button')) return;
+                window._showSpaceGroupOverview(entry.pairId);
+            };
+        }
         const body = group.querySelector('.cart-space-group-body');
         entry.members.forEach(function(m) {
             body.appendChild(_buildCartMiniCard(m.it, m.index, true));

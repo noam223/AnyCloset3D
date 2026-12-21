@@ -2240,6 +2240,15 @@ body.touch-door-dragging, body.touch-door-dragging * { cursor: grabbing !importa
 .cart-space-group-header {
     padding: 4px 6px 8px;
     border-bottom: 1px solid #e2e8f0;
+    cursor: pointer;
+    border-radius: 8px;
+}
+.cart-space-group.is-overview .cart-space-group-header {
+    background: #f0f6ff;
+}
+.cart-space-group.is-overview {
+    border-color: var(--secondary);
+    box-shadow: 0 0 0 2px rgba(37,99,235,0.2);
 }
 .cart-space-group-top {
     display: flex;
