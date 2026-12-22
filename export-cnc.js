@@ -1136,7 +1136,11 @@
                 for (let j = i + 1; j < sides.length; j++) {
                     const A = sides[i], B = sides[j];
                     if (!A.unitKey || !B.unitKey || A.unitKey === B.unitKey) continue;
-                    const nA = _normal(A), nB = _normal(B);
+                    const nA = _normal(A).clone(), nB = _normal(B).clone();
+                    if (Math.abs(nA.dot(nB)) < 0.92) continue; // thickness axes must be parallel
+                    // Axis sign is arbitrary in the scene; point each normal toward the other board.
+                    if (nA.dot(B.c.clone().sub(A.c)) < 0) nA.negate();
+                    if (nB.dot(A.c.clone().sub(B.c)) < 0) nB.negate();
                     if (nA.dot(nB) > -0.92) continue; // must face opposite ways
                     const midA = A.c.clone().addScaledVector(nA, A.half[A.ti]);
                     const midB = B.c.clone().addScaledVector(nB, B.half[B.ti]);
