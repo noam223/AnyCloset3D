@@ -1144,7 +1144,8 @@
                     if (nA.dot(nB) > -0.92) continue; // must face opposite ways
                     const midA = A.c.clone().addScaledVector(nA, A.half[A.ti]);
                     const midB = B.c.clone().addScaledVector(nB, B.half[B.ti]);
-                    const sep = midA.distanceTo(midB);
+                    // Face-center distance includes the boards' height offset; the join gap is only the plane separation.
+                    const sep = Math.abs(midB.clone().sub(midA).dot(nA));
                     if (sep > maxGap) continue;
                     const upOv = _overlap(_iv(A, UP), _iv(B, UP));
                     if (upOv < 80) continue;
