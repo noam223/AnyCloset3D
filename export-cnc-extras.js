@@ -362,7 +362,8 @@
                 const rw = Math.max(2, b.maxX - b.minX);
                 const rh = Math.max(2, (kind === 'front' ? b.maxY - b.minY : b.maxZ - b.minZ));
                 const fill = unitColor[r.unitKey] || '#f1f5f9';
-                const label = (rw > 70 && rh > 28) ? ('<text x="' + (x + rw / 2) + '" y="' + (y + rh / 2) + '" text-anchor="middle" dominant-baseline="middle" font-size="22" fill="#0f172a">' + _esc(r.id) + '</text>') : '';
+                const fs = Math.max(11, Math.min(22, rh * 0.72, rw / 3.2));
+                const label = (rw >= 36 && rh >= 12) ? ('<text x="' + (x + rw / 2) + '" y="' + (y + rh / 2) + '" text-anchor="middle" dominant-baseline="middle" font-size="' + fs.toFixed(1) + '" fill="#0f172a">' + _esc(r.id) + '</text>') : '';
                 return '<rect x="' + x + '" y="' + y + '" width="' + rw + '" height="' + rh + '" fill="' + fill + '" fill-opacity="0.72" stroke="#334155" stroke-width="2"/>' + label;
             }).join('');
             const title = kind === 'front' ? 'מבט חזית' : 'מבט על';
