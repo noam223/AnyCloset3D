@@ -1194,18 +1194,46 @@
                     });
                     joinDrills++;
                 };
+                const drillsBefore = joinDrills;
                 ys.forEach(function(y) {
                     ds.forEach(function(dPos) {
                         drillFace(A, jp.nA, y, dPos);
                         drillFace(B, jp.nB, y, dPos);
                     });
                 });
-                const note = 'חיבור בין יחידות צמודות' +
-                    (A.unitName || B.unitName
-                        ? (' (' + (A.unitName || A.unitKey) + ' ↔ ' + (B.unitName || B.unitKey) + ')')
-                        : '');
-                if (A.notes.indexOf(note) < 0) A.notes.push(note);
-                if (B.notes.indexOf(note) < 0) B.notes.push(note);
+                const screws = Math.round((joinDrills - drillsBefore) / 2);
+                const noteA = 'חיבור התקנה באתר: ' + (B.unitName || B.unitKey) +
+                    (B.role && B.role.name ? (' — ' + B.role.name) : '') +
+                    (screws ? (' · ' + screws + ' ברגים') : '');
+                const noteB = 'חיבור התקנה באתר: ' + (A.unitName || A.unitKey) +
+                    (A.role && A.role.name ? (' — ' + A.role.name) : '') +
+                    (screws ? (' · ' + screws + ' ברגים') : '');
+                if (A.notes.indexOf(noteA) < 0) A.notes.push(noteA);
+                if (B.notes.indexOf(noteB) < 0) B.notes.push(noteB);
+                A.spaceJoins = A.spaceJoins || [];
+                B.spaceJoins = B.spaceJoins || [];
+                A.spaceJoins.push({
+                    partnerUnit: B.unitName || B.unitKey,
+                    partnerRole: (B.role && B.role.name) || '',
+                    screws: screws
+                });
+                B.spaceJoins.push({
+                    partnerUnit: A.unitName || A.unitKey,
+                    partnerRole: (A.role && A.role.name) || '',
+                    screws: screws
+                });
+                if (!model.spaceJoins) model.spaceJoins = [];
+                model.spaceJoins.push({
+                    aUnit: A.unitName || A.unitKey,
+                    aRole: (A.role && A.role.name) || '',
+                    aKey: A.unitKey,
+                    aCenter: [A.c.x, A.c.y, A.c.z],
+                    bUnit: B.unitName || B.unitKey,
+                    bRole: (B.role && B.role.name) || '',
+                    bKey: B.unitKey,
+                    bCenter: [B.c.x, B.c.y, B.c.z],
+                    screws: screws
+                });
             });
             if (joinPairs.length) {
                 model.warnings.push(
@@ -1465,6 +1493,99 @@
         return (p.isFront || _isShell(p) || p.role.code === 'DOOR' || p.role.code === 'DRAWER_FRONT') ? 'mdf' : 'sandwich';
     }
 
+    // ---------- shared-space placement (room mm: X from left wall, Y from floor, Z from back wall) ----------
+    function _ensureRoomForCnc() {
+        const rg = window._roomGroup;
+        if (!rg || typeof _buildRoom !== 'function') return false;
+        if (rg.children.length) {
+            rg.updateMatrixWorld(true);
+            return true;
+        }
+        const prev = window._roomVisible;
+        try {
+            window._roomVisible = true;
+            _buildRoom();
+        } catch (e) {
+            console.warn('[cnc room]', e);
+        } finally {
+            window._roomVisible = prev;
+            if (!prev) rg.visible = false;
+        }
+        rg.updateMatrixWorld(true);
+        return rg.children.length > 0;
+    }
+    function _collectMmToRoom(cMm) {
+        const v = V3(cMm[0] / MM, cMm[1] / MM, cMm[2] / MM);
+        const parent = window.cabinetGroup && window.cabinetGroup.parent;
+        if (parent) {
+            parent.updateMatrixWorld(true);
+            parent.localToWorld(v);
+        }
+        const rg = window._roomGroup;
+        if (rg && rg.children.length) {
+            rg.updateMatrixWorld(true);
+            rg.worldToLocal(v);
+        }
+        const rect = (typeof window._getRoomRect === 'function')
+            ? window._getRoomRect()
+            : { leftX: 0, backZ: 0 };
+        return {
+            x: Math.round((v.x - (rect.leftX || 0)) * MM),
+            y: Math.round(v.y * MM),
+            z: Math.round((v.z - (rect.backZ || 0)) * MM)
+        };
+    }
+    function _poseRoomBox(pose) {
+        const c = pose.c, ax = pose.ax, half = pose.half;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (let i = 0; i < 8; i++) {
+            const p = [c[0], c[1], c[2]];
+            for (let a = 0; a < 3; a++) {
+                const s = (i & (1 << a)) ? 1 : -1;
+                p[0] += ax[a][0] * half[a] * s;
+                p[1] += ax[a][1] * half[a] * s;
+                p[2] += ax[a][2] * half[a] * s;
+            }
+            const r = _collectMmToRoom(p);
+            if (r.x < minX) minX = r.x; if (r.x > maxX) maxX = r.x;
+            if (r.y < minY) minY = r.y; if (r.y > maxY) maxY = r.y;
+            if (r.z < minZ) minZ = r.z; if (r.z > maxZ) maxZ = r.z;
+        }
+        return { minX: minX, maxX: maxX, minY: minY, maxY: maxY, minZ: minZ, maxZ: maxZ };
+    }
+    function _attachSpacePlacement(list, model) {
+        const roomOk = _ensureRoomForCnc();
+        if (!roomOk) {
+            model.warnings.push('קואורדינטות המרחב חושבו ממסגרת העריכה — החדר לא נבנה לייצוא');
+        }
+        const units = {};
+        list.forEach(function(r) {
+            const pose = r.poses && r.poses[0];
+            if (!pose) return;
+            r.roomPos = _collectMmToRoom(pose.c);
+            r.roomBox = _poseRoomBox(pose);
+            const key = r.unitKey || 'Unit';
+            if (!units[key]) units[key] = { key: key, name: r.unitName || key, minX: r.roomBox.minX };
+            else if (r.roomBox.minX < units[key].minX) units[key].minX = r.roomBox.minX;
+        });
+        model.spaceUnits = Object.keys(units).map(function(k) { return units[k]; })
+            .sort(function(a, b) { return a.minX - b.minX; });
+        (model.spaceJoins || []).forEach(function(j) {
+            const find = function(unitKey, center) {
+                return list.find(function(r) {
+                    const c = r.poses && r.poses[0] && r.poses[0].c;
+                    if (!c || r.unitKey !== unitKey) return false;
+                    const dx = c[0] - center[0], dy = c[1] - center[1], dz = c[2] - center[2];
+                    return dx * dx + dy * dy + dz * dz < 4;
+                });
+            };
+            const a = find(j.aKey, j.aCenter);
+            const b = find(j.bKey, j.bCenter);
+            if (a) j.aId = a.id;
+            if (b) j.bId = b.id;
+        });
+    }
+
     // ---------- flat 2D records ----------
     function _finalize(model, cfg) {
         const UP = V3(0, 1, 0);
@@ -1587,6 +1708,7 @@
                 faces: { A: { drills: [], grooves: [], pockets: [] }, B: { drills: [], grooves: [], pockets: [] } },
                 marks: { front: frontEdge, top: topEdge },
                 band: band, notes: p.notes.filter(function(s, i, a) { return a.indexOf(s) === i; }),
+                spaceJoins: (p.spaceJoins || []).slice(),
                 poses: [{
                     c: [p.c.x, p.c.y, p.c.z],
                     ax: p.ax.map(function(a) { return [a.x, a.y, a.z]; }),
@@ -1632,10 +1754,14 @@
             recs.push(rec);
         });
 
-        // Identical boards share one id
+        // Identical boards share one id. A space group keeps every physical board separate
+        // so each label and cut-list row can carry that board's place in the room.
+        const spaceGroup = !!(cfg && cfg.exportScope === 'spaceGroup');
         const byKey = new Map();
-        recs.forEach(function(r) {
-            const key = JSON.stringify([r.code, r.L, r.W, r.T, r.matKey, r.sheetType, r.outline, r.holes, r.faces, r.band, r.marks, r.notes]);
+        recs.forEach(function(r, recIdx) {
+            const key = spaceGroup
+                ? ('space:' + recIdx)
+                : JSON.stringify([r.code, r.L, r.W, r.T, r.matKey, r.sheetType, r.outline, r.holes, r.faces, r.band, r.marks, r.notes]);
             const hit = byKey.get(key);
             if (hit) {
                 hit.qty++;
@@ -1781,6 +1907,7 @@
         cfg = Object.assign({}, CNC_DEFAULTS, cfg || {});
         const model = _ops(_rules(_collect(cfg), cfg), cfg);
         const list = _finalize(model, cfg);
+        if (cfg.exportScope === 'spaceGroup') _attachSpacePlacement(list, model);
         const warnings = _validate(list, model);
         // Doors that are defined but switched off in the view are not in the scene
         if (typeof state !== 'undefined' && state.hasDoors === false && (state.columns || []).some(function(c) {
@@ -1799,7 +1926,9 @@
             cfg: cfg, panels: list, warnings: Array.from(new Set(warnings)), skipped: model.skipped,
             stock: Object.keys(stock).map(function(k) { return stock[k]; }),
             total: list.reduce(function(s, r) { return s + r.qty; }, 0),
-            tMain: model.tMain
+            tMain: model.tMain,
+            spaceJoins: model.spaceJoins || [],
+            spaceUnits: model.spaceUnits || []
         };
         // Sheet nesting (extras)
         if (cfg.nestSheets && typeof window._cncNestSheets === 'function') {
@@ -1941,18 +2070,28 @@
 
     // ---------- cut list / readme ----------
     function _csv(result) {
+        const space = result.cfg && result.cfg.exportScope === 'spaceGroup';
         const head = ['מזהה', 'שם חלק', 'כנף', 'כמות', 'אורך (מ"מ)', 'רוחב (מ"מ)', 'עובי (מ"מ)', 'חומר', 'קוד חומר', 'כיוון סיבים',
             'קנט אורך 1 (Y=0)', 'קנט אורך 2 (Y=רוחב)', 'קנט רוחב 1 (X=0)', 'קנט רוחב 2 (X=אורך)',
             'קידוחים', 'חריצים', 'קובץ DXF', 'קובץ DXF פנים B', 'הערות'];
+        if (space) head.push('יחידה', 'X מהקיר השמאלי', 'Y מהרצפה', 'Z מהקיר האחורי', 'חיבור התקנה');
         const esc = function(v) { const s = String(v == null ? '' : v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
         const rows = [head];
         result.panels.forEach(function(r) {
-            rows.push([r.id, r.name, r.wings.map(_wingLabel).join(' + '), r.qty, r.L, r.W, r.T, r.matLabel, r.matKey || '',
+            const row = [r.id, r.name, r.wings.map(_wingLabel).join(' + '), r.qty, r.L, r.W, r.T, r.matLabel, r.matKey || '',
                 r.grain ? 'לאורך' : 'ללא',
                 r.band.y0 ? 1 : 0, r.band.y1 ? 1 : 0, r.band.x0 ? 1 : 0, r.band.x1 ? 1 : 0,
                 r.faces.A.drills.length + r.faces.B.drills.length,
                 r.faces.A.grooves.length + r.faces.B.grooves.length + (r.faces.A.pockets || []).length + (r.faces.B.pockets || []).length,
-                r.file, r.fileB, r.notes.join(' | ')]);
+                r.file, r.fileB, r.notes.join(' | ')];
+            if (space) {
+                const pos = r.roomPos || {};
+                const join = (r.spaceJoins || []).map(function(j) {
+                    return (j.partnerUnit || '') + (j.partnerRole ? (' — ' + j.partnerRole) : '') + (j.screws ? (' · ' + j.screws + ' ברגים') : '');
+                }).join(' | ');
+                row.push(r.unitName || '', pos.x != null ? pos.x : '', pos.y != null ? pos.y : '', pos.z != null ? pos.z : '', join);
+            }
+            rows.push(row);
         });
         return '\uFEFF' + rows.map(function(row) { return row.map(esc).join(','); }).join('\r\n') + '\r\n';
     }
@@ -1998,12 +2137,15 @@
         if (c.exportScope === 'spaceGroup') {
             L.push('היקף: קבוצת מרחב כיחידה אחת — כל היחידות באותו ZIP, עם קידוחי חיבור בדפנות צמודות (מרווח עד ' +
                 (c.spaceJoinGapMm != null ? c.spaceJoinGapMm : 25) + ' מ״מ).', '');
+            L.push('כל לוח פיזי מקבל מזהה משלו. ברשימת החיתוך ובמדבקה: יחידה, ומיקום מרכז הלוח במ״מ — X מהקיר השמאלי, Y מהרצפה, Z מהקיר האחורי.');
+            L.push('חיבור בין יחידות צמודות: קידוח מקדים תואם בשתי הדפנות, להברגה באתר.', '');
         }
         L.push('תוכן החבילה', '------------');
         L.push('panels/           קובץ DXF לכל לוח ייחודי. לוח עם עיבוד משני הצדדים מקבל קובץ נוסף בסיומת _B.');
         L.push('all_*.dxf         כל הלוחות של אותו חומר ועובי (כולל כפילויות לפי כמות), פרוסים בשורות — לייבוא אחד ל-CAM. פנים A בלבד.');
         if (c.nestSheets) L.push('sheets/          קינון על פלטות מלאי — רגיל ' + c.sheetW + '×' + c.sheetH + ' מ"מ, EGGER 2800×2070, מרווח קצה ' + (c.sheetMargin != null ? c.sheetMargin : 15) + ' מ"מ.');
         if (c.pdfLabels) L.push('labels/          דף מדבקות להדפסה (HTML) — פתחו בדפדפן והדפיסו ל-PDF.');
+        if (c.exportScope === 'spaceGroup') L.push('assembly/        דף הרכבה של המרחב: מבט חזית, מבט על, סדר הצבה וממשקי חיבור.');
         L.push('viewer.html       תצוגת סיכום אינטראקטיבית (כמו חלונית הייצוא) — פתחו בדפדפן; לחיצה על חלק מדגישה אותו בהדמיה.');
         L.push('cutlist.csv       רשימת חיתוך (נפתחת באקסל).', '');
         L.push('מוסכמות', '-------');
@@ -2108,6 +2250,11 @@
             try {
                 zip.file(root + 'labels/labels.html', window._cncBuildLabelsHtml(result, name));
             } catch (e) { console.warn('[cnc labels]', e); }
+        }
+        if (result.cfg.exportScope === 'spaceGroup' && typeof window._cncBuildSpaceAssemblyHtml === 'function') {
+            try {
+                zip.file(root + 'assembly/space.html', window._cncBuildSpaceAssemblyHtml(result, name));
+            } catch (e) { console.warn('[cnc assembly]', e); }
         }
         try {
             zip.file(root + 'viewer.html', _buildViewerHtml(result, name));
@@ -2691,6 +2838,8 @@
             '</div>' +
             '<div style="width:250px;flex-shrink:0;overflow:auto;font-size:.74rem;color:#475569;line-height:1.7;">' +
                 '<div>כמות: <b>' + r.qty + '</b>' + (r.wings.length ? ' · ' + _esc(r.wings.map(_wingLabel).join(' + ')) : '') + '</div>' +
+                (r.roomPos ? '<div>מיקום בחדר: X ' + r.roomPos.x + ' · Y ' + r.roomPos.y + ' · Z ' + r.roomPos.z + ' מ״מ</div>' : '') +
+                ((r.spaceJoins && r.spaceJoins.length) ? '<div>חיבור התקנה: ' + _esc(r.spaceJoins.map(function(j) { return (j.partnerUnit || '') + (j.screws ? (' · ' + j.screws + ' ברגים') : ''); }).join(' | ')) + '</div>' : '') +
                 '<div>חומר: ' + _esc(r.matLabel) + '</div>' +
                 '<div>קנט: ' + (bands ? bands + ' קצוות' : 'ללא') + '</div>' +
                 (legend.length ? '<div style="direction:ltr;text-align:right;font-family:monospace;font-size:.7rem;">' +

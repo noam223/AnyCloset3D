@@ -280,13 +280,19 @@
         const lw = Math.max(30, Number(cfg.labelW) || 70);
         const lh = Math.max(18, Number(cfg.labelH) || 30);
         const cards = [];
+        const spaceLabels = (result.panels || []).some(function(r) { return r && r.roomPos; });
         (result.panels || []).forEach(function(r) {
             for (let q = 0; q < (r.qty || 1); q++) {
+                const join = (r.spaceJoins || []).map(function(j) {
+                    return (j.partnerUnit || '') + (j.partnerRole ? (' — ' + j.partnerRole) : '') + (j.screws ? (' · ' + j.screws + ' ברגים') : '');
+                }).join(' | ');
                 cards.push(
-                    '<div class="lbl">' +
+                    '<div class="lbl' + (r.roomPos ? ' space' : '') + '">' +
                     '<div class="id">' + _esc(r.id) + (r.qty > 1 ? ' · ' + (q + 1) + '/' + r.qty : '') + '</div>' +
                     '<div class="name">' + _esc(r.name) + '</div>' +
                     '<div class="dim">' + _fmt(r.L) + ' × ' + _fmt(r.W) + ' × ' + _fmt(r.T) + ' מ״מ</div>' +
+                    (r.roomPos ? '<div class="pos">חדר: X ' + r.roomPos.x + ' · Y ' + r.roomPos.y + ' · Z ' + r.roomPos.z + '</div>' : '') +
+                    (join ? '<div class="pos">חיבור: ' + _esc(join) + '</div>' : '') +
                     '<div class="mat">' + _esc(r.matLabel || '') + '</div>' +
                     (r.design ? '<div class="mat">חזית מעוצבת: ' + _esc(r.design) + '</div>' : '') +
                     (cabinetName ? '<div class="cab">' + _esc(cabinetName) + '</div>' : '') +
@@ -300,7 +306,8 @@
             '@page{margin:8mm} body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:8px;background:#fff;color:#111}' +
             'h1{font-size:14px;margin:0 0 10px}' +
             '.grid{display:flex;flex-wrap:wrap;gap:4mm}' +
-            '.lbl{width:' + lw + 'mm;height:' + lh + 'mm;border:1px solid #222;border-radius:2mm;padding:2mm 2.5mm;box-sizing:border-box;overflow:hidden;page-break-inside:avoid}' +
+            '.lbl{width:' + lw + 'mm;height:' + (spaceLabels ? Math.max(lh, 42) : lh) + 'mm;border:1px solid #222;border-radius:2mm;padding:2mm 2.5mm;box-sizing:border-box;overflow:hidden;page-break-inside:avoid}' +
+            '.pos{font-size:8px;margin-top:1px;direction:ltr;text-align:right}' +
             '.id{font-weight:800;font-size:11px;font-family:Consolas,monospace;direction:ltr;text-align:right}' +
             '.name{font-size:10px;font-weight:700;margin-top:1px}' +
             '.dim{font-size:10px;margin-top:2px;direction:ltr;text-align:right}' +
@@ -317,6 +324,85 @@
         return String(s == null ? '' : s)
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
+
+    /** Front and top assembly sheet for a shared-space CNC export. */
+    window._cncBuildSpaceAssemblyHtml = function(result, cabinetName) {
+        const panels = (result.panels || []).filter(function(r) { return r && r.roomBox; });
+        const units = result.spaceUnits || [];
+        const joins = result.spaceJoins || [];
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        panels.forEach(function(r) {
+            const b = r.roomBox;
+            if (b.minX < minX) minX = b.minX; if (b.maxX > maxX) maxX = b.maxX;
+            if (b.minY < minY) minY = b.minY; if (b.maxY > maxY) maxY = b.maxY;
+            if (b.minZ < minZ) minZ = b.minZ; if (b.maxZ > maxZ) maxZ = b.maxZ;
+        });
+        if (!isFinite(minX)) { minX = 0; maxX = 1000; minY = 0; maxY = 1000; minZ = 0; maxZ = 600; }
+        const pad = 80;
+        minX -= pad; maxX += pad; minY -= pad; maxY += pad; minZ -= pad; maxZ += pad;
+        const colors = ['#dbeafe', '#dcfce7', '#fef3c7', '#fce7f3', '#e0e7ff', '#ffedd5'];
+        const unitColor = {};
+        units.forEach(function(u, i) { unitColor[u.key] = colors[i % colors.length]; });
+        function viewSvg(kind) {
+            const horiz = kind === 'front' ? 'x' : 'x';
+            const vertMin = kind === 'front' ? minY : minZ;
+            const vertMax = kind === 'front' ? maxY : maxZ;
+            const w = Math.max(1, maxX - minX);
+            const h = Math.max(1, vertMax - vertMin);
+            const sorted = panels.slice().sort(function(a, b) {
+                const aa = (a.roomBox.maxX - a.roomBox.minX) * (kind === 'front' ? (a.roomBox.maxY - a.roomBox.minY) : (a.roomBox.maxZ - a.roomBox.minZ));
+                const bb = (b.roomBox.maxX - b.roomBox.minX) * (kind === 'front' ? (b.roomBox.maxY - b.roomBox.minY) : (b.roomBox.maxZ - b.roomBox.minZ));
+                return bb - aa;
+            });
+            const rects = sorted.map(function(r) {
+                const b = r.roomBox;
+                const x = b.minX - minX;
+                const yTop = kind === 'front' ? b.maxY : b.maxZ;
+                const y = vertMax - yTop;
+                const rw = Math.max(2, b.maxX - b.minX);
+                const rh = Math.max(2, (kind === 'front' ? b.maxY - b.minY : b.maxZ - b.minZ));
+                const fill = unitColor[r.unitKey] || '#f1f5f9';
+                const label = (rw > 70 && rh > 28) ? ('<text x="' + (x + rw / 2) + '" y="' + (y + rh / 2) + '" text-anchor="middle" dominant-baseline="middle" font-size="22" fill="#0f172a">' + _esc(r.id) + '</text>') : '';
+                return '<rect x="' + x + '" y="' + y + '" width="' + rw + '" height="' + rh + '" fill="' + fill + '" fill-opacity="0.72" stroke="#334155" stroke-width="2"/>' + label;
+            }).join('');
+            const title = kind === 'front' ? 'מבט חזית' : 'מבט על';
+            const axis = kind === 'front' ? 'X שמאלה→ימינה · Y מהרצפה' : 'X שמאלה→ימינה · Z מהקיר האחורי';
+            return '<section><h2>' + title + '</h2><div class="axis">' + axis + '</div>' +
+                '<svg viewBox="0 0 ' + w + ' ' + h + '" xmlns="http://www.w3.org/2000/svg">' + rects + '</svg></section>';
+        }
+        const order = units.map(function(u, i) {
+            return '<li>' + (i + 1) + '. ' + _esc(u.name) + '</li>';
+        }).join('');
+        const joinRows = joins.map(function(j) {
+            return '<tr><td>' + _esc(j.aId || '') + '</td><td>' + _esc(j.aUnit || '') + ' — ' + _esc(j.aRole || '') + '</td>' +
+                '<td>' + _esc(j.bId || '') + '</td><td>' + _esc(j.bUnit || '') + ' — ' + _esc(j.bRole || '') + '</td>' +
+                '<td>' + (j.screws || '') + '</td></tr>';
+        }).join('') || '<tr><td colspan="5">לא זוהו דפנות צמודות לחיבור</td></tr>';
+        const partRows = panels.map(function(r) {
+            const p = r.roomPos || {};
+            return '<tr><td>' + _esc(r.id) + '</td><td>' + _esc(r.name) + '</td><td>' + (p.x != null ? p.x : '') + '</td><td>' +
+                (p.y != null ? p.y : '') + '</td><td>' + (p.z != null ? p.z : '') + '</td></tr>';
+        }).join('');
+        return '<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8">' +
+            '<title>דף הרכבה — ' + _esc(cabinetName || '') + '</title>' +
+            '<style>' +
+            'body{font-family:Arial,Helvetica,sans-serif;margin:16px;color:#0f172a}' +
+            'h1{font-size:18px;margin:0 0 6px} h2{font-size:15px;margin:16px 0 4px}' +
+            '.note,.axis{font-size:12px;color:#475569;margin-bottom:8px}' +
+            'svg{width:100%;max-width:980px;height:auto;background:#f8fafc;border:1px solid #cbd5e1}' +
+            'table{border-collapse:collapse;width:100%;margin-top:8px;font-size:12px}' +
+            'th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:right}' +
+            'th{background:#f1f5f9}' +
+            '@media print{body{margin:8mm}}' +
+            '</style></head><body>' +
+            '<h1>דף הרכבה — קבוצת מרחב' + (cabinetName ? (' · ' + _esc(cabinetName)) : '') + '</h1>' +
+            '<p class="note">מידות במ״מ. X מהקיר השמאלי, Y מהרצפה, Z מהקיר האחורי. כל מזהה תואם למדבקה ולקובץ ה-DXF. החיבור בין יחידות נעשה באתר בברגים, בקידוחים המקדימים שבדפנות הצמודות.</p>' +
+            '<h2>סדר הצבה</h2><ol>' + order + '</ol>' +
+            viewSvg('front') + viewSvg('top') +
+            '<h2>ממשקי חיבור</h2><table><thead><tr><th>מזהה</th><th>חלק</th><th>מזהה</th><th>חלק נגדי</th><th>ברגים</th></tr></thead><tbody>' + joinRows + '</tbody></table>' +
+            '<h2>מיקום החלקים</h2><table><thead><tr><th>מזהה</th><th>חלק</th><th>X</th><th>Y</th><th>Z</th></tr></thead><tbody>' + partRows + '</tbody></table>' +
+            '</body></html>';
+    };
 
     /**
      * Build a ZIP for every cart cabinet (skips on-hold). Restores editor when done.
