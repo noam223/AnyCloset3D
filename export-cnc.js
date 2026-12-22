@@ -1124,7 +1124,7 @@
             const joinConf = (joinType === 'confirmat' || joinType === 'confirmat+dowels');
             const joinMini = (joinType === 'minifix');
             const joinDowel = (joinType === 'dowels' || joinType === 'confirmat+dowels' || joinType === 'minifix');
-            const JOIN_VERT = { SIDE_L: 1, SIDE_R: 1, DIVIDER: 1, UNIT_SIDE: 1, PARTITION: 1, PANEL_V: 1 };
+            const JOIN_VERT = { SIDE_L: 1, SIDE_R: 1, DIVIDER: 1, UNIT_SIDE: 1, PARTITION: 1, PANEL_V: 1, DESK_LEG: 1, END_PANEL: 1, CORNER_V: 1 };
             const sides = body.filter(function(p) {
                 return JOIN_VERT[p.role.code] && !p.horizontal && !p.poly && !p.corner && !p.synthetic
                     && _thick(p) >= 12 && p.unitKey;
