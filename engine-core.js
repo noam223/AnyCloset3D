@@ -688,6 +688,23 @@ window._floorReflectMaterial = function(mat) {
     };
 };
 
+/** Offscreen room reflections must not bake the shadow map.
+ *  Those passes force the room (and the hidden chair/laptop) visible, and a
+ *  shadow update there would stick on the desk after the main view hides the room. */
+function _renderKeepingShadowMap(draw) {
+    const sm = renderer.shadowMap;
+    const prevAuto = sm.autoUpdate;
+    const prevNeeds = sm.needsUpdate;
+    sm.autoUpdate = false;
+    sm.needsUpdate = false;
+    try {
+        draw();
+    } finally {
+        sm.autoUpdate = prevAuto;
+        sm.needsUpdate = prevNeeds;
+    }
+}
+
 function _renderFloorReflection() {
     _floorRefl.strength.value = 0;
     const fm = window._roomFloorMesh;
@@ -740,7 +757,7 @@ function _renderFloorReflection() {
     try {
         renderer.setRenderTarget(_floorRefl.rt);
         renderer.clear();
-        renderer.render(scene, rc);
+        _renderKeepingShadowMap(function() { renderer.render(scene, rc); });
     } finally {
         window._floorReflPass = false;
         renderer.setRenderTarget(prevRT);
@@ -994,7 +1011,7 @@ function _renderOneMirrorPlane(plane, rt) {
         renderer.localClippingEnabled = true;
         renderer.setRenderTarget(rt);
         renderer.clear();
-        renderer.render(scene, rc);
+        _renderKeepingShadowMap(function() { renderer.render(scene, rc); });
     } finally {
         window._mirrorRoomPass = false;
         renderer.clippingPlanes = prevClip;
