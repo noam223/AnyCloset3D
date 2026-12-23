@@ -271,9 +271,9 @@ function buildSlidingDoorCabinet(targetGroup) {
             && typeof window._showCaptureMirrorLabels === 'function' && window._showCaptureMirrorLabels()
             && typeof window._mirrorIconSprite === 'function' && panelW >= 18 && panelH >= 16) {
             const icon = window._mirrorIconSprite(panelType === 'mirror_dark' ? 'dark' : 'door');
-            const s = Math.min(1, (panelW - 4) / 28, (panelH - 4) / 23);
+            const s = Math.min(1, (panelW - 4) / 34, (panelH - 4) / 28);
             icon.scale.multiplyScalar(s);
-            const iconH = 22.75 * s;
+            const iconH = 27.6 * s;
             // Below the sliding-door number badge stamped at 55% of the door height
             icon.position.set(dx, dy - doorH * 0.12, dz + doorT / 2 + 3);
             if (icon.position.y - iconH / 2 < plinthH) icon.position.y = dy;

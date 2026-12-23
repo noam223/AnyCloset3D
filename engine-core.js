@@ -2076,7 +2076,7 @@ window._mirrorIconSprite = function(kind) {
         _mirrorIconTex[kind] = new THREE.CanvasTexture(cv);
     }
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: _mirrorIconTex[kind], transparent: true, depthTest: false }));
-    sprite.scale.set(28, 22.75, 1);
+    sprite.scale.set(34, 27.6, 1);
     sprite.renderOrder = 999;
     sprite.userData.mirrorLabel = label;
     return sprite;
@@ -11868,11 +11868,11 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                     const _addSubTouchIconAt = (cx, cy, fZ, w, h) => {
                         if (isBP || !window._captureTouchIcons) return;
                         if (doorStyle === 'glass_mirror' && window._showCaptureMirrorLabels && window._showCaptureMirrorLabels()) {
-                            const s = Math.min(1, (w - 4) / 28, (h - 4) / 23);
+                            const s = Math.min(1, (w - 4) / 34, (h - 4) / 28);
                             if (s >= 0.4) {
                                 const icon = window._mirrorIconSprite('door');
                                 icon.scale.multiplyScalar(s);
-                                const iconH = 22.75 * s;
+                                const iconH = 27.6 * s;
                                 const y = cy + h / 2 - iconH / 2 - Math.min(6, h * 0.06);
                                 icon.position.set(cx, Math.max(cy - h / 2 + iconH / 2, y), fZ + t / 2 + 3);
                                 _buildGroup.add(icon);
@@ -13057,8 +13057,8 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         const touchIcon = leafHs === 'touch' && style !== 'glass_mirror' && w >= 28 && dH >= 34 && window._spaceBuildSlot == null;
                         const kinds = (style === 'glass_mirror' ? ['door'] : (mirrorOut ? ['out'] : [])).concat(mirrorIn ? ['in'] : []);
                         if (kinds.length && w >= 18 && dH >= 16) {
-                            const s = Math.min(1, (w - 4) / 28, (dH - 4) / 23);
-                            const iconH = 22.75 * s;
+                            const s = Math.min(1, (w - 4) / 34, (dH - 4) / 28);
+                            const iconH = 27.6 * s;
                             // Sit on the upper part of the leaf so the reflection stays visible below the label
                             const top = dH / 2 - iconH / 2 - Math.min(6, dH * 0.06);
                             const step = iconH + 2;
