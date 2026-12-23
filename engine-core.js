@@ -12831,6 +12831,16 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         if (typeof window._registerRoomMirrorMesh === 'function') window._registerRoomMirrorMesh(mirrorMesh);
                         doorGroup.add(mirrorMesh);
                         _ppRegisterMesh(mirrorMesh, partIdSuffix);
+                        if (!isBP && typeof window._showCaptureMirrorLabels === 'function' && window._showCaptureMirrorLabels()
+                            && typeof window._mirrorIconSprite === 'function' && w >= 18 && dH >= 16) {
+                            const icon = window._mirrorIconSprite('door');
+                            const s = Math.min(1, (w - 4) / 34, (dH - 4) / 28);
+                            icon.scale.multiplyScalar(s);
+                            const iconH = 27.6 * s;
+                            const top = dH / 2 - iconH / 2 - Math.min(6, dH * 0.06);
+                            icon.position.set(doorLocalX, Math.max(-dH / 2 + iconH / 2, top), t / 2 + 3);
+                            doorGroup.add(icon);
+                        }
                         _registerDoorMesh(doorGroup);
                         return; // no handle, no frame
                     }

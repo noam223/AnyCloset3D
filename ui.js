@@ -14311,7 +14311,7 @@ window._captureCabinetPreviewImages = function() {
         multiViewSVG,
         imgSpaceDoors,
         imgSpaceOpen,
-        captureVer: 24
+        captureVer: 25
     };
     } finally {
         restoreRenderSize();
@@ -14584,8 +14584,8 @@ window._cartItemNeedsMediaRefresh = function(itemObj) {
     // v22: sliding door numbers stamped on closed-doors photo
     if (pid === 'sliding' && (!spec.captureVer || spec.captureVer < 22) && !spec.imgDoorsManual) return true;
     // v23: print captures include the planar mirror reflection
-    // v24: closed-door shots label mirror doors "דלת מראה"
-    if ((!spec.captureVer || spec.captureVer < 24) && !spec.imgDoorsManual) {
+    // v24–25: closed-door shots label mirror doors "דלת מראה"
+    if ((!spec.captureVer || spec.captureVer < 25) && !spec.imgDoorsManual) {
         try {
             const blob = JSON.stringify(itemObj.rawState || {});
             if (/glass_mirror|"mirrorOut"|"mirrorIn"|"mirror_dark"|"mirror"/.test(blob)) return true;
