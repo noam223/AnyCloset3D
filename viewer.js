@@ -606,7 +606,8 @@ function _captureSnapshot(idx, opts) {
         var ren = window.renderer;
         if (!ren || !ren.domElement) return;
         if (window.scene && window.camera) {
-            ren.render(window.scene, window.camera);
+            if (typeof window._renderCaptureFrame === 'function') window._renderCaptureFrame(ren, window.scene, window.camera, 1);
+            else ren.render(window.scene, window.camera);
         }
         var src = ren.domElement;
         var dataUrl;

@@ -3585,8 +3585,8 @@ window._captureColumnThumbnail = function(colIndex) {
             cam.lookAt(center);
         }
 
-        ren.render(scn, cam);
-        ren.render(scn, cam);
+        if (typeof window._renderCaptureFrame === 'function') window._renderCaptureFrame(ren, scn, cam, 2);
+        else { ren.render(scn, cam); ren.render(scn, cam); }
         const canvas = ren.domElement;
         const cw = canvas.width;
         const ch = canvas.height;
@@ -13388,9 +13388,10 @@ function _captureFrameAtView(cam, ctrl, ren, scn, view, hasDoors) {
             m.visible = !!hasDoors || !window._isHideableDoorFront(m);
         });
     }
-    // Double-render so materials/textures settle (avoids blank/white captures)
-    ren.render(scn, cam);
-    ren.render(scn, cam);
+    // Double-render so materials/textures settle (avoids blank/white captures).
+    // Mirror doors need the planar reflection pass; a bare render leaves them plaster-white.
+    if (typeof window._renderCaptureFrame === 'function') window._renderCaptureFrame(ren, scn, cam, 2);
+    else { ren.render(scn, cam); ren.render(scn, cam); }
     let frame = (view.outlineParts || view.outlineSpaceSlots)
         ? _outlineCabinetPartsOnCanvas(ren, scn, cam, !!view.outlineSpaceSlots) : ren.domElement;
     // Faded companion cabinets fill the frame — crop to the focus part only
@@ -13880,7 +13881,10 @@ window._applyPrintCaptureViewLive = function(view) {
     if (typeof window._fadeSpaceCompanionsForCapture === 'function' && view.companionOpacity != null) {
         window._fadeSpaceCompanionsForCapture(view.companionOpacity);
     }
-    if (window.renderer && window.scene) window.renderer.render(window.scene, cam);
+    if (window.renderer && window.scene) {
+        if (typeof window._renderCaptureFrame === 'function') window._renderCaptureFrame(window.renderer, window.scene, cam, 1);
+        else window.renderer.render(window.scene, cam);
+    }
     return pose;
 };
 
@@ -14304,7 +14308,7 @@ window._captureCabinetPreviewImages = function() {
         multiViewSVG,
         imgSpaceDoors,
         imgSpaceOpen,
-        captureVer: 22
+        captureVer: 23
     };
     } finally {
         restoreRenderSize();
@@ -14339,8 +14343,8 @@ function _loadImageFromUrl(url) {
 }
 
 function _snapshotRendererToCanvas(ren, cam, scn) {
-    ren.render(scn, cam);
-    ren.render(scn, cam);
+    if (typeof window._renderCaptureFrame === 'function') window._renderCaptureFrame(ren, scn, cam, 2);
+    else { ren.render(scn, cam); ren.render(scn, cam); }
     const src = ren.domElement;
     const c = document.createElement('canvas');
     c.width = src.width;
@@ -14576,6 +14580,13 @@ window._cartItemNeedsMediaRefresh = function(itemObj) {
     if ((pid === 'corner-left' || pid === 'corner-right') && !(spec.cornerAngle && _cartImageValid(spec.cornerAngle.imgDoors))) return true;
     // v22: sliding door numbers stamped on closed-doors photo
     if (pid === 'sliding' && (!spec.captureVer || spec.captureVer < 22) && !spec.imgDoorsManual) return true;
+    // v23: print captures include the planar mirror reflection
+    if ((!spec.captureVer || spec.captureVer < 23) && !spec.imgDoorsManual) {
+        try {
+            const blob = JSON.stringify(itemObj.rawState || {});
+            if (/glass_mirror|"mirrorOut"|"mirrorIn"|"mirror_dark"|"mirror"/.test(blob)) return true;
+        } catch (e) { /* ignore */ }
+    }
     return false;
 };
 

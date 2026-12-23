@@ -521,11 +521,13 @@ function _aiApplyPose(pose) {
 
 async function _aiCaptureJpeg(label) {
     if (window.renderer && window.scene && window.camera) {
-        window.renderer.render(window.scene, window.camera);
+        if (typeof window._renderCaptureFrame === 'function') window._renderCaptureFrame(window.renderer, window.scene, window.camera, 1);
+        else window.renderer.render(window.scene, window.camera);
     }
     await new Promise(function(r) { setTimeout(r, 80); });
     if (window.renderer && window.scene && window.camera) {
-        window.renderer.render(window.scene, window.camera);
+        if (typeof window._renderCaptureFrame === 'function') window._renderCaptureFrame(window.renderer, window.scene, window.camera, 1);
+        else window.renderer.render(window.scene, window.camera);
     }
     try {
         return window.renderer.domElement.toDataURL('image/jpeg', 0.85);

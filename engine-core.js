@@ -369,6 +369,26 @@ window._renderMain = function() {
     }
 };
 
+/** Offscreen captures (print, thumbnails) call renderer.render directly.
+ *  Run the planar mirror pass first so mirror doors keep their reflection in those frames. */
+window._renderCaptureFrame = function(ren, scn, cam, times) {
+    ren = ren || renderer;
+    scn = scn || scene;
+    cam = cam || camera;
+    const n = Math.max(1, times || 1);
+    const canMirror = ren === renderer && scn === scene && cam === camera &&
+        typeof _renderMirrorRoomReflection === 'function';
+    try {
+        if (canMirror) {
+            cam.updateMatrixWorld(true);
+            _renderMirrorRoomReflection();
+        }
+        for (let i = 0; i < n; i++) ren.render(scn, cam);
+    } finally {
+        if (canMirror) _clearAllMirrorRoomStrength();
+    }
+};
+
 function _renderMainInner() {
     if (_aoWanted()) {
         if (_ao) {
@@ -13521,7 +13541,7 @@ window.captureProjectThumbnail = function() {
         controls.update();
         if (dimLayer) dimLayer.style.display = 'none';
         if (buttonsLayer) buttonsLayer.style.display = 'none';
-        renderer.render(scene, camera);
+        window._renderCaptureFrame(renderer, scene, camera, 1);
 
         var tw = 480, th = 360;
         var cvs = document.createElement('canvas');
