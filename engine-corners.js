@@ -267,6 +267,18 @@ function buildSlidingDoorCabinet(targetGroup) {
         if ((panelType === 'mirror' || panelType === 'mirror_dark') && typeof window._registerRoomMirrorMesh === 'function') {
             window._registerRoomMirrorMesh(panelMesh);
         }
+        if (!isBP && (panelType === 'mirror' || panelType === 'mirror_dark')
+            && typeof window._showCaptureMirrorLabels === 'function' && window._showCaptureMirrorLabels()
+            && typeof window._mirrorIconSprite === 'function' && panelW >= 18 && panelH >= 16) {
+            const icon = window._mirrorIconSprite(panelType === 'mirror_dark' ? 'dark' : 'door');
+            const s = Math.min(1, (panelW - 4) / 28, (panelH - 4) / 23);
+            icon.scale.multiplyScalar(s);
+            const iconH = 22.75 * s;
+            // Below the sliding-door number badge stamped at 55% of the door height
+            icon.position.set(dx, dy - doorH * 0.12, dz + doorT / 2 + 3);
+            if (icon.position.y - iconH / 2 < plinthH) icon.position.y = dy;
+            doorsGroup.add(icon);
+        }
 
         const frameDz = dz + doorT / 2 + 0.15;
         addBoxTo(doorsGroup, doorW, fT, fT, dx, plinthH + doorH - fT / 2, frameDz, profileMat); // top

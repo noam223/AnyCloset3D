@@ -13332,6 +13332,8 @@ function _captureFrameAtView(cam, ctrl, ren, scn, view, hasDoors) {
     _setAllWingsHasDoors(hasDoors);
     window._captureLedIcons = !hasDoors;
     window._captureTouchIcons = !!hasDoors;
+    const prevMirrorCompanions = window._captureMirrorOnCompanions;
+    window._captureMirrorOnCompanions = !!(hasDoors && view.outlineSpaceSlots);
 
     try {
     if (isSideWingShot) {
@@ -13443,6 +13445,7 @@ function _captureFrameAtView(cam, ctrl, ren, scn, view, hasDoors) {
         window._spaceCaptureForceDoors = prevForceDoors;
         window._captureLedIcons = false;
         window._captureTouchIcons = false;
+        window._captureMirrorOnCompanions = prevMirrorCompanions;
     }
 }
 
@@ -14308,7 +14311,7 @@ window._captureCabinetPreviewImages = function() {
         multiViewSVG,
         imgSpaceDoors,
         imgSpaceOpen,
-        captureVer: 23
+        captureVer: 24
     };
     } finally {
         restoreRenderSize();
@@ -14581,7 +14584,8 @@ window._cartItemNeedsMediaRefresh = function(itemObj) {
     // v22: sliding door numbers stamped on closed-doors photo
     if (pid === 'sliding' && (!spec.captureVer || spec.captureVer < 22) && !spec.imgDoorsManual) return true;
     // v23: print captures include the planar mirror reflection
-    if ((!spec.captureVer || spec.captureVer < 23) && !spec.imgDoorsManual) {
+    // v24: closed-door shots label mirror doors "דלת מראה"
+    if ((!spec.captureVer || spec.captureVer < 24) && !spec.imgDoorsManual) {
         try {
             const blob = JSON.stringify(itemObj.rawState || {});
             if (/glass_mirror|"mirrorOut"|"mirrorIn"|"mirror_dark"|"mirror"/.test(blob)) return true;
@@ -20150,10 +20154,196 @@ function _countTouchHandlesFromRawState(rs, side) {
 function _pushTouchHandleRows(rows, prefix, t) {
     if (t.doors > 0) rows.push({ id: prefix + 'touchDoors', label: 'דלתות טאצ\'', value: t.doors + ' יחידות' });
     if (t.drawers > 0) rows.push({ id: prefix + 'touchDrawers', label: 'מגירות טאצ\'', value: t.drawers + ' יחידות' });
-    if (t.mirrorOut > 0) rows.push({ id: prefix + 'mirrorOut', label: 'מראה חיצונית על דלת', value: t.mirrorOut + ' יחידות (מודבקת על כל החזית)' });
-    if (t.mirrorIn > 0) rows.push({ id: prefix + 'mirrorIn', label: 'מראה פנימית בדלת', value: t.mirrorIn + ' יחידות' });
     if (t.deskMirror > 0) rows.push({ id: prefix + 'deskMirror', label: 'מראה מעל שולחן', value: t.deskMirror + (t.deskMirror === 1 ? ' יחידה' : ' יחידות') });
 }
+
+/** Which doors carry a mirror, and where. Columns are numbered from the viewer's left. */
+function _collectMirrorDoorPlaces(rs, side) {
+    const found = { door: [], out: [], in: [], sliding: [] };
+    if (!rs) return found;
+    const sliding = rs.presetId === 'sliding';
+    const faceOf = function(wing) {
+        return (wing && wing.frontFaceStyle) || rs.frontFaceStyle || 'solid';
+    };
+    const colPhrase = function(colIdx, colCount) {
+        if (colCount <= 1) return 'הדלת של הארון';
+        return 'עמודה ' + (colIdx + 1) + ' משמאל';
+    };
+    const bandPhrase = function(col, door) {
+        const doors = (col.doors || []).filter(function(d) { return d && d.type && d.type !== 'empty'; });
+        const n = (col.compartments || []).length;
+        const start = door.startRow || 0;
+        const end = door.endRow != null ? door.endRow : start;
+        const full = n <= 1 || (start <= 0 && end >= n - 1);
+        if (full) return '';
+        const sorted = doors.slice().sort(function(a, b) { return (a.startRow || 0) - (b.startRow || 0); });
+        const idx = sorted.indexOf(door);
+        if (sorted.length >= 2) {
+            if (idx === 0) return 'הדלת התחתונה';
+            if (idx === sorted.length - 1) return 'הדלת העליונה';
+            if (sorted.length === 3 && idx === 1) return 'הדלת האמצעית';
+            return 'דלת ' + (idx + 1) + ' מלמטה';
+        }
+        if (start <= 0) return 'בחלק התחתון';
+        if (end >= n - 1) return 'בחלק העליון';
+        return 'באמצע העמודה';
+    };
+    const joinPlace = function(parts) {
+        return parts.filter(Boolean).join(', ');
+    };
+    const leafPhrase = function(leaves) {
+        const left = leaves.indexOf('left') >= 0;
+        const right = leaves.indexOf('right') >= 0;
+        if (left && right) return 'שתי הכנפיים';
+        if (left) return 'הכנף השמאלית';
+        if (right) return 'הכנף הימנית';
+        return '';
+    };
+    const walkWing = function(wing, prefix) {
+        if (!wing || !Array.isArray(wing.columns)) return;
+        const profile = faceOf(wing) === 'profile';
+        const sd = wing.slidingDoor || (!rs.wings ? rs.slidingDoor : null);
+        if (sliding && sd && sd.enabled !== false) {
+            const n = sd.numDoors || (Array.isArray(sd.doorPanels) ? sd.doorPanels.length : 0);
+            const panels = sd.doorPanels || [];
+            for (let i = 0; i < n; i++) {
+                const panel = panels[i] || sd.doorPanelType || 'solid';
+                if (panel !== 'mirror' && panel !== 'mirror_dark') continue;
+                const kind = panel === 'mirror_dark' ? 'מראה חומה' : '';
+                found.sliding.push(joinPlace([prefix, 'דלת ' + (i + 1) + ' משמאל', kind]));
+            }
+            return;
+        }
+        if (wing.hasDoors === false) return;
+        const cols = wing.columns;
+        cols.forEach(function(col, ci) {
+            if (!col) return;
+            const whereCol = colPhrase(ci, cols.length);
+            (col.doors || []).forEach(function(door) {
+                if (!door || door.type === 'empty') return;
+                const style = profile ? 'framed_melamine' : (door.style || 'solid');
+                const band = bandPhrase(col, door);
+                const base = joinPlace([prefix, whereCol, band]);
+                if (style === 'glass_mirror' && door.type !== 'flap') {
+                    found.door.push(door.type === 'double' ? joinPlace([base, 'דלת כפולה']) : base);
+                    return;
+                }
+                if (door.type === 'flap') return;
+                ['out', 'in'].forEach(function(kind) {
+                    const list = kind === 'in' ? door.mirrorIn : door.mirrorOut;
+                    if (!Array.isArray(list) || !list.length) return;
+                    const leaves = door.type === 'double'
+                        ? ['left', 'right'].filter(function(lf) { return list.indexOf(lf) >= 0; })
+                        : (list.indexOf(door.type) >= 0 || list.indexOf('left') >= 0 || list.indexOf('right') >= 0 ? [door.type] : []);
+                    if (!leaves.length) return;
+                    const leaf = door.type === 'double' ? leafPhrase(leaves) : '';
+                    found[kind].push(joinPlace([base, leaf]));
+                });
+            });
+            (col.compartments || []).forEach(function(comp, r) {
+                if (!comp || !comp.partition || !Array.isArray(comp.subCells)) return;
+                const covered = (col.doors || []).some(function(d) {
+                    return d && d.type && d.type !== 'empty' && r >= d.startRow && r <= d.endRow;
+                });
+                if (covered || profile) return;
+                const groups = Array.isArray(comp.zoneDoorGroups) ? comp.zoneDoorGroups : [];
+                const inGroup = function(key) {
+                    return groups.some(function(g) { return g && Array.isArray(g.keys) && g.keys.indexOf(key) >= 0; });
+                };
+                const subCount = comp.subCells.length;
+                groups.forEach(function(g) {
+                    if (!g || !Array.isArray(g.keys) || !g.keys.length) return;
+                    if (!_DOOR_ZONE_TYPES.has(g.type) || (g.style || 'solid') !== 'glass_mirror') return;
+                    const sis = g.keys.map(function(k) { return parseInt(String(k).split(':')[0], 10); }).filter(function(si) { return si >= 0; });
+                    const si = sis.length ? Math.min.apply(null, sis) : 0;
+                    const subLabel = subCount > 1 ? ('תא ' + (si + 1) + ' משמאל') : '';
+                    found.door.push(joinPlace([prefix, whereCol, subLabel]));
+                });
+                comp.subCells.forEach(function(sub, si) {
+                    if (!sub) return;
+                    const zones = (sub.shelves || 0) + 1;
+                    for (let z = 0; z < zones; z++) {
+                        if (inGroup(si + ':' + z)) continue;
+                        let t = Array.isArray(sub.zonesDoor) ? sub.zonesDoor[z] : null;
+                        if (!_DOOR_ZONE_TYPES.has(t) && Array.isArray(sub.zonesType)) t = sub.zonesType[z];
+                        if (!_DOOR_ZONE_TYPES.has(t) && z === 0 && !Array.isArray(sub.zonesDoor)) t = sub.type;
+                        if (!_DOOR_ZONE_TYPES.has(t)) continue;
+                        const style = (Array.isArray(sub.zonesDoorStyle) && sub.zonesDoorStyle[z]) || 'solid';
+                        if (style !== 'glass_mirror') continue;
+                        const subLabel = subCount > 1 ? ('תא ' + (si + 1) + ' משמאל') : '';
+                        const zoneLabel = zones > 1 ? ('דלת ' + (z + 1) + ' מלמטה בתא') : '';
+                        found.door.push(joinPlace([prefix, whereCol, subLabel, zoneLabel]));
+                    }
+                });
+            });
+        });
+    };
+    if (!rs.wings) {
+        walkWing(rs, '');
+        return found;
+    }
+    const sides = side ? [side] : ['left', 'center', 'right'];
+    const wingName = { left: 'כנף שמאל', center: 'ארון מרכזי', right: 'כנף ימין' };
+    const multi = !side && !!(rs.wings.left || rs.wings.right);
+    sides.forEach(function(s) {
+        if (s === 'sideCabinet') return;
+        const wing = rs.wings[s];
+        const prefix = (multi && wingName[s]) ? wingName[s] : '';
+        walkWing(wing, prefix);
+        const uu = rs.wings['upperUnit_' + s];
+        if (uu && uu._isUpperUnit) walkWing(uu, joinPlace([prefix, 'יחידה עליונה']));
+    });
+    const center = rs.wings.center;
+    const sc = center && center.sideCabinet;
+    if ((!side || side === 'sideCabinet') && sc && sc.side && sc.side !== 'none' && Array.isArray(sc.columns)) {
+        walkWing(Object.assign({}, sc, { hasDoors: sc.hasDoors != null ? sc.hasDoors : center.hasDoors }), 'ארון צד');
+    }
+    return found;
+}
+
+function _mirrorPlacesText(places) {
+    const uniq = [];
+    (places || []).forEach(function(p) { if (p && uniq.indexOf(p) < 0) uniq.push(p); });
+    return uniq.join('\n');
+}
+
+function _pushMirrorDoorRows(rows, prefix, rs, side) {
+    if (!rs) return;
+    const places = _collectMirrorDoorPlaces(rs, side);
+    if (places.sliding.length) {
+        rows.push({
+            id: prefix + 'slidingMirror',
+            label: places.sliding.length === 1 ? 'דלת מראה' : 'דלתות מראה',
+            value: _mirrorPlacesText(places.sliding),
+            multiline: places.sliding.length > 1
+        });
+    }
+    if (places.door.length) {
+        rows.push({
+            id: prefix + 'mirrorDoor',
+            label: places.door.length === 1 ? 'דלת מראה' : 'דלתות מראה',
+            value: _mirrorPlacesText(places.door),
+            multiline: places.door.length > 1
+        });
+    }
+    if (places.out.length) {
+        rows.push({
+            id: prefix + 'mirrorOut',
+            label: places.out.length === 1 ? 'מראה חיצונית על דלת' : 'מראות חיצוניות על דלתות',
+            value: _mirrorPlacesText(places.out),
+            multiline: places.out.length > 1
+        });
+    }
+    if (places.in.length) {
+        rows.push({
+            id: prefix + 'mirrorIn',
+            label: places.in.length === 1 ? 'מראה פנימית בדלת' : 'מראות פנימיות בדלתות',
+            value: _mirrorPlacesText(places.in),
+            multiline: places.in.length > 1
+        });
+    }
+}
+window._collectMirrorDoorPlaces = _collectMirrorDoorPlaces;
 
 /** Drawer fronts of an attached side desk — same default as the engine (≤80cm → 1, wider → 2). */
 function _sideDeskDrawerCount(rawState) {
@@ -20484,6 +20674,7 @@ function _collectWingPrintSpecRows(item, itemObj, unit) {
             : item.handle)
     });
     _pushTouchHandleRows(rows, prefix, _countTouchHandlesFromRawState(rs, unit.side));
+    _pushMirrorDoorRows(rows, prefix, rs, unit.side);
     const unitDoors = _countDoorsInWing(wing, rs);
     if (unitDoors > 0) rows.push({ id: prefix + 'doorsCount', label: 'דלתות', value: unitDoors + ' יחידות' });
     rows.push({
@@ -20733,13 +20924,13 @@ function _collectPrintSpecRows(item, itemObj) {
         const _sdHw = (itemObj && itemObj.spec && itemObj.spec.slidingDoor) || item.slidingDoor;
         rows.push({ id: 'slidingNumDoors', label: 'מספר דלתות הזזה', value: `${_sdHw.numDoors} דלתות` });
         rows.push({ id: 'slidingProfileColor', label: 'צבע פרופיל הזזה', value: _plainSpecValue(_sdHw.profileColor) });
-        if (_sdHw.hasMirror) {
-            rows.push({ id: 'slidingMirror', label: 'דלת מראה', value: '✓ כולל דלת מראה' });
-        }
     } else {
         rows.push({ id: 'handle', label: 'סוג ידיות לחזיתות', value: _plainSpecValue(item.handle) });
     }
-    if (itemObj && itemObj.rawState) _pushTouchHandleRows(rows, '', _countTouchHandlesFromRawState(itemObj.rawState));
+    if (itemObj && itemObj.rawState) {
+        _pushTouchHandleRows(rows, '', _countTouchHandlesFromRawState(itemObj.rawState));
+        _pushMirrorDoorRows(rows, '', itemObj.rawState);
+    }
     if (!isWD) {
         const _isSlidingHw = !!((itemObj && itemObj.spec && itemObj.spec.slidingDoor) || item.slidingDoor
             || (itemObj && itemObj.rawState && itemObj.rawState.presetId === 'sliding'));
@@ -20807,8 +20998,8 @@ function _pushOrderOptionRows(rows, itemObj) {
 }
 
 function _hashPrintSpecSource(rows) {
-    // doorsCount was added later; keeping it out of the hash preserves existing manual edits
-    const payload = rows.filter(r => !r.section && !/doorsCount$/.test(r.id)).map(r => `${r.id}:${r.value}`).join('\n');
+    // doorsCount and mirror-door rows were added later; keeping them out of the hash preserves existing manual edits
+    const payload = rows.filter(r => !r.section && !/(doorsCount|mirrorDoor|mirrorOut|mirrorIn|slidingMirror)$/.test(r.id)).map(r => `${r.id}:${r.value}`).join('\n');
     let h = 5381;
     for (let i = 0; i < payload.length; i++) h = ((h << 5) + h) ^ payload.charCodeAt(i);
     return (h >>> 0).toString(36);
@@ -20825,7 +21016,7 @@ function _resolvePrintSpecRows(itemObj) {
     const merged = auto.map(autoRow => {
         if (autoRow.section) return { ...autoRow };
         const prevRow = prev.rows.find(r => r.id === autoRow.id);
-        if (prevRow && /doorsCount$/.test(autoRow.id) && !prevRow.edited) return { ...autoRow };
+        if (prevRow && /(doorsCount|mirrorDoor|mirrorOut|mirrorIn|slidingMirror)$/.test(autoRow.id) && !prevRow.edited) return { ...autoRow };
         return prevRow ? { ...autoRow, value: prevRow.value, edited: prevRow.edited } : { ...autoRow };
     });
     itemObj.printSpecEdits.rows = merged;
@@ -21810,15 +22001,15 @@ function _printHardwareRows(item, itemObj, thStyle, tdStyle, sectionStyle) {
     if (_sdHwPrint) {
         html += _printTr(thStyle, tdStyle, 'מספר דלתות הזזה', `${_sdHwPrint.numDoors} דלתות`);
         html += _printTr(thStyle, tdStyle, 'צבע פרופיל הזזה', _sdHwPrint.profileColor);
-        if (_sdHwPrint.hasMirror) {
-            html += _printTr(thStyle, tdStyle, 'דלת מראה', '<strong style="color:#1e3a5f;">✓ כולל דלת מראה</strong>');
-        }
     } else {
         html += _printTr(thStyle, tdStyle, 'סוג ידיות לחזיתות', `<strong>${item.handle}</strong>`);
     }
     const touchRows = [];
-    if (itemObj && itemObj.rawState) _pushTouchHandleRows(touchRows, '', _countTouchHandlesFromRawState(itemObj.rawState));
-    touchRows.forEach(function(r) { html += _printTr(thStyle, tdStyle, r.label, r.value); });
+    if (itemObj && itemObj.rawState) {
+        _pushTouchHandleRows(touchRows, '', _countTouchHandlesFromRawState(itemObj.rawState));
+        _pushMirrorDoorRows(touchRows, '', itemObj.rawState);
+    }
+    touchRows.forEach(function(r) { html += _printTr(thStyle, tdStyle, r.label, String(r.value).replace(/\n/g, '<br>')); });
     html += _printTr(thStyle, tdStyle, 'מגירות חיצוניות', `${item.drawersExt} יחידות`);
     html += _printTr(thStyle, tdStyle, 'מגירות פנימיות', `${item.drawersInt} יחידות`);
     const shoeN = _itemShoeDrawerCount(item, itemObj);
@@ -23856,7 +24047,6 @@ function _buildCustomerSummaryDetails(itemObj) {
         } else if (_sdDet.doorColorsStr) {
             details.push(_sdDet.doorColorsStr);
         }
-        if (_sdDet.hasMirror) details.push('✓ כולל דלת מראה');
     } else if (item.handle) {
         details.push('סוג ידיות: ' + item.handle);
     } else if (rawState && rawState.handleStyle) {
@@ -23870,6 +24060,9 @@ function _buildCustomerSummaryDetails(itemObj) {
     const ledPairs = _countLedPairsFromRawState(rawState);
     if (ledPairs > 0) details.push('תאורת לד: ' + _formatLedPairs(ledPairs));
     if (rawState) {
+        const mirrorRows = [];
+        _pushMirrorDoorRows(mirrorRows, '', rawState);
+        mirrorRows.forEach(function(r) { details.push(r.label + ': ' + String(r.value).replace(/\n/g, ' · ')); });
         const deskMir = _countTouchHandlesFromRawState(rawState).deskMirror || 0;
         if (deskMir > 0) details.push('מראה מעל שולחן: ' + deskMir + (deskMir === 1 ? ' יחידה' : ' יחידות'));
     }

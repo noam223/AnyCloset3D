@@ -2049,18 +2049,19 @@ window._touchIconSprite = function() {
 };
 
 const _mirrorIconTex = {};
-/** Print capture: framed-mirror glyph + label on doors with a dropped mirror ('out' glued front / 'in' inner face). */
+/** Print capture: framed-mirror glyph + label on mirror doors ('door' full mirror door / 'out' glued front / 'in' inner face). */
 window._mirrorIconSprite = function(kind) {
     const inner = kind === 'in';
+    const label = inner ? 'מראה פנימית' : (kind === 'dark' ? 'מראה חומה' : 'דלת מראה');
     if (!_mirrorIconTex[kind]) {
         const cv = document.createElement('canvas');
-        cv.width = 260; cv.height = 260;
+        cv.width = 320; cv.height = 260;
         const g = cv.getContext('2d');
         const navy = '#1e3a5f';
-        const cx = 130;
+        const cx = 160;
         // Light card behind glyph and label so they stay readable on the reflective sheet
         g.fillStyle = 'rgba(255,255,255,0.88)';
-        g.beginPath(); g.roundRect(4, 4, 252, 252, 28); g.fill();
+        g.beginPath(); g.roundRect(4, 4, 312, 252, 28); g.fill();
         g.strokeStyle = navy; g.lineWidth = 9; g.lineJoin = 'round';
         g.beginPath(); g.roundRect(cx - 52, 14, 104, 142, 12); g.stroke();
         g.lineWidth = 7; g.lineCap = 'round';
@@ -2068,16 +2069,21 @@ window._mirrorIconSprite = function(kind) {
         g.beginPath(); g.moveTo(cx - 28, 104); g.lineTo(cx + 26, 50); g.stroke();
         if (inner) { g.setLineDash([10, 9]); g.lineWidth = 5; g.beginPath(); g.roundRect(cx - 36, 30, 72, 110, 6); g.stroke(); g.setLineDash([]); }
         g.fillStyle = navy;
-        g.font = 'bold 42px Heebo, Arial, sans-serif';
+        g.font = 'bold 40px Heebo, Arial, sans-serif';
         g.textAlign = 'center';
         g.direction = 'rtl';
-        g.fillText(inner ? 'מראה פנימית' : 'מראה', cx, 214);
+        g.fillText(label, cx, 214);
         _mirrorIconTex[kind] = new THREE.CanvasTexture(cv);
     }
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: _mirrorIconTex[kind], transparent: true, depthTest: false }));
-    sprite.scale.set(24, 24, 1);
+    sprite.scale.set(28, 22.75, 1);
     sprite.renderOrder = 999;
+    sprite.userData.mirrorLabel = label;
     return sprite;
+};
+
+window._showCaptureMirrorLabels = function() {
+    return !!window._captureTouchIcons && (window._spaceBuildSlot == null || !!window._captureMirrorOnCompanions);
 };
 
 // Load room textures once
@@ -11860,8 +11866,21 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         panels.forEach(m => { m.userData.doorLeaf = info; });
                     };
                     const _addSubTouchIconAt = (cx, cy, fZ, w, h) => {
-                        if (isBP || !window._captureTouchIcons || window._spaceBuildSlot != null
-                            || hs !== 'touch' || doorStyle === 'glass_mirror') return;
+                        if (isBP || !window._captureTouchIcons) return;
+                        if (doorStyle === 'glass_mirror' && window._showCaptureMirrorLabels && window._showCaptureMirrorLabels()) {
+                            const s = Math.min(1, (w - 4) / 28, (h - 4) / 23);
+                            if (s >= 0.4) {
+                                const icon = window._mirrorIconSprite('door');
+                                icon.scale.multiplyScalar(s);
+                                const iconH = 22.75 * s;
+                                const y = cy + h / 2 - iconH / 2 - Math.min(6, h * 0.06);
+                                icon.position.set(cx, Math.max(cy - h / 2 + iconH / 2, y), fZ + t / 2 + 3);
+                                _buildGroup.add(icon);
+                                _registerDoorMesh(icon);
+                            }
+                            return;
+                        }
+                        if (window._spaceBuildSlot != null || hs !== 'touch' || doorStyle === 'glass_mirror') return;
                         const s = Math.min(1, (w - 6) / 20, (h - 6) / 26);
                         if (s < 0.45) return;
                         const icon = window._touchIconSprite();
@@ -13033,14 +13052,22 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             icon.position.set(doorLocalX, 0, t / 2 + 3);
                             doorGroup.add(icon);
                         }
-                        const kinds = (mirrorOut ? ['out'] : []).concat(mirrorIn ? ['in'] : []);
-                        if (kinds.length && w >= 26 && dH >= 30 * (kinds.length + (touchIcon ? 1 : 0))) {
-                            // Stacked above the touch icon (or centred on the door when there is none)
-                            const step = 28;
-                            const first = touchIcon ? step : -(kinds.length - 1) * step / 2;
+                    }
+                    if (!isBP && window._showCaptureMirrorLabels()) {
+                        const touchIcon = leafHs === 'touch' && style !== 'glass_mirror' && w >= 28 && dH >= 34 && window._spaceBuildSlot == null;
+                        const kinds = (style === 'glass_mirror' ? ['door'] : (mirrorOut ? ['out'] : [])).concat(mirrorIn ? ['in'] : []);
+                        if (kinds.length && w >= 18 && dH >= 16) {
+                            const s = Math.min(1, (w - 4) / 28, (dH - 4) / 23);
+                            const iconH = 22.75 * s;
+                            // Sit on the upper part of the leaf so the reflection stays visible below the label
+                            const top = dH / 2 - iconH / 2 - Math.min(6, dH * 0.06);
+                            const step = iconH + 2;
                             kinds.forEach(function(k, i) {
                                 const icon = window._mirrorIconSprite(k);
-                                icon.position.set(doorLocalX, first + i * step, t / 2 + 3);
+                                icon.scale.multiplyScalar(s);
+                                let y = top - i * step;
+                                if (touchIcon && y < iconH / 2 + 14) y = Math.max(y, 14 + iconH / 2);
+                                icon.position.set(doorLocalX, Math.max(-dH / 2 + iconH / 2, y), t / 2 + 3);
                                 doorGroup.add(icon);
                             });
                         }
