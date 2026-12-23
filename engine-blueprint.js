@@ -1690,6 +1690,49 @@ function _bpDrawDeskHoneycomb(p, col, ctx) {
     }));
 }
 
+/** Name a mirror door on the front elevation of the column that carries it. */
+function _bpDrawMirrorDoorLabel(p, col, rowBounds, x, w, botSvgY, sc, font, wing) {
+    if (!col || !Array.isArray(col.doors) || !rowBounds || rowBounds.length < 2) return;
+    const wg = wing || {};
+    if (wg.hasDoors === false) return;
+    if (wg.hasDoors == null && typeof state !== 'undefined' && state.hasDoors === false) return;
+    const profile = (wg.frontFaceStyle || (typeof state !== 'undefined' && state.frontFaceStyle) || 'solid') === 'profile';
+    const n = rowBounds.length - 1;
+    col.doors.forEach(function(door) {
+        if (!door || door.type === 'empty' || door.type === 'flap') return;
+        const style = profile ? 'framed_melamine' : (door.style || 'solid');
+        const fullMirror = style === 'glass_mirror';
+        const out = !fullMirror && Array.isArray(door.mirrorOut) && door.mirrorOut.length;
+        const inn = !fullMirror && Array.isArray(door.mirrorIn) && door.mirrorIn.length;
+        if (!fullMirror && !out && !inn) return;
+        const leaves = [];
+        const leafKeys = door.type === 'double' ? ['left', 'right'] : [door.type === 'right' ? 'right' : 'left'];
+        leafKeys.forEach(function(lf) {
+            const lfOut = fullMirror || (out && door.mirrorOut.indexOf(lf) >= 0);
+            const lfIn = inn && door.mirrorIn.indexOf(lf) >= 0;
+            if (!lfOut && !lfIn) return;
+            leaves.push({ lf: lf, text: lfOut ? 'דלת מראה' : 'מראה פנימית' });
+        });
+        if (!leaves.length) return;
+        const r0 = Math.max(0, Math.min(door.startRow || 0, n - 1));
+        const r1 = Math.max(r0, Math.min(door.endRow != null ? door.endRow : r0, n - 1));
+        const top = botSvgY - rowBounds[r1 + 1] * sc;
+        const bot = botSvgY - rowBounds[r0] * sc;
+        leaves.forEach(function(leaf) {
+            const lw = door.type === 'double' ? w / 2 : w;
+            const lx = door.type === 'double' && leaf.lf === 'right' ? x + w / 2 : x;
+            const fs = Math.max(8, Math.min(13, lw * 0.16, (bot - top) * 0.12));
+            if (lw < 28 || bot - top < 14) return;
+            const bw = Math.min(lw - 6, fs * 5.4);
+            const bh = fs + 6;
+            const bx = lx + (lw - bw) / 2;
+            const by = top + 4;
+            p.push(`<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="#ffffff" fill-opacity="0.92" stroke="#1e3a5f" stroke-width="1"/>`);
+            p.push(`<text x="${(bx + bw / 2).toFixed(1)}" y="${(by + bh / 2 + fs * 0.35).toFixed(1)}" text-anchor="middle" font-family="${font || 'Arial,sans-serif'}" font-size="${fs.toFixed(1)}" font-weight="700" fill="#1e3a5f">${leaf.text}</text>`);
+        });
+    });
+}
+
 /** Mirror sheet on the back of the knee space above an internal desk. */
 function _bpDrawDeskMirror(p, col, ctx) {
     if (col.type !== 'desk' || !col.deskMirror || !ctx) return;
@@ -2937,6 +2980,7 @@ window._generateMultiViewBlueprintSVG = function() {
             });
             _bpDrawDeskHoneycomb(p, col, _hcCtxOld);
             _bpDrawDeskMirror(p, col, _hcCtxOld);
+            _bpDrawMirrorDoorLabel(p, col, rowBoundsEarly, colX, colW, _colBotY, sc, FONT, wg);
             _bpDrawColLeds(p, col, rowBoundsEarly, colX, colW, _colBotY, sc, FONT);
             colX += colW;
         });
@@ -3972,6 +4016,7 @@ window._generateMultiViewBlueprintPages = function() {
             });
             _bpDrawDeskHoneycomb(p, col, _hcCtx);
             _bpDrawDeskMirror(p, col, _hcCtx);
+            _bpDrawMirrorDoorLabel(p, col, rowBounds, colX, colW, _colBotSvgY, sc, FONT, wg);
             _bpDrawColLeds(p, col, rowBounds, colX, colW, _colBotSvgY, sc, FONT);
             colX += colW;
         });
@@ -4546,6 +4591,7 @@ window._generateMultiViewBlueprintPages = function() {
                         { x: colX, y: cellY1, w: colW, h: cellH }, cellType);
                 }
             }
+            _bpDrawMirrorDoorLabel(p, col, rowBounds, colX, colW, oy + dH, sc, FONT, wg);
             _bpDrawColLeds(p, col, rowBounds, colX, colW, oy + dH, sc, FONT);
             colX += colW;
         });
@@ -4828,6 +4874,7 @@ window._generateMultiViewBlueprintPages = function() {
                                 { x: colX, y: cellY1, w: colW, h: cellH }, cellType);
                         }
                     }
+                    _bpDrawMirrorDoorLabel(p, col, rowBounds, colX, colW, oy + dH, scScale, FONT, scData);
                     _bpDrawColLeds(p, col, rowBounds, colX, colW, oy + dH, scScale, FONT);
                     colX += colW;
                 });
@@ -5102,8 +5149,8 @@ window._generateMultiViewBlueprintPages = function() {
                 // Door panel type label (per-door number + solid / glass tint / mirror kind)
                 const doorPanel = (sd.doorPanels && sd.doorPanels[i]) || sd.doorPanelType || 'solid';
                 let panelLabel = 'חלק';
-                if (doorPanel === 'mirror_dark') panelLabel = 'מראה חומה';
-                else if (doorPanel === 'mirror') panelLabel = 'מראה רגילה';
+                if (doorPanel === 'mirror_dark') panelLabel = 'דלת מראה חומה';
+                else if (doorPanel === 'mirror') panelLabel = 'דלת מראה';
                 else if (doorPanel === 'glass') {
                     const tintKey = (sd.doorGlassTints && sd.doorGlassTints[i]) || 'clear';
                     const tintLbl = (window.GLASS_TINTS && window.GLASS_TINTS[tintKey] && window.GLASS_TINTS[tintKey].label) || 'שקופה';
@@ -5288,6 +5335,7 @@ window._generateMultiViewBlueprintPages = function() {
                         { x: colX, y: cellY1, w: colW, h: cellH }, cellType);
                 }
             }
+            _bpDrawMirrorDoorLabel(p, col, rowBounds, colX, colW, oy + dH, sc, FONT, wg);
             _bpDrawColLeds(p, col, rowBounds, colX, colW, oy + dH, sc, FONT);
             colX += colW;
         });
