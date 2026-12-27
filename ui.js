@@ -17512,7 +17512,7 @@ const preview = (typeof window._captureCabinetPreviewImages === 'function')
                 : state.boardMaterial === 'melamine' ? 'מלמין'
                 : state.boardMaterial === 'schleiflack' ? "שלייפלאק (אפוקסי) — גוף סנדביץ', חזיתות MDF"
                 : "סנדביץ'")
-                + (state.outerShell && state.outerShell.enabled ? ' · מעטפת חיצונית צבועה' : '')
+                + (_wingHasOuterShell(state, state.presetId) ? _OUTER_SHELL_SPEC : '')
                 + (window.FrontDesign && window._wingAllowsFrontDesign(getWing()) && state.frontDesign && state.frontDesign.pattern && state.frontDesign.pattern !== 'none'
                     ? ' · עיצוב חזית: ' + window.FrontDesign.patternLabel(state.frontDesign.pattern) : '')
                 + (window.FrontDesign && window.FrontDesign.drawerPatternOf && window._wingAllowsFrontDesign(getWing()) && state.frontDesign
@@ -17593,8 +17593,10 @@ window._commitCurrentCabinetToCart = function(opts) {
             was: _cartItemLabel(oldItem, state.editingCartIndex) + ' ' + ((oldItem.spec && oldItem.spec.dimsStr) || ''),
             now: _cartItemLabel(cartItem, state.editingCartIndex) + ' ' + (cabinetSpec.dimsStr || '')
         });
-        const newHash = _hashPrintSpecSource(_collectPrintSpecRows(cabinetSpec, cartItem));
-        if (oldItem && oldItem.printSpecEdits && oldItem.printSpecEdits.sourceHash === newHash) {
+        const newRows = _collectPrintSpecRows(cabinetSpec, cartItem);
+        const newHash = _hashPrintSpecSource(newRows);
+        if (oldItem && _printSpecEditsMatch(oldItem.printSpecEdits, newRows, newHash, oldItem.spec && oldItem.spec.material)) {
+            oldItem.printSpecEdits.sourceHash = newHash;
             cartItem.printSpecEdits = oldItem.printSpecEdits;
         }
         const _pid = typeof window._spacePairIdOf === 'function' ? window._spacePairIdOf(oldItem) : null;
@@ -20462,6 +20464,37 @@ function _printSectionHeader(label, sectionStyle) {
     return `<tr><td colspan="2" style="background:#f1f5f8;text-align:center;font-weight:bold;${sectionStyle || ''}">${label}</td></tr>`;
 }
 
+const _OUTER_SHELL_SPEC = ' · מעטפת חיצונית צבועה';
+
+/** Mirrors engine-core `_addOuterShell`: the painted shell is built only on schleiflack cabinets. */
+function _wingHasOuterShell(wing, presetId) {
+    const sh = wing && wing.outerShell;
+    if (!sh || !sh.enabled || wing.boardMaterial !== 'schleiflack') return false;
+    if (['writing-desk', 'corner-unit', 'floating-shelf', 'space-appliance'].indexOf(presetId) >= 0) return false;
+    return sh.left !== false || sh.right !== false || sh.top !== false || !!sh.bottom;
+}
+
+/** Body-material text for print. Saved specs may still carry a shell left over from an earlier schleiflack setup. */
+function _resolveBodyMaterialText(item, rawState, wing) {
+    const text = item && item.material;
+    if (!text || String(text).indexOf(_OUTER_SHELL_SPEC) < 0) return text;
+    let active = String(text).indexOf('שלייפלאק') === 0;
+    if (active && rawState) {
+        const pid = rawState.presetId;
+        if (wing) {
+            active = _wingHasOuterShell(wing, pid);
+        } else if (rawState.wings) {
+            const wings = Object.keys(rawState.wings).map(function(k) { return rawState.wings[k]; });
+            const sc = rawState.wings.center && rawState.wings.center.sideCabinet;
+            if (sc && sc.side && sc.side !== 'none') wings.push(sc);
+            active = wings.some(function(w) { return _wingHasOuterShell(w, pid); });
+        } else {
+            active = _wingHasOuterShell(rawState, pid);
+        }
+    }
+    return active ? text : String(text).replace(_OUTER_SHELL_SPEC, '');
+}
+
 function _plainSpecValue(v) {
     if (v == null) return '';
     return String(v)
@@ -20615,7 +20648,7 @@ function _collectWingPrintSpecRows(item, itemObj, unit) {
     rows.push({
         id: prefix + 'material',
         label: 'חומר גוף',
-        value: _plainSpecValue(item.material)
+        value: _plainSpecValue(_resolveBodyMaterialText(item, rs, wing))
     });
     rows.push({
         id: prefix + 'plinthType',
@@ -20776,7 +20809,7 @@ function _collectPrintSpecRows(item, itemObj) {
         });
         rows.push({ id: '_sec_finishes', section: true, label: 'גוונים וגימורים' });
         rows.push({ id: 'colorBody', label: 'צבע מדף', value: _plainSpecValue(item.colorBody || '—') });
-        rows.push({ id: 'material', label: 'חומר', value: _plainSpecValue(item.material || 'מלמין') });
+        rows.push({ id: 'material', label: 'חומר', value: _plainSpecValue(_resolveBodyMaterialText(item, rs) || 'מלמין') });
         _pushOrderOptionRows(rows, itemObj);
         const notesFS = (item.cabinetNotes || '').trim();
         if (notesFS) rows.push({ id: 'cabinetNotes', label: 'הערות', value: notesFS, multiline: true });
@@ -20851,7 +20884,7 @@ function _collectPrintSpecRows(item, itemObj) {
     }
 
     rows.push({ id: 'dimsStr', label: 'מידות חיצוניות', value: _plainSpecValue(_resolveCabinetDimsStr(item, itemObj)), rtl: true });
-    rows.push({ id: 'material', label: 'חומר גוף', value: _plainSpecValue(item.material) });
+    rows.push({ id: 'material', label: 'חומר גוף', value: _plainSpecValue(_resolveBodyMaterialText(item, itemObj && itemObj.rawState)) });
     rows.push({ id: 'plinthType', label: isWD ? 'בסיס' : 'סוג רגליים / צוקל', value: _plainSpecValue(isWD ? 'רגליים כפולות' : item.plinthType) });
     if (!isWD && item.frontStyle) {
         rows.push({ id: 'frontStyle', label: 'סוג חזיתות', value: _plainSpecValue(item.frontStyle) });
@@ -21005,18 +21038,33 @@ function _hashPrintSpecSource(rows) {
     return (h >>> 0).toString(36);
 }
 
+/** True when saved print edits still belong to these rows, also if they were saved before stale shell text was dropped. */
+function _printSpecEditsMatch(prev, rows, hash, legacyMaterial) {
+    if (!prev || !prev.sourceHash) return false;
+    if (prev.sourceHash === hash) return true;
+    const legacy = _plainSpecValue(legacyMaterial);
+    if (legacy.indexOf(_OUTER_SHELL_SPEC) < 0) return false;
+    const legacyRows = rows.map(function(r) {
+        return !r.section && /(^|_)material$/.test(r.id) ? Object.assign({}, r, { value: legacy }) : r;
+    });
+    return prev.sourceHash === _hashPrintSpecSource(legacyRows);
+}
+
 function _resolvePrintSpecRows(itemObj) {
     const auto = _collectPrintSpecRows(itemObj.spec, itemObj);
     const hash = _hashPrintSpecSource(auto);
     const prev = itemObj.printSpecEdits;
-    if (!prev || prev.sourceHash !== hash) {
+    if (!_printSpecEditsMatch(prev, auto, hash, itemObj.spec && itemObj.spec.material)) {
         itemObj.printSpecEdits = { sourceHash: hash, rows: auto.map(r => ({ ...r })) };
         return itemObj.printSpecEdits.rows;
     }
+    prev.sourceHash = hash;
     const merged = auto.map(autoRow => {
         if (autoRow.section) return { ...autoRow };
         const prevRow = prev.rows.find(r => r.id === autoRow.id);
         if (prevRow && /(doorsCount|mirrorDoor|mirrorOut|mirrorIn|slidingMirror)$/.test(autoRow.id) && !prevRow.edited) return { ...autoRow };
+        if (prevRow && !prevRow.edited && /(^|_)material$/.test(autoRow.id)
+            && String(prevRow.value || '').replace(_OUTER_SHELL_SPEC, '') === autoRow.value) return { ...autoRow };
         return prevRow ? { ...autoRow, value: prevRow.value, edited: prevRow.edited } : { ...autoRow };
     });
     itemObj.printSpecEdits.rows = merged;
@@ -21927,7 +21975,7 @@ function _printBasicSpecRows(item, itemObj, thStyle, tdStyle) {
     html += _printTr(thStyle, tdStyle, isWD ? 'סוג מוצר' : 'דגם ארון', `<strong>${_escPrintHtml(_resolvePrintModelName(item, itemObj))}</strong>`);
     if (!isWD) html += _printTr(thStyle, tdStyle, 'מיקום / התקנה', item.placement);
     html += _printTr(thStyle, tdStyle, 'מידות חיצוניות', _resolveCabinetDimsStr(item, itemObj) || item.dimsStr, dimsExtra);
-    html += _printTr(thStyle, tdStyle, 'חומר גוף', item.material);
+    html += _printTr(thStyle, tdStyle, 'חומר גוף', _resolveBodyMaterialText(item, itemObj && itemObj.rawState));
     html += _printTr(thStyle, tdStyle, isWD ? 'בסיס' : 'סוג רגליים / צוקל', isWD ? 'רגליים כפולות' : item.plinthType);
     if (!isWD && item.frontStyle) html += _printTr(thStyle, tdStyle, 'סוג חזיתות', item.frontStyle);
     if (!isWD) {
@@ -23970,7 +24018,7 @@ function _buildCustomerSummaryDetails(itemObj) {
     const modelName = _resolvePrintModelName(item, itemObj);
     if (modelName) details.push((isWD ? 'סוג מוצר: ' : 'דגם ארון: ') + modelName);
     _customerSummaryDimsLines(item, rawState).forEach(function(line) { details.push(line); });
-    if (item.material) details.push('חומר גוף: ' + item.material);
+    if (item.material) details.push('חומר גוף: ' + _resolveBodyMaterialText(item, rawState));
 
     const colorBody = _summarySpecOrRaw(item, rawState, 'colorBody', 'materialBody');
     if (isWD) {
