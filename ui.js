@@ -14311,7 +14311,7 @@ window._captureCabinetPreviewImages = function() {
         multiViewSVG,
         imgSpaceDoors,
         imgSpaceOpen,
-        captureVer: 25
+        captureVer: 26
     };
     } finally {
         restoreRenderSize();
@@ -14583,6 +14583,13 @@ window._cartItemNeedsMediaRefresh = function(itemObj) {
     if ((pid === 'corner-left' || pid === 'corner-right') && !(spec.cornerAngle && _cartImageValid(spec.cornerAngle.imgDoors))) return true;
     // v22: sliding door numbers stamped on closed-doors photo
     if (pid === 'sliding' && (!spec.captureVer || spec.captureVer < 22) && !spec.imgDoorsManual) return true;
+    // v26: sliding-wardrobe partition walls and their shelves sit behind the doors
+    if (pid === 'sliding' && (!spec.captureVer || spec.captureVer < 26)
+        && (!spec.imgDoorsManual || !spec.imgOpenManual)) {
+        try {
+            if (JSON.stringify(itemObj.rawState.wings || {}).indexOf('"partition":true') >= 0) return true;
+        } catch (e) { /* ignore */ }
+    }
     // v23: print captures include the planar mirror reflection
     // v24–25: closed-door shots label mirror doors "דלת מראה"
     if ((!spec.captureVer || spec.captureVer < 25) && !spec.imgDoorsManual) {

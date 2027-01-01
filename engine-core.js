@@ -11774,6 +11774,8 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                 let partD = bodyD - 2;
                 let partZ = (!isBP && partMat === matOpenCell) ? 1 : 0;
                 if (!isBP && partMat !== matOpenCell && isHiddenByDoor(compCenterY)) { partD = bodyD - t; partZ = -t/2; }
+                // Sliding doors occupy the front track zone — keep the partition behind them, like column dividers
+                if (_isSlidingWardrobe) { partD = _slidingPartD; partZ = _slidingPartZ; }
 
                 // Helper: render one content type in a sub-compartment zone (3D only)
                 // subIdx: index of this sub-cell within compData.subCells (for adjacency checks)
@@ -12202,12 +12204,15 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                         }
                         const innerT = t;
                         const frameY = zoneBottomY + zoneH / 2;
+                        // Sliding: cubby frames stay behind the door track, same as column cubbies
+                        const _honeyD = _isSlidingWardrobe ? Math.max(t, bodyD - 12) : (bodyD - 2);
+                        const _honeyZ = _isSlidingWardrobe ? -4 : 1;
                         // Top board
-                        createBoard(subW, innerT, bodyD - 2, subCenterX, zoneBottomY + zoneH - innerT / 2, 1, matOpenCell);
+                        createBoard(subW, innerT, _honeyD, subCenterX, zoneBottomY + zoneH - innerT / 2, _honeyZ, matOpenCell);
                         // Bottom board (desk color when merged with a standalone corner desk)
                         const _cuSubDeskMat = (zoneIdx === 0) ? _cuMergedBoardMat(c, 'cubby', r) : null;
                         if (!_cuSubDeskMat) {
-                        createBoard(subW, innerT, bodyD - 2, subCenterX, zoneBottomY + innerT / 2, 1, matOpenCell);
+                        createBoard(subW, innerT, _honeyD, subCenterX, zoneBottomY + innerT / 2, _honeyZ, matOpenCell);
                         }
                         // Back panel
                         createBoard(subW - 2 * innerT, zoneH - 2 * innerT, 0.5, subCenterX, frameY, -bodyD / 2 + 0.6, matOpenCell);
@@ -12236,10 +12241,10 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             if (openDir === 'right' && touchesRight) skipRight = true;
                         }
                         if (!skipLeft) {
-                            createBoard(innerT, zoneH - 2 * innerT, bodyD - 2, subCenterX - subW / 2 + innerT / 2, frameY, 1, matOpenCell);
+                            createBoard(innerT, zoneH - 2 * innerT, _honeyD, subCenterX - subW / 2 + innerT / 2, frameY, _honeyZ, matOpenCell);
                         }
                         if (!skipRight) {
-                            createBoard(innerT, zoneH - 2 * innerT, bodyD - 2, subCenterX + subW / 2 - innerT / 2, frameY, 1, matOpenCell);
+                            createBoard(innerT, zoneH - 2 * innerT, _honeyD, subCenterX + subW / 2 - innerT / 2, frameY, _honeyZ, matOpenCell);
                         }
                         _ppPartId = '';
                     }
@@ -12278,7 +12283,7 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                     if (ocBlk && ocBlk.paintId) _ppPartId = ocBlk.paintId;
                     if (isBP) {
                         createBoard(t, compH, 0, partX, compCenterY, 0);
-                    } else if (isInset && partMat === matInternal && !_coveredByColDoor
+                    } else if (!_isSlidingWardrobe && isInset && partMat === matInternal && !_coveredByColDoor
                         && _subAllFronted(pi) && _subAllFronted(pi + 1) && !_frontSpansPartition(pi)) {
                         createBoard(t, compH, bodyD - 1, partX, compCenterY, 0.5, matBody).userData.cncRole = 'PARTITION';
                     } else {
@@ -12462,10 +12467,15 @@ if (compData && compData.type === 'hanging' && !(compData.partition)) {
                             for (let s = 0; s < subShelvesY.length; s++) {
                                 const shelfInHoneycomb = _subZoneIsHoneycomb(si, s) || _subZoneIsHoneycomb(si, s + 1);
                                 const shelfMat = shelfInHoneycomb ? matOpenCell : matInternal;
-                                const subD = shelfInHoneycomb
-                                    ? Math.max(t, bodyD - 2)
-                                    : Math.max(t, bodyD - 2 - _shelfFrontSetback);
-                                const shelfZ = shelfInHoneycomb ? 1 : -_shelfFrontSetback / 2;
+                                // Sliding shelves match column shelves: 10cm door zone, then the usual 2cm shelf setback
+                                const subD = _isSlidingWardrobe
+                                    ? Math.max(t, bodyD - 12)
+                                    : (shelfInHoneycomb
+                                        ? Math.max(t, bodyD - 2)
+                                        : Math.max(t, bodyD - 2 - _shelfFrontSetback));
+                                const shelfZ = _isSlidingWardrobe
+                                    ? (shelfInHoneycomb ? -4 : -6)
+                                    : (shelfInHoneycomb ? 1 : -_shelfFrontSetback / 2);
                                 if (shelfInHoneycomb) {
                                     let honeyPaintIdx = si;
                                     while (honeyPaintIdx > 0 && (
